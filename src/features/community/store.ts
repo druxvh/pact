@@ -1,4 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import { visiblePoll } from '@/lib/visiblePoll';
 import type { CommunityApi, TypingChannel } from './api';
 import { channelKey, communityKey, communityLink, describeMessage, mentionKey, mentionsUser, type NotificationSink, noopSink } from './notifications';
 import { isMuted, type PrefsStore, useCommunityPrefs } from './prefs';
@@ -20,8 +21,8 @@ const PAGE = 50;
 const LAST_KEY = 'pact-community-last';
 /** At most one toast per channel in this window, however fast the replies and mentions come. */
 const TOAST_GAP_MS = 8000;
-/** Coming back to the window re-syncs unread counts, but not more often than this. */
-const RESYNC_GAP_MS = 5000;
+/** The open channel's reactions are re-read this often while the page is visible (removals aren't pushed). */
+const REACTION_POLL_MS = 45_000;
 
 export type CommunityState = {
   ready: boolean;
@@ -114,11 +115,12 @@ export function createCommunityStore(
   const prefs = deps.prefs ?? useCommunityPrefs;
   const sink = deps.sink ?? noopSink;
   let unsubscribe: (() => void) | null = null;
-  let reactionTimer: ReturnType<typeof setInterval> | null = null;
+  let stopReactionPoll: (() => void) | null = null;
   let unsubscribeActivity: (() => void) | null = null;
   let stopResync: (() => void) | null = null;
   let typingChannel: TypingChannel | null = null;
-  let lastAnnounce = 0;
+  /** channelId → when I last told the others I was typing there (one signal per channel per TYPING_ANNOUNCE_MS). */
+  const announced = new Map<string, number>();
   /** channelId → the newest createdAt we've already told the server about, so we don't repeat ourselves. */
   const marked = new Map<string, string>();
   /** channelId → when we last toasted, and replied-to authors we've already looked up. */
@@ -132,7 +134,8 @@ export function createCommunityStore(
 
     async function ensureProfiles(ids: string[]) {
       const known = get().profiles;
-      const missing = [...new Set(ids)].filter((id) => !known[id]);
+      // (a message of a deleted account has no author: '' is not an id to look up)
+      const missing = [...new Set(ids)].filter((id) => id && !known[id]);
       if (!missing.length) return;
       const found = await api().getProfiles(missing);
       set((s) => ({ profiles: { ...s.profiles, ...Object.fromEntries(found.map((p) => [p.id, p])) } }));
@@ -150,21 +153,48 @@ export function createCommunityStore(
 
     /**
      * Realtime can't tell us when someone *removes* a reaction (delete events aren't filterable, so they're not subscribed
-     * to). A light re-read of the visible channel's reactions every 30 s while the window is showing covers it.
+     * to). A light re-read of the visible channel's reactions every 45 s while the window is showing covers it; nothing runs
+     * while the page is hidden.
      */
     const stopReactionSync = () => {
-      if (reactionTimer) clearInterval(reactionTimer);
-      reactionTimer = null;
+      stopReactionPoll?.();
+      stopReactionPoll = null;
     };
     const startReactionSync = () => {
       stopReactionSync();
-      reactionTimer = setInterval(() => {
-        if (!isVisible()) return;
-        const ch = get().activeChannelId;
-        const ids = ch ? (get().messages[ch] ?? []).map((m) => m.id) : [];
-        if (ids.length) void loadReactions(ids).catch(() => {});
-      }, 30_000);
+      stopReactionPoll = visiblePoll(
+        () => {
+          const ch = get().activeChannelId;
+          const ids = ch ? (get().messages[ch] ?? []).map((m) => m.id) : [];
+          if (ids.length) return loadReactions(ids).catch(() => {});
+        },
+        REACTION_POLL_MS,
+        { resumeAfterMs: REACTION_POLL_MS, visible: isVisible },
+      );
     };
+
+    /**
+     * The live stream of the open community was closed while the page was hidden and is open again: one cheap re-read of what may
+     * have been missed — the open channel's newest page (merged by id, so nothing doubles) and its reactions.
+     */
+    async function resyncActive() {
+      const era = epoch;
+      const channelId = get().activeChannelId;
+      if (!channelId) return;
+      try {
+        const page = await api().listMessages(channelId, { limit: PAGE });
+        if (era !== epoch || get().activeChannelId !== channelId) return;
+        set((s) => {
+          let list = s.messages[channelId] ?? [];
+          for (const m of page) list = upsert(list, m);
+          return { messages: { ...s.messages, [channelId]: list } };
+        });
+        await Promise.all([ensureProfiles(page.map((m) => m.authorId)), loadReactions(page.map((m) => m.id))]);
+        get().markActiveRead();
+      } catch {
+        /* the next live event or the reaction poll catches up */
+      }
+    }
 
     function applyEvent(e: CommunityEvent) {
       if (e.type === 'message') {
@@ -193,6 +223,7 @@ export function createCommunityStore(
           },
         }));
       } else if (e.type === 'members-changed') void get().refreshMembers();
+      else if (e.type === 'resync') void resyncActive();
       else void get().refreshChannels();
     }
 
@@ -362,20 +393,12 @@ export function createCommunityStore(
           return;
         }
         set({ activityOn: true });
-        unsubscribeActivity = api().subscribeActivity(onActivity);
-        // Realtime only pushes what arrives while we're connected: re-sync when the window comes back or the network does.
-        let lastSync = Date.now();
-        const resync = () => {
-          if (!isVisible() || Date.now() - lastSync < RESYNC_GAP_MS) return;
-          lastSync = Date.now();
-          void get().refreshUnread();
-        };
-        document.addEventListener('visibilitychange', resync);
-        window.addEventListener('online', resync);
-        stopResync = () => {
-          document.removeEventListener('visibilitychange', resync);
-          window.removeEventListener('online', resync);
-        };
+        // The stream closes while the page has been hidden for a minute; coming back, `onResume` re-reads the unread counts once.
+        unsubscribeActivity = api().subscribeActivity(onActivity, () => void get().refreshUnread());
+        // Coming back online re-syncs too (Realtime only pushes what arrives while it is connected).
+        const online = () => void get().refreshUnread();
+        window.addEventListener('online', online);
+        stopResync = () => window.removeEventListener('online', online);
         await Promise.all([
           get().refreshUnread(),
           get().communities.length
@@ -406,7 +429,7 @@ export function createCommunityStore(
         marked.clear();
         toasted.clear();
         authors.clear();
-        lastAnnounce = 0;
+        announced.clear();
         set({ ...initial });
       },
 
@@ -444,7 +467,6 @@ export function createCommunityStore(
       },
 
       async selectChannel(channelId) {
-        lastAnnounce = 0;
         set({ activeChannelId: channelId, replyTo: null });
         try {
           const page = await api().listMessages(channelId, { limit: PAGE });
@@ -494,7 +516,6 @@ export function createCommunityStore(
         patchMessage(m);
         const gap = get().channels[activeId]?.find((c) => c.id === activeChannelId)?.slowmodeSeconds ?? 0;
         if (gap > 0) set((s) => ({ cooldownUntil: { ...s.cooldownUntil, [activeChannelId]: Date.now() + gap * 1000 } }));
-        lastAnnounce = 0; // the next keystroke after sending should announce straight away
         set({ replyTo: null });
         await ensureProfiles([m.authorId]);
       },
@@ -608,8 +629,9 @@ export function createCommunityStore(
       announceTyping() {
         const channelId = get().activeChannelId;
         const now = Date.now();
-        if (!channelId || !typingChannel || now - lastAnnounce < TYPING_ANNOUNCE_MS) return;
-        lastAnnounce = now;
+        // At most one signal per channel per TYPING_ANNOUNCE_MS (receivers show "typing" for TYPING_TTL_MS), and none from a hidden page.
+        if (!channelId || !typingChannel || !isVisible() || now - (announced.get(channelId) ?? 0) < TYPING_ANNOUNCE_MS) return;
+        announced.set(channelId, now);
         typingChannel.announce(channelId);
       },
 

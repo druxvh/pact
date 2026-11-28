@@ -48,6 +48,7 @@ export function TodayWidget() {
                 <motion.li
                   key={task.id}
                   layout="position"
+                  data-bucket={bucket}
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
                   exit={{ opacity: 0, height: 0 }}

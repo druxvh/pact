@@ -1,5 +1,7 @@
 import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
+import { CONSENT, CONSENT_DECLINED_MESSAGE, requestDataConsent } from '@/lib/dataConsent';
 import { getAuthRedirectUrl, isExtension, launchAuthFlow } from '@/lib/ext';
+import { connectivity, isOffline } from '@/lib/offline';
 import { supabase } from '@/lib/supabase/client';
 import { bindTab, claimLocalData, startAccountWatch, tabOwner } from '@/lib/supabase/owner';
 import { removeStoredSession, type StoredSession, storedSession } from '@/lib/supabase/stored';
@@ -40,7 +42,8 @@ async function applySession(session: Session | null): Promise<void> {
     setGuest();
     return;
   }
-  await adopt(toUser(session), false);
+  // A session handed out while there is no connection is the stored one, not one the server just confirmed (see offlineSession.ts).
+  await adopt(toUser(session), isOffline());
 }
 
 export type InitialSession = { kind: 'session'; session: Session } | { kind: 'offline'; user: AuthUser } | { kind: 'guest' };
@@ -85,12 +88,26 @@ async function settleInitial(result: { session: Session | null; error: unknown }
 
 let started = false;
 
+/** Retry delays for "the connection is back but the sign-in couldn't be checked yet" (the first answer can still be a failure). */
+const REVALIDATE_RETRY_MS = [15_000, 30_000, 60_000, 120_000];
+let revalidateTimer: number | undefined;
+
 /** Ask the server whether the stored session still works (the network came back, or the first check timed out). */
-async function revalidate(): Promise<void> {
+async function revalidate(attempt = 0): Promise<void> {
   if (!supabase) return;
+  window.clearTimeout(revalidateTimer);
   const { data, error } = await supabase.auth.getSession();
-  if (data.session) await applySession(data.session);
-  else if (!isAuthRetryableFetchError(error) && !storedSession()) setGuest();
+  if (data.session) {
+    await applySession(data.session);
+    return;
+  }
+  if (!isAuthRetryableFetchError(error) && !storedSession()) {
+    setGuest();
+    return;
+  }
+  // Still can't be checked (the refresh failed on the way, or the connection dropped again): keep the offline session and ask again later.
+  const wait = REVALIDATE_RETRY_MS[attempt];
+  if (wait !== undefined && useAuthStore.getState().offline) revalidateTimer = window.setTimeout(() => void revalidate(attempt + 1), wait);
 }
 
 /** Restore the session and follow sign-ins/outs (including from other tabs). Call once at startup. */
@@ -110,14 +127,26 @@ export async function startAuth(): Promise<void> {
     if (!session && event !== 'SIGNED_OUT') return;
     window.setTimeout(() => void applySession(session), 0);
   });
-  window.addEventListener('online', () => {
+  // The connection is back (the browser's `online` event, or a request got through again): check the sign-in we opened from storage.
+  connectivity.onBackOnline(() => {
     if (useAuthStore.getState().offline) void revalidate();
   });
 
   const pending = supabase.auth.getSession();
   let timer: number | undefined;
-  const first = await Promise.race([pending, new Promise<'timeout'>((resolve) => (timer = window.setTimeout(() => resolve('timeout'), START_TIMEOUT_MS)))]);
+  let unsubscribe = () => {};
+  // Also stop waiting as soon as the app knows there is no connection (no point holding the page back for the timeout).
+  const noConnection = new Promise<'timeout'>((resolve) => {
+    if (isOffline()) resolve('timeout');
+    else unsubscribe = connectivity.subscribe((off) => off && resolve('timeout'));
+  });
+  const first = await Promise.race([
+    pending,
+    noConnection,
+    new Promise<'timeout'>((resolve) => (timer = window.setTimeout(() => resolve('timeout'), START_TIMEOUT_MS))),
+  ]);
   window.clearTimeout(timer);
+  unsubscribe();
   if (first === 'timeout') {
     // The network is stalling: open from the stored session now and let the real answer replace it when it lands.
     await settleInitial('timeout');
@@ -147,6 +176,16 @@ export function authRedirectUrl(): string {
 export async function signInWith(provider: AuthProvider): Promise<void> {
   if (!supabase) {
     useAuthStore.setState({ error: 'The backend isn’t configured for this build.' });
+    return;
+  }
+  if (isOffline()) {
+    useAuthStore.setState({ error: 'You’re offline. Connect to the internet to sign in.' });
+    return;
+  }
+  // Firefox only: an account stores the person's name, email, picture and messages, which they can decline to share at install.
+  // Asked first, straight from the click (a no-op in other browsers).
+  if (!(await requestDataConsent(CONSENT.account))) {
+    useAuthStore.setState({ error: CONSENT_DECLINED_MESSAGE });
     return;
   }
   const redirectTo = authRedirectUrl();
@@ -193,6 +232,7 @@ function explainEmail(err: unknown): string {
 export async function sendEmailCode(email: string): Promise<string | null> {
   if (!supabase) return 'The backend isn’t configured for this build.';
   if (!isEmail(email)) return 'Enter a valid email address.';
+  if (!(await requestDataConsent(CONSENT.account))) return CONSENT_DECLINED_MESSAGE;
   const { error } = await supabase.auth.signInWithOtp({ email: normalizeEmail(email), options: { shouldCreateUser: true } });
   return error ? explainEmail(error) : null;
 }
@@ -232,7 +272,7 @@ export async function signOut(): Promise<SignOutOutcome> {
   if (!supabase) return { signedOutHere: true, revokedEverywhere: true };
   let revokedEverywhere = false;
   let message: string | undefined;
-  if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+  if (!isOffline()) {
     try {
       const { error } = await supabase.auth.signOut({ scope: 'global' });
       if (error) message = error.message;

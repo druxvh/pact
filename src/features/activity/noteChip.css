@@ -1,0 +1,65 @@
+/*
+ * The note chip above an avatar, and the whole note it opens into (NoteView.tsx).
+ *
+ * The chip is a flat tile of the page's own ink over the popover colour — no outline, nothing but the fill, so every style (Default, Dot
+ * Matrix, Ultramarine, Dusk, Grind, Petal… and the ones to come) and both themes get one in their own colours. Pointing at it answers at once
+ * (the fill deepens a little); after the rest time it opens out into the whole note: a layer of the same fill that grows from the chip's own
+ * rectangle (components/ui/hover.css, `data-grow`), carrying the full text, how long the note has left and its song.
+ *
+ * Motion is skipped — not just shortened — when the person turned animations off: the chip then renders `data-motion="off"`, and
+ * hover.css switches the layer's animation off for Settings → Animations = Reduced and for the OS setting.
+ */
+
+.act-bubble {
+  /* how much of the page's ink is in the fill: a touch more when it is pointed at or open */
+  --act-chip-ink: 9%;
+  /* sized by its text (an absolutely placed box would otherwise wrap at the width of the avatar it sits on) */
+  width: max-content;
+  max-width: var(--act-bubble-w, 5.5rem);
+  background-color: color-mix(in oklab, var(--foreground) var(--act-chip-ink), var(--popover));
+  transition: background-color 150ms ease-out;
+}
+.act-bubble:is(:hover, [data-open]) {
+  --act-chip-ink: 13%;
+}
+/* a little more to point at than the 16px chip itself: a few pixels all round, and the gap down to the avatar (never over the avatar) */
+.act-bubble::before {
+  content: '';
+  position: absolute;
+  inset: -4px -4px -3px -4px;
+}
+.act-bubble[data-motion='off'] {
+  transition: none;
+}
+
+/* the small notch that points the note at the avatar below it (a triangle, outside the tile) */
+.act-bubble-tail {
+  position: absolute;
+  left: 0.6rem;
+  bottom: -3px;
+  width: 7px;
+  height: 3px;
+  background-color: inherit;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  transition: background-color 150ms ease-out;
+  pointer-events: none;
+}
+
+/* ── the whole note ── */
+.note-peek {
+  --act-chip-ink: 13%;
+  position: relative;
+  background-color: color-mix(in oklab, var(--foreground) var(--act-chip-ink), var(--popover));
+}
+/* the layer is placed ON the chip, bottom edges level, so its notch is where the chip's was; placed beside or below instead (no room above) it has none */
+.note-peek:not([data-side='top']) > .act-bubble-tail {
+  display: none;
+}
+
+/*
+ * A row whose avatar carries a note bubble has more room above the avatar than the text beside it; the text stays level with the
+ * avatar (its lower edge) instead of drifting up to the middle of the taller row. Rows opt in with `act-row`.
+ */
+.act-row:has(.act-bubble-host) {
+  align-items: flex-end;
+}

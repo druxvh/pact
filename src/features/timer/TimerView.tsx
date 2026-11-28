@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Badge, Card, EmptyState, IconButton, InputGroup, Kbd, PageHeader, Segmented, Select } from '@/components/ui';
 import { useKanbanStore } from '@/features/kanban/store';
 import { AnimatedDigits } from '@/features/timer/AnimatedDigits';
+import { GrindFocusBar } from '@/features/timer/GrindFocusBar';
 import { PresetBar } from '@/features/timer/PresetBar';
 import { PresetIcon } from '@/features/timer/PresetIcon';
 import { lastDays, streak, todayStats, totalFocusMinutes } from '@/features/timer/stats';
@@ -165,6 +166,7 @@ export function TimerView() {
                     {running ? (preset && !isBreak ? preset.name : PHASE_LABEL[phase]) : status === 'paused' ? 'Paused' : 'Ready'}
                   </span>
                 </p>
+                <GrindFocusBar />
               </div>
             </TimerRing>
             <AnimatePresence>{burstFresh && lastCompleted && <Burst key={lastCompleted.id} id={lastCompleted.id} />}</AnimatePresence>

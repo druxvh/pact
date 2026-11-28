@@ -1,7 +1,9 @@
-import { Keyboard, LogIn, LogOut, Monitor, Moon, Settings, StickyNote, Sun } from 'lucide-react';
+import { ChartColumn, Keyboard, LogIn, LogOut, Monitor, Moon, Settings, StickyNote, Sun } from 'lucide-react';
 import { Avatar, DropdownContent, DropdownItem, DropdownLabel, DropdownMenu, DropdownSeparator, DropdownTrigger, IconButton, Tooltip } from '@/components/ui';
 import { useActivityStore } from '@/features/activity/hooks';
 import { openNoteComposer } from '@/features/activity/ui';
+import { selectIsAdmin, useAdminStore } from '@/features/admin/store';
+import { useFlag } from '@/lib/flags';
 import { requestSignOut } from '@/lib/supabase/signOut';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
@@ -25,6 +27,9 @@ export function ProfileMenu({ side = 'right' }: { side?: 'top' | 'right' | 'bott
   const signedIn = useAuthStore(selectSignedIn);
   const email = useAuthStore((s) => s.user?.email ?? null);
   const hasNote = useActivityStore((s) => s.mine.note !== null);
+  const activityOn = useFlag('activity'); // switched off by the owner (lib/flags): no note to add
+  // the owner's usage dashboard: offered only when the database has said this account is an admin (it checks again on every call)
+  const isAdmin = useAdminStore(selectIsAdmin);
 
   // Guests have no account menu — just a way in.
   if (!signedIn) {
@@ -54,15 +59,22 @@ export function ProfileMenu({ side = 'right' }: { side?: 'top' | 'right' | 'bott
           </div>
         </div>
         <DropdownSeparator />
-        <DropdownItem icon={<StickyNote />} onClick={openNoteComposer}>
-          {hasNote ? 'Edit your note' : 'Add a note'}
-        </DropdownItem>
+        {activityOn && (
+          <DropdownItem icon={<StickyNote />} onClick={openNoteComposer}>
+            {hasNote ? 'Edit your note' : 'Add a note'}
+          </DropdownItem>
+        )}
         <DropdownItem icon={<Settings />} onClick={() => go('settings')}>
           Profile &amp; settings
         </DropdownItem>
         <DropdownItem icon={<Keyboard />} shortcut="?" onClick={() => setShortcutsOpen(true)}>
           Keyboard shortcuts
         </DropdownItem>
+        {isAdmin && (
+          <DropdownItem icon={<ChartColumn />} onClick={() => go('admin')}>
+            Admin metrics
+          </DropdownItem>
+        )}
         <DropdownSeparator />
         <DropdownLabel>Theme</DropdownLabel>
         {THEMES.map((t) => (

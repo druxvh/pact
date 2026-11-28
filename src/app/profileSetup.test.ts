@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { useUserStore } from '@/store/useUserStore';
-import { profileStepError, suggestUsername } from './profileSetup';
+import { isAutoUsername, profileStepError, suggestUsername } from './profileSetup';
 
 describe('suggestUsername', () => {
   it('turns a name into a valid handle', () => {
@@ -41,5 +41,12 @@ describe('user store migration', () => {
     expect(out.friendIds).toEqual(['alex']);
     expect(out.onboarded).toBe(true);
     expect((out.currentUser as { displayName: string }).displayName).toBe('Sam');
+  });
+});
+
+describe('isAutoUsername', () => {
+  it('spots usernames nobody chose, and leaves real handles alone', () => {
+    for (const u of ['you', 'user3f9a1c', 'user3f9a1c0b2d', 'user_3f9a1c0b']) expect(isAutoUsername(u)).toBe(true);
+    for (const u of ['samokafor', 'user', 'username', 'user_sam', 'user3f9a1cz']) expect(isAutoUsername(u)).toBe(false);
   });
 });

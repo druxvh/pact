@@ -18,7 +18,15 @@ export type Article = {
   words: number;
 };
 
-export type FeedResult = { url: string; title: string; items: Article[] };
+export type FeedResult = {
+  url: string;
+  title: string;
+  items: Article[];
+  /** The language the feed declares, as a bare code ("en", "de"); absent when it doesn't say. */
+  language?: string;
+  /** When the server read the feed (ms since the epoch) — the answer can come from its memory, so this is the truth about how fresh it is. */
+  fetchedAt?: number;
+};
 export type FeedFailure = { url: string; reason: string };
 export type FeedsResponse = { feeds: FeedResult[]; failed: FeedFailure[] };
 

@@ -1,12 +1,12 @@
 import { Dialog as D } from '@base-ui/react/dialog';
 import { Bookmark, BookmarkCheck, ChevronDown, ChevronUp, Copy, ExternalLink, X } from 'lucide-react';
 import { useEffect, useMemo, useRef } from 'react';
-import { Button, IconButton, Kbd } from '@/components/ui';
+import { Button, IconButton, Kbd, Skeleton } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { ArticleBody } from './ArticleBody';
 import { ReadTime } from './ArticleCard';
 import { copyLink, openOriginal } from './actions';
-import { hostOf } from './logic';
+import { displayTime, EXCERPT_WORDS, hostOf, readMinutes } from './logic';
 import { Cover, SourceTile } from './SourceTile';
 import { sanitizeHtml, textOf } from './sanitize';
 import type { Entry } from './types';
@@ -14,6 +14,8 @@ import type { Entry } from './types';
 type ReaderProps = {
   /** The open article, or null when closed. */
   entry: Entry | null;
+  /** The article's feed carries its full text but the list came without it: 'loading' while it is fetched, 'failed' when it can't be. Otherwise null. */
+  bodyStatus: 'loading' | 'failed' | null;
   saved: boolean;
   hasPrev: boolean;
   hasNext: boolean;
@@ -30,7 +32,7 @@ const MIN_BODY_CHARS = 200;
  * The reader: a sheet on the right on wide screens, the whole page on narrow ones. Esc closes it (Base UI's dialog), focus
  * stays inside while it is open, and the article body only ever appears through the sanitiser.
  */
-export function Reader({ entry, saved, hasPrev, hasNext, onClose, onPrev, onNext, onToggleSave }: ReaderProps) {
+export function Reader({ entry, bodyStatus, saved, hasPrev, hasNext, onClose, onPrev, onNext, onToggleSave }: ReaderProps) {
   // Keep showing the last article while the sheet slides away.
   const last = useRef<Entry | null>(null);
   if (entry) last.current = entry;
@@ -46,7 +48,12 @@ export function Reader({ entry, saved, hasPrev, hasNext, onClose, onPrev, onNext
   const url = shown?.url;
   const hero = shown?.image ?? null;
   const body = useMemo(() => (html ? sanitizeHtml(html, { base: url, skipImage: hero }) : []), [html, url, hero]);
-  const hasBody = textOf(body).length >= MIN_BODY_CHARS;
+  const bodyText = textOf(body);
+  const hasBody = bodyText.length >= MIN_BODY_CHARS;
+  // The feed counts the whole text; if what arrived is clearly less (the server keeps at most ~40 KB of a story), the rest is on the site.
+  const shownWords = bodyText ? bodyText.split(' ').length : 0;
+  const excerpt = hasBody && shown !== null && ((shown.words > 0 && shown.words < EXCERPT_WORDS) || shown.words > shownWords * 1.25);
+  const published = shown ? displayTime(shown.publishedAt) : null;
 
   return (
     <D.Root open={entry !== null} onOpenChange={(open) => !open && onClose()}>
@@ -102,15 +109,15 @@ export function Reader({ entry, saved, hasPrev, hasNext, onClose, onPrev, onNext
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
                     <SourceTile source={shown.source} size="sm" />
                     <span className="font-medium text-foreground/85">{shown.source.name}</span>
-                    {shown.publishedAt && (
+                    {published !== null && (
                       <>
                         <span aria-hidden="true">·</span>
-                        <time dateTime={shown.publishedAt}>
-                          {new Date(shown.publishedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                        <time dateTime={new Date(published).toISOString()}>
+                          {new Date(published).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
                         </time>
                       </>
                     )}
-                    {shown.words > 0 && <span aria-hidden="true">·</span>}
+                    {readMinutes(shown.words) !== null && <span aria-hidden="true">·</span>}
                     <ReadTime words={shown.words} className="text-[13px] text-muted-foreground" />
                   </div>
 
@@ -122,27 +129,54 @@ export function Reader({ entry, saved, hasPrev, hasNext, onClose, onPrev, onNext
                   {hasBody ? (
                     <>
                       <ArticleBody nodes={body} className="mt-8" />
-                      <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t pt-6">
-                        <p className="text-[13px] text-muted-foreground">
-                          Originally published on <span className="font-medium text-foreground/85">{hostOf(shown.url) || shown.source.name}</span>
-                        </p>
-                        <Button size="sm" variant="secondary" onClick={() => openOriginal(shown)}>
-                          <ExternalLink /> Open original
-                        </Button>
-                      </footer>
+                      {excerpt ? (
+                        <footer className="mt-10 rounded-lg border bg-card p-5">
+                          <p className="text-sm font-medium">This is an excerpt.</p>
+                          <p className="mt-1 text-[13px] text-muted-foreground">
+                            {shown.source.name} shares only the start of this story in its feed. The rest is on {hostOf(shown.url) || 'their site'} — it opens
+                            in a new tab.
+                          </p>
+                          <Button className="mt-4" variant="primary" onClick={() => openOriginal(shown)}>
+                            Continue reading <ExternalLink />
+                          </Button>
+                        </footer>
+                      ) : (
+                        <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t pt-6">
+                          <p className="text-[13px] text-muted-foreground">
+                            Originally published on <span className="font-medium text-foreground/85">{hostOf(shown.url) || shown.source.name}</span>
+                          </p>
+                          <Button size="sm" variant="secondary" onClick={() => openOriginal(shown)}>
+                            <ExternalLink /> Open original
+                          </Button>
+                        </footer>
+                      )}
                     </>
                   ) : (
                     <div className="mt-8">
                       {shown.summary && <p className="text-[17px] leading-[1.75] text-foreground/90">{shown.summary}</p>}
-                      <div className="mt-8 rounded-lg border bg-card p-5">
-                        <p className="text-sm font-medium">{shown.source.name} only shares a short summary of this story.</p>
-                        <p className="mt-1 text-[13px] text-muted-foreground">
-                          The full article is on {hostOf(shown.url) || 'their site'} — it opens in a new tab.
-                        </p>
-                        <Button className="mt-4" variant="primary" onClick={() => openOriginal(shown)}>
-                          Read the full article <ExternalLink />
-                        </Button>
-                      </div>
+                      {bodyStatus === 'loading' ? (
+                        <div role="status" aria-busy="true" aria-label="Loading the full article" className="mt-8 space-y-3">
+                          <Skeleton className="h-4 w-full" />
+                          <Skeleton className="h-4 w-11/12" />
+                          <Skeleton className="h-4 w-full" />
+                          <Skeleton className="h-4 w-3/5" />
+                          <p className="pt-2 text-[13px] text-muted-foreground">Loading the full article…</p>
+                        </div>
+                      ) : (
+                        <div className="mt-8 rounded-lg border bg-card p-5">
+                          <p className="text-sm font-medium">
+                            {bodyStatus === 'failed'
+                              ? 'The full text isn’t available here right now.'
+                              : `${shown.source.name} only shares a short summary of this story.`}
+                          </p>
+                          <p className="mt-1 text-[13px] text-muted-foreground">
+                            The full article is on {hostOf(shown.url) || 'their site'} — it opens in a new tab.
+                          </p>
+                          <Button className="mt-4" variant="primary" onClick={() => openOriginal(shown)}>
+                            Read the full article <ExternalLink />
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
 

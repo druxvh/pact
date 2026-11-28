@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { HEARTBEAT_MS, type HubDeps, NowPlayingHub, PUBLISH_DELAY_MS, parseSaved, TAB_TTL_MS, type TabState, UNAVAILABLE_BACKOFF_MS } from './hub';
+import {
+  HEARTBEAT_MS,
+  type HubDeps,
+  MIN_CHANGE_GAP_MS,
+  NowPlayingHub,
+  PUBLISH_DELAY_MS,
+  parseSaved,
+  TAB_TTL_MS,
+  type TabState,
+  UNAVAILABLE_BACKOFF_MS,
+} from './hub';
 import type { ContentReport, LocalNow, NowPlayingConfig, PublishResult } from './protocol';
 import type { Track } from './track';
 
@@ -174,6 +184,21 @@ describe('publishing', () => {
     expect(last()).toMatchObject({ shared: true });
   });
 
+  it('a track skipped through quickly is not published closer than MIN_CHANGE_GAP_MS after the last publication', async () => {
+    hub.report(1, SPOTIFY, report({ title: 'A' }));
+    await wait(PUBLISH_DELAY_MS + 100);
+    expect(published.map((t) => t.title)).toEqual(['A']);
+    // the person moves on after 4 s: B must wait out the rest of the gap, not just the usual delay
+    await wait(4000 - 100);
+    hub.report(1, SPOTIFY, report({ title: 'B' }));
+    await wait(PUBLISH_DELAY_MS + 100);
+    expect(published.map((t) => t.title)).toEqual(['A']);
+    // …and a C that follows B while it waits replaces it: one write for the burst
+    hub.report(1, SPOTIFY, report({ title: 'C' }));
+    await wait(MIN_CHANGE_GAP_MS);
+    expect(published.map((t) => t.title)).toEqual(['A', 'C']);
+  });
+
   it('keeps publishing the same track as a heartbeat, no more often than that', async () => {
     hub.report(1, SPOTIFY, report());
     await wait(PUBLISH_DELAY_MS + 100);
@@ -183,7 +208,7 @@ describe('publishing', () => {
       hub.report(1, SPOTIFY, report()); // the tab's own keepalives
     }
     expect(published).toHaveLength(1); // 20 s since the last one: not yet
-    await wait(6000);
+    await wait(HEARTBEAT_MS - 20_000 + 1000);
     hub.tick();
     await flush();
     expect(published).toHaveLength(2);
@@ -354,6 +379,102 @@ describe('when publishing doesn’t work', () => {
     hub.report(1, SPOTIFY, report());
     await wait(PUBLISH_DELAY_MS + 100);
     expect(last()).toMatchObject({ shared: false });
+  });
+});
+
+describe('a server that keeps failing is not asked every heartbeat', () => {
+  beforeEach(() => hub.setConfig(SHARING));
+
+  it('waits 30 s, 1 min, 2 min … up to 10 min between failed publishes, and starts over after a success', async () => {
+    const d = deps();
+    d.random = () => 0.5; // jitter 1.0
+    hub = new NowPlayingHub(d);
+    hub.setConfig(SHARING);
+    answer = 'error';
+    hub.report(1, SPOTIFY, report());
+    await wait(PUBLISH_DELAY_MS + 100);
+    expect(published).toHaveLength(1);
+    const keepAlive = async (ms: number) => {
+      for (let spent = 0; spent < ms; spent += 10_000) {
+        await wait(10_000);
+        hub.report(1, SPOTIFY, report());
+        hub.tick();
+        await flush();
+      }
+    };
+    const gaps: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const before = published.length;
+      const t0 = clock;
+      while (published.length === before && clock - t0 < 20 * 60_000) await keepAlive(10_000);
+      gaps.push(Math.round((clock - t0) / 10_000) * 10);
+    }
+    // seconds between publishes: 30, 60, 120, 240, 480, 600 (capped) — give or take one 10 s step
+    expect(gaps.slice(0, 5).map((g, i) => Math.abs(g - 30 * 2 ** i) <= 10)).toEqual([true, true, true, true, true]);
+    expect(gaps[5]).toBeGreaterThanOrEqual(590);
+    expect(gaps[5]).toBeLessThanOrEqual(610);
+
+    answer = 'ok';
+    await keepAlive(600_000);
+    const after = published.length;
+    expect(last()).toMatchObject({ shared: true });
+    answer = 'error';
+    await keepAlive(31_000);
+    await keepAlive(30_000);
+    expect(published.length).toBeGreaterThan(after); // a success cleared the back-off: the next failure waits 30 s again, not 10 min
+  });
+
+  it('the wait survives a service-worker restart (the worker is torn down and woken every 30 s)', async () => {
+    answer = 'error';
+    hub.report(1, SPOTIFY, report());
+    await wait(PUBLISH_DELAY_MS + 100);
+    expect(published).toHaveLength(1);
+    await wait(10_000);
+    const state = parseSaved(JSON.parse(JSON.stringify(saved.at(-1))));
+    expect(state.blockedUntil).toBeGreaterThan(clock);
+    expect(state.failures).toBe(1);
+
+    hub = new NowPlayingHub(deps(), state); // a fresh worker
+    hub.setConfig(SHARING);
+    for (let i = 0; i < 2; i++) {
+      hub.report(1, SPOTIFY, report());
+      await wait(5000);
+      hub.tick();
+      await flush();
+    }
+    expect(published).toHaveLength(1); // still waiting out the first back-off
+  });
+
+  it('"unavailable" is remembered across a restart as well', async () => {
+    answer = 'unavailable';
+    hub.report(1, SPOTIFY, report());
+    await wait(PUBLISH_DELAY_MS + 100);
+    const state = parseSaved(JSON.parse(JSON.stringify(saved.at(-1))));
+    expect(state.blockedUntil).toBeGreaterThan(clock + UNAVAILABLE_BACKOFF_MS - 1000);
+    hub = new NowPlayingHub(deps(), state);
+    hub.setConfig(SHARING);
+    hub.report(1, SPOTIFY, report());
+    await wait(PUBLISH_DELAY_MS + HEARTBEAT_MS);
+    expect(published).toHaveLength(1);
+  });
+
+  it('the person changing what is shared ends the wait at once', async () => {
+    answer = 'error';
+    hub.report(1, SPOTIFY, report());
+    await wait(PUBLISH_DELAY_MS + 100);
+    expect(published).toHaveLength(1);
+    answer = 'ok';
+    hub.setConfig({ ...SHARING, share: 'friends' as NowPlayingConfig['share'] });
+    await wait(HEARTBEAT_MS); // the next heartbeat (the back-off would have kept it waiting a good deal longer on a second failure)
+    hub.tick();
+    await flush();
+    expect(published).toHaveLength(2);
+    expect(last()).toMatchObject({ shared: true });
+  });
+
+  it('parseSaved ignores a wait it cannot trust', () => {
+    expect(parseSaved({ tabs: [], held: false, blockedUntil: 'soon', failures: 'many' })).toEqual({ tabs: [], held: false });
+    expect(parseSaved({ tabs: [], held: false, blockedUntil: 5, failures: 999 })).toEqual({ tabs: [], held: false, blockedUntil: 5, failures: 30 });
   });
 });
 

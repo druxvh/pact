@@ -101,7 +101,7 @@ export function OmniPanel({
                         key={r.id}
                         result={r}
                         enter={entering ? i : undefined}
-                        primaryLabel={r.primary.fill !== undefined ? 'Try it' : r.primary.label}
+                        primaryLabel={r.primary.label}
                         onRemove={r.removable}
                         layoutId={layoutId}
                         {...common}

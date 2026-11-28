@@ -97,7 +97,9 @@ export function readSnapshot({ mediaSession, doc, href, source }: ReadEnv): Snap
   const meta = mediaSession?.metadata ?? null;
   const state = mediaSession?.playbackState;
   const playing = state === 'playing' ? true : state === 'paused' ? false : anyPlaying(doc);
-  if (!meta) return { playing, title: '', artist: '', album: '', artwork: '', link: '' };
+  // Spotify's free tier puts "Advertisement" in the Media Session while an ad plays: that is not what the person is listening to.
+  const isAd = source === 'spotify' && text(meta?.title).trim().toLowerCase() === 'advertisement';
+  if (!meta || isAd) return { playing, title: '', artist: '', album: '', artwork: '', link: '' };
   return {
     playing,
     title: text(meta.title),

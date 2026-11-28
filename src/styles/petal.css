@@ -1,0 +1,450 @@
+/* ───────────────────────────── Style: Petal ─────────────────────────────
+   Soft, light and a little sweet, without being loud about it: blush paper, baby blue and one candy pink, set in deep rose-plum ink
+   (never black). Dark is the same garden after dusk: a dusky plum with the same pink. Light is the hero. Everything is rounded and
+   friendly (Nunito, the bundle's large roundness, pill buttons), surfaces are soft filled shapes with a white lip on top and a
+   rose-tinted shadow under them, hairlines are rose, and the only decoration is a handful of small bubbles, hearts and sparkles that
+   drift up the page (features/stylewall — the engine owns the canvas; this file owns how the surfaces sit over it) and one tiny
+   sparkle that marks where you are. Restraint is the point: one accent, one secondary (baby blue), no neon, no gradient washes on
+   controls, no frosted glass.
+
+   Keyed on <html data-style="petal"> (written by lib/appearance/apply.ts and public/theme-init.js); nothing here applies to the
+   other styles. The bundle (candy pink, Nunito + Geist Mono, large roundness) is applied by the appearance store, so the accent still
+   flows through the normal pipeline: `--brand` is the fill, `--brand-foreground` the (plum) ink on it, and `--brand-text` — never the
+   raw `--brand` — is what accent TEXT uses. A pastel pink is the classic way to fail contrast, so the pipeline derives the text colour
+   against THIS style's surfaces (themeStyle.ts `surfaces`) and lands on a deep raspberry; white on the pink would be 3:1, so the label
+   on the fill is plum. Rename the style in lib/appearance/themeStyle.ts.
+
+   Specificity: the accent pipeline writes `html:root{…}` / `html.dark{…}` (0,1,1) after this file; anything here that must beat it
+   uses `html[data-style='petal']:root` / `html.dark[data-style='petal']` (0,2,1). Unlayered CSS also beats Tailwind's
+   `@layer utilities`, which is how the rules below can override a utility class.
+
+   Motion: every animation here (the sparkle's slow twinkle, the springy toggles, the button lift) runs only under
+   `prefers-reduced-motion: no-preference` AND while the in-app Animations setting isn't "Reduced" (AppShell writes it to
+   <html data-motion>). Performance: there is no backdrop-filter and no page-wide filter anywhere in this style (the wallpaper
+   animates, so a blur behind a panel would be recomputed on every frame). */
+
+/* ───── Palette: blush and plum ink (light), dusky plum and blush ink (dark) ───── */
+html[data-style='petal']:root {
+  --background: #fff4f8;
+  --foreground: #4a2440;
+  --card: #fffafc;
+  --card-foreground: #4a2440;
+  --popover: #fffdfe;
+  --popover-foreground: #4a2440;
+  --muted: #fdebf2;
+  --muted-foreground: #7a4c69;
+  --subtle-foreground: #7e5176;
+  --secondary: #fadeea;
+  --secondary-foreground: #3f1d36;
+  --accent: rgb(190 80 135 / 8%);
+  --accent-foreground: #4a2440;
+  --border: rgb(190 90 135 / 18%);
+  --input: rgb(138 64 106 / 67%);
+  --scrollbar-thumb: rgb(190 90 135 / 30%);
+
+  /* Focus is baby blue, deepened until it holds 3:1 on every surface: a second colour that is never confused with "selected" or "primary". */
+  --ring: #3b6fd0;
+
+  /* a quieter tint than the stock 12 %: the accent's text on it has to stay ≥ 4.5:1 on every surface, whatever accent is picked */
+  --brand-soft: color-mix(in oklab, var(--brand) 6%, transparent);
+
+  /* the petals' other colours. Fills and glyphs only — text uses the *-text tokens below. */
+  --pt-blue: #bfe2fb;
+  --pt-lilac: #dccaf8;
+  --pt-mint: #c4efdd;
+  --pt-cream: #ffeccf;
+  --pt-sel: rgb(150 200 245 / 48%);
+  /* the white lip along the top of a card, and the rose-plum shadow under things that float */
+  --pt-edge: rgb(255 255 255 / 92%);
+  --pt-shade: 168 72 118;
+  --pt-veil: rgb(110 50 90 / 34%);
+  /* the page backdrop while no scene is painted (scene off in Settings, or a wallpaper you chose): two faint fields of colour */
+  --pt-field-1: rgb(255 170 205 / 26%);
+  --pt-field-2: rgb(165 210 245 / 26%);
+
+  --destructive: #c93a43;
+  --destructive-foreground: #fff7f7;
+  --destructive-text: #a3262f;
+  --destructive-soft: rgb(201 58 67 / 10%);
+  --success: #4fbf9b;
+  --success-text: #1b6652;
+  --success-soft: rgb(79 191 155 / 14%);
+  --warning: #e3a64b;
+  --warning-text: #7c4f0c;
+  --warning-soft: rgb(227 166 75 / 17%);
+
+  /* Soft, rose-tinted shadows with a white lip on top. Nothing is blurred more than 40px and nothing glows. */
+  --elev-1: 0 1px 0 var(--pt-edge) inset, 0 1px 2px rgb(var(--pt-shade) / 10%);
+  --elev-2: 0 1px 0 var(--pt-edge) inset, 0 8px 20px -8px rgb(var(--pt-shade) / 22%), 0 1px 2px rgb(var(--pt-shade) / 8%);
+  --elev-3: 0 1px 0 var(--pt-edge) inset, 0 18px 40px -14px rgb(var(--pt-shade) / 30%), 0 2px 6px rgb(var(--pt-shade) / 8%);
+  --elev-pop: 0 1px 0 var(--pt-edge) inset, 0 26px 60px -18px rgb(var(--pt-shade) / 38%), 0 0 0 1px rgb(var(--pt-shade) / 10%);
+}
+
+html.dark[data-style='petal'] {
+  --background: #2a1a2c;
+  --foreground: #fdeef5;
+  --card: #331f35;
+  --card-foreground: #fdeef5;
+  --popover: #3c2540;
+  --popover-foreground: #fdeef5;
+  --muted: #402a45;
+  --muted-foreground: #e2c9d8;
+  --subtle-foreground: #ddc3d3;
+  --secondary: #4a3050;
+  --secondary-foreground: #fdeef5;
+  --accent: rgb(255 225 240 / 7%);
+  --accent-foreground: #fdeef5;
+  --border: rgb(255 190 225 / 13%);
+  --input: rgb(240 190 222 / 54%);
+  --scrollbar-thumb: rgb(255 190 225 / 24%);
+
+  --ring: #9ec8ff;
+
+  --brand-soft: color-mix(in oklab, var(--brand) 6%, transparent);
+
+  --pt-blue: #7fb4ea;
+  --pt-lilac: #b79be8;
+  --pt-mint: #6fcfb0;
+  --pt-cream: #ffe3b8;
+  --pt-sel: rgb(120 170 235 / 40%);
+  --pt-edge: rgb(255 225 242 / 7%);
+  --pt-shade: 12 3 16;
+  --pt-veil: rgb(14 4 20 / 62%);
+  --pt-field-1: rgb(235 111 160 / 14%);
+  --pt-field-2: rgb(100 140 230 / 12%);
+
+  --destructive: #c9404b;
+  --destructive-foreground: #fff4f4;
+  --destructive-text: #ff9ca3;
+  --destructive-soft: rgb(201 64 75 / 22%);
+  --success: #5ccaa6;
+  --success-text: #9be0c6;
+  --success-soft: rgb(92 202 166 / 16%);
+  --warning: #f5c56e;
+  --warning-text: #f5c56e;
+  --warning-soft: rgb(245 197 110 / 16%);
+
+  --elev-1: 0 1px 0 var(--pt-edge) inset, 0 1px 2px rgb(var(--pt-shade) / 45%);
+  --elev-2: 0 1px 0 var(--pt-edge) inset, 0 8px 20px -8px rgb(var(--pt-shade) / 60%);
+  --elev-3: 0 1px 0 var(--pt-edge) inset, 0 18px 40px -12px rgb(var(--pt-shade) / 70%);
+  --elev-pop: 0 1px 0 var(--pt-edge) inset, 0 28px 64px -16px rgb(var(--pt-shade) / 80%), 0 0 0 1px rgb(255 190 225 / 8%);
+}
+
+/* ───── Page: two faint fields of colour while no scene is behind it ───── */
+html[data-style='petal'] .bg-ambient {
+  background-image:
+    radial-gradient(ellipse 70% 50% at 8% -6%, var(--pt-field-1), transparent 72%),
+    radial-gradient(ellipse 60% 45% at 100% 104%, var(--pt-field-2), transparent 72%);
+}
+html[data-style='petal'] .bg-dots,
+html[data-style='petal'] [data-glow] {
+  display: none;
+}
+
+/* ───── Selection: baby blue ───── */
+html[data-style='petal'] ::selection {
+  background: var(--pt-sel);
+}
+
+/* ───── Type: Nunito (rounded terminals) throughout; round, even numerals for the clock ───── */
+html[data-style='petal'] body {
+  letter-spacing: 0.003em;
+}
+/* Hooks: [data-display] (Home clock, timer digits). Light and airy at clock size, tabular so the digits do not jiggle. */
+html[data-style='petal'] [data-display] {
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  font-feature-settings: 'tnum';
+}
+html[data-style='petal'] [data-display] [data-colon] {
+  padding-bottom: 0.05em;
+}
+/* the seconds and the AM/PM tag beside the clock stay quiet */
+html[data-style='petal'] [data-display] .uppercase {
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+/* page titles and dialog titles: a little heavier than the stock, still round */
+html[data-style='petal'] [data-page-header] h1,
+html[data-style='petal'] [role='dialog'] h2:first-of-type {
+  font-weight: 750;
+  letter-spacing: -0.012em;
+}
+html[data-style='petal'] [class*='text-4xl'].font-light {
+  font-weight: 300;
+  font-feature-settings: 'tnum';
+}
+
+/* ───── Surfaces: soft filled shapes with a white lip on top and a rose shadow under ───── */
+html[data-style='petal'] .bg-card:not([class*='shadow']) {
+  box-shadow: var(--elev-1);
+}
+
+/* ───── The garden behind the app (features/stylewall paints it; this is how the page sits on it) ─────
+   Home is the hero: the garden shows. Every other page is work, so it steps back (a heavy scrim) and the cards over it only need a light
+   tint. No backdrop-filter anywhere: the scene animates, so a blur behind a panel would be recomputed every frame. */
+html[data-style='petal'] {
+  --sw-card: 86%;
+  --sw-blur: 0px;
+  --sw-scrim: 0.12;
+  --sw-scrim-edge: 0;
+}
+html.dark[data-style='petal'] {
+  --sw-card: 82%;
+  --sw-scrim: 0.1;
+}
+html[data-style='petal']:has(main:not([data-section='home'])) {
+  --sw-scrim: 0.62;
+}
+html.dark[data-style='petal']:has(main:not([data-section='home'])) {
+  --sw-scrim: 0.55;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* the garden steps back (or forward) as you move between Home and the other pages */
+  html[data-style='petal']:not([data-motion='reduced']) .stylewall-scrim {
+    transition: opacity 600ms var(--ease-out-quart);
+  }
+}
+html[data-style='petal'][data-wallpaper] .bg-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Words that sit straight on the garden (no card behind them) get a soft plate, so the picture never costs them legibility: the greeting and
+   the hint line become pills of the page colour, the shortcut labels too. */
+html[data-style='petal'][data-wallpaper='style'] :is([data-greeting], [data-hint]) {
+  display: table;
+  margin-inline: auto;
+  padding: 3px 14px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--background) 66%, transparent);
+}
+html[data-style='petal'][data-wallpaper='style'] .tile-label {
+  width: auto;
+  max-width: 100%;
+  padding: 1px 9px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--background) 70%, transparent);
+  color: var(--foreground);
+}
+/* an empty state is a small card of its own, not a dashed outline on whatever is behind it; any other dashed drop zone or
+   placeholder gets a faint card tint while the scene is behind it */
+html[data-style='petal'] [data-empty] {
+  border-style: solid;
+  background: color-mix(in oklab, var(--card) 72%, transparent);
+}
+html[data-style='petal'][data-wallpaper='style'] .border-dashed {
+  background-color: color-mix(in oklab, var(--card) 58%, transparent);
+}
+
+/* no frosted glass anywhere: what floats over the garden is the plain page colour, a little see-through */
+html[data-style='petal'] [class*='backdrop-blur'],
+html[data-style='petal'] .surface-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-style='petal'] .surface-glass {
+  background: color-mix(in oklab, var(--background) 88%, transparent);
+}
+/* dialogs and menus dim the page with rose-plum, not black */
+html[data-style='petal'] [class*='bg-black/'][class*='fixed'] {
+  background: var(--pt-veil);
+}
+
+/* the product tour dims the page with the same rose-plum, and its spotlight keeps the accent ring */
+html[data-style='petal'] [data-tour-overlay] > .bg-black\/60 {
+  background: var(--pt-veil);
+}
+html[data-style='petal'] [data-tour-overlay] > [style*='9999px'] {
+  box-shadow:
+    0 0 0 2px var(--brand),
+    0 0 0 9999px var(--pt-veil) !important;
+}
+
+/* the sign-in gate (a page that needs an account) is a small card of its own */
+html[data-style='petal'] div:has(> [data-gate-icon]) {
+  padding: 1.75rem 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in oklab, var(--card) 88%, transparent);
+  box-shadow: var(--elev-2);
+}
+
+/* ───── Controls ───── */
+/* Buttons are pills; icon buttons are discs. The "link" button stays a text link. */
+html[data-style='petal'] [data-variant]:not([data-variant='link']) {
+  border-radius: 9999px;
+}
+/* the primary pill: the pink with a soft white lip and a pink shadow under it — no gradient, and no brightening on hover (a pastel only washes out) */
+html[data-style='petal'] [data-variant='primary'] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 45%),
+    0 6px 14px -8px color-mix(in oklab, var(--brand) 80%, transparent);
+}
+html[data-style='petal'] [data-variant='primary']:hover {
+  filter: saturate(1.12);
+}
+html[data-style='petal'] [data-variant='primary']:active {
+  filter: saturate(1.12) brightness(0.97);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-style='petal']:not([data-motion='reduced']) [data-variant] {
+    transition-timing-function: var(--ease-spring);
+    transition-duration: 220ms;
+  }
+  /* a soft lift under the pointer — transform only */
+  html[data-style='petal']:not([data-motion='reduced']) :is([data-variant='primary'], [data-variant='secondary'], [data-variant='outline'], [data-variant='soft']):hover {
+    translate: 0 -1px;
+  }
+}
+
+/* the timer's big play/pause button is a disc, with a soft contact shadow instead of the stock glow */
+html[data-style='petal'] button.bg-brand[class*='size-[72px]'] {
+  border-radius: 9999px;
+}
+html[data-style='petal'] .shadow-brand {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 40%),
+    0 10px 22px -12px color-mix(in oklab, var(--brand) 80%, transparent);
+}
+
+/* Segmented controls: a pill track with a pill thumb */
+html[data-style='petal'] [role='tablist'].rounded-lg,
+html[data-style='petal'] [role='tablist'].rounded-lg > [role='tab'],
+html[data-style='petal'] [role='tablist'].rounded-lg > span[class*='rounded-md'] {
+  border-radius: 9999px;
+}
+
+/* Switches: a soft track, pink when on, and a white thumb that stretches under the finger and springs home */
+html[data-style='petal'] [role='switch'] {
+  background: color-mix(in oklab, var(--input) 55%, transparent);
+}
+html[data-style='petal'] [role='switch'][data-checked] {
+  background: var(--brand);
+}
+html[data-style='petal'] [role='switch'] > span {
+  box-shadow: 0 1px 3px rgb(var(--pt-shade) / 35%);
+}
+
+/* Checkboxes (the note preview's task lists): a rounded square that fills with the pink and draws its tick */
+html[data-style='petal'] input[type='checkbox']:not(.sr-only) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1.1em;
+  height: 1.1em;
+  border: 1.5px solid var(--input);
+  border-radius: 0.4em;
+  background: transparent;
+}
+html[data-style='petal'] input[type='checkbox']:not(.sr-only)::before {
+  content: '';
+  width: 0.62em;
+  height: 0.62em;
+  background: var(--brand-foreground);
+  clip-path: polygon(14% 52%, 0 66%, 38% 100%, 100% 20%, 86% 6%, 38% 72%);
+  transform: scale(0);
+}
+html[data-style='petal'] input[type='checkbox']:not(.sr-only):checked {
+  background: var(--brand);
+  border-color: var(--brand);
+}
+html[data-style='petal'] input[type='checkbox']:not(.sr-only):checked::before {
+  transform: scale(1);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* the buttery part: only when motion is welcome */
+  html[data-style='petal']:not([data-motion='reduced']) [role='switch'] > span {
+    transition-property: transform, width;
+    transition-duration: 320ms, 200ms;
+    transition-timing-function: var(--ease-spring), var(--ease-out-quart);
+  }
+  html[data-style='petal']:not([data-motion='reduced']) [role='switch']:active:not([data-disabled]) > span {
+    width: 1.15rem;
+  }
+  html[data-style='petal']:not([data-motion='reduced']) [role='switch'][data-checked]:active:not([data-disabled]) > span {
+    transform: translateX(0.85rem);
+  }
+  html[data-style='petal']:not([data-motion='reduced']) input[type='checkbox']:not(.sr-only) {
+    transition:
+      background-color 200ms var(--ease-out-quart),
+      border-color 200ms var(--ease-out-quart),
+      transform 260ms var(--ease-spring);
+  }
+  html[data-style='petal']:not([data-motion='reduced']) input[type='checkbox']:not(.sr-only)::before {
+    transition: transform 240ms var(--ease-spring);
+  }
+  html[data-style='petal']:not([data-motion='reduced']) input[type='checkbox']:not(.sr-only):active {
+    transform: scale(0.9);
+  }
+}
+
+/* Fields: placeholders in the quiet ink (the blue focus ring comes from --ring) */
+html[data-style='petal'] :is(input, textarea):not([type='checkbox'], [type='radio'], [type='range'])::placeholder {
+  color: var(--subtle-foreground);
+}
+
+/* ───── Where you are: the rail's active marker is a soft pink bubble with one small sparkle on its corner ───── */
+/* the stock marker is a bar with a glow; here the bar is a small rounded tab and nothing glows */
+html[data-style='petal'] [class*='shadow-[0_0_'] {
+  box-shadow: none;
+}
+html[data-style='petal'] aside[aria-label='Primary'] [aria-current='page'] > span {
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--brand) 45%, transparent);
+}
+html[data-style='petal'] aside[aria-label='Primary'] [aria-current='page'] > span::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 11px;
+  height: 11px;
+  background: var(--brand);
+  /* a four-point sparkle with straight sides — the same shape the garden's sparkles have, as a clip */
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-style='petal']:not([data-motion='reduced']) aside[aria-label='Primary'] [aria-current='page'] > span::after {
+    animation: pt-twinkle 4.5s ease-in-out infinite;
+  }
+}
+@keyframes pt-twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(0.72) rotate(18deg);
+    opacity: 0.7;
+  }
+}
+
+/* ───── The pact mark: a pink tile, soft ───── */
+html[data-style='petal'] [data-logo] {
+  filter: drop-shadow(0 4px 10px color-mix(in oklab, var(--brand) 40%, transparent));
+}
+
+/* the Kanban progress bar runs pink into baby blue, not into green */
+html[data-style='petal'] [class*='from-brand'][class*='to-success'] {
+  --tw-gradient-to: var(--pt-blue);
+}
+
+/* ───── Timer: the arc drifts from pink into baby blue (a break: mint into lilac) ───── */
+html[data-style='petal'] [data-ring] #timer-ring stop:last-child {
+  stop-color: var(--pt-blue);
+}
+html[data-style='petal'] [data-ring][data-tone='success'] #timer-ring stop:last-child {
+  stop-color: var(--pt-lilac);
+}
+
+/* ───── Markdown ───── */
+html[data-style='petal'] .prose-pact :is(h1, h2, h3) {
+  font-weight: 750;
+}
+html[data-style='petal'] .prose-pact blockquote {
+  border-left-color: var(--pt-blue);
+  border-left-width: 3px;
+  border-radius: 2px;
+}

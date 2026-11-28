@@ -2,6 +2,7 @@ import { BellOff, Plus, Users } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Button, EmptyState, IconButton, Tooltip } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { useOffline } from '@/lib/offlineHooks';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useNavStore } from '@/store/useNavStore';
 import { ChannelPanel } from './ChannelPanel';
@@ -30,6 +31,7 @@ export function CommunitiesView() {
   const go = useNavStore((s) => s.go);
   const isDesktop = useMediaQuery('(min-width: 768px)');
   const wide = useMediaQuery('(min-width: 1024px)');
+  const offline = useOffline();
 
   const [joinOpen, setJoinOpen] = useState(false);
   const [initialCode, setInitialCode] = useState<string | undefined>();
@@ -111,20 +113,23 @@ export function CommunitiesView() {
       <div className="grid min-w-0 flex-1 place-items-center p-6">
         <EmptyState
           icon={Users}
-          title="Find your people"
+          title={offline ? 'You’re offline' : 'Find your people'}
           description={
+            (offline ? 'Your communities load again as soon as you’re back online.' : null) ??
             error ??
             'Communities are private groups you join with an invite — share memes, GIFs and links, reply to each other, and keep it friendly with moderators.'
           }
           action={
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button variant="primary" onClick={() => setJoinOpen(true)}>
-                Join with an invite
-              </Button>
-              <Button variant="outline" onClick={() => setJoinOpen(true)}>
-                Create a community
-              </Button>
-            </div>
+            offline ? undefined : (
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button variant="primary" onClick={() => setJoinOpen(true)}>
+                  Join with an invite
+                </Button>
+                <Button variant="outline" onClick={() => setJoinOpen(true)}>
+                  Create a community
+                </Button>
+              </div>
+            )
           }
           className="max-w-md border-0"
         />

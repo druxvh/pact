@@ -1,0 +1,102 @@
+/*
+ * The Activity handle at the foot of Home, and the sheet it opens.
+ * Colours are tokens (`bg-card`, `border`, `--foreground`…), so every style and both themes get their own; over a style's wallpaper the card
+ * colour already lets the scene through by the amount the style allows (`--sw-card`), which is what keeps the text on it readable.
+ */
+
+/* ── the handle ── */
+
+/* A tab on the bottom edge of the page. Its surface carries on a few pixels below the edge (clipped by the dock), so the little lift of the
+   hint never opens a gap between the tab and the edge. */
+.act-chip {
+  position: relative;
+  transition:
+    color 150ms ease-out,
+    transform 200ms var(--ease-out-expo);
+}
+.act-chip::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: -1px;
+  right: -1px;
+  height: 10px;
+  background: inherit;
+  border-inline: 1px solid var(--border);
+  pointer-events: none;
+}
+.act-chip[data-motion='on'] {
+  animation: act-chip-hint 8s ease-in-out 4s infinite;
+}
+/* once somebody points at it, or is on it with the keyboard, it has been noticed: the hint stops */
+.act-chip:is(:hover, :focus-visible) {
+  animation: none;
+}
+/* a calm lift of 3px and back, every eight seconds */
+@keyframes act-chip-hint {
+  0%,
+  9%,
+  100% {
+    transform: translateY(0);
+  }
+  4.5% {
+    transform: translateY(-3px);
+  }
+}
+.act-chip .act-chevron {
+  transition: transform 200ms var(--ease-out-expo);
+}
+.act-chip:is(:hover, :focus-visible) .act-chevron {
+  transform: translateY(-1.5px);
+}
+.act-chip[data-motion='off'],
+.act-chip[data-motion='off'] .act-chevron {
+  transition: none;
+  animation: none;
+  transform: none;
+}
+
+/* ── the sheet ── */
+
+/* The sheet is a dialog, and a tile in a dialog sits on the popover colour (softSurface.css: that is right for a card that floats). The sheet's own
+   surface is the card colour, so its tiles sit on that — what they sit on is the same one step of the page's ink in every style. */
+section[data-activity-sheet] .soft-surface {
+  --soft-base: color-mix(in oklab, var(--card) var(--sw-card, 100%), transparent);
+}
+
+/* The title takes focus when the sheet opens, and the sheet itself when it has nothing else to hold it (the markup says `outline-none` for both):
+   neither is a control. A style that draws its own focus ring on everything (Stark, Ultramarine and Grind do, unlayered, so it beats the utility)
+   would put a box round the whole title line each time the sheet is opened from the keyboard. (Specific enough to beat those rings.) */
+html:root [data-activity-sheet][tabindex]:focus-visible,
+html:root [data-activity-sheet] h2[tabindex]:focus-visible {
+  outline: none;
+}
+
+/* the content scrolls inside the sheet and never hands the scroll on to Home */
+.act-sheet-body {
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+
+/* "Listening now": chips that scroll sideways and stop on their edges */
+.act-strip {
+  scroll-snap-type: x proximity;
+  /* the strip's own side padding (`px-4` in ActivityFeed.tsx): a chip snaps to the padded edge, so the first one rests where the heading and
+     the cards start rather than 16px to the left of them (a strip that overflows is snapped as soon as it is laid out) */
+  scroll-padding-inline: 1rem;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.act-strip::-webkit-scrollbar {
+  display: none;
+}
+.act-strip > * {
+  scroll-snap-align: start;
+}
+/* The strip clips whatever sticks out of it, so a chip has no room above it for its Reply pill (a card puts that above its top corner). Here the pill
+   sits on the chip itself — at the top, before the heart — for as long as it is shown. */
+.act-strip [data-activity-pill] {
+  top: 0.4rem;
+  bottom: auto;
+  right: 2.6rem;
+}

@@ -4,9 +4,13 @@
  * A *preset* is just a named `HomeLayout` — picking one overwrites the layout, and any later tweak makes it "Custom"
  * (`presetOf` compares, so there's no second source of truth to drift). Anything coming from storage is run through
  * `sanitizeLayout`, so an old/hand-edited/imported value can never break the page.
+ *
+ * How big the clock and the search box are drawn (`clockSize`, `searchSize`: Small · Medium · Large, see ./homeSize) is kept beside the layout,
+ * not in it: a size is the person's taste and a preset is an arrangement, so picking a layout never changes a size and `presetOf` never sees one.
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { DEFAULT_HOME_SIZE, type HomeSize, sanitizeSize } from '@/features/home/homeSize';
 import { syncAcrossTabs } from '@/lib/persist';
 
 export const CLOCK_STYLES = ['digital', 'compact', 'analog', 'none'] as const;
@@ -206,8 +210,12 @@ export function sanitizeCountdown(raw: unknown): Countdown {
   return { title, date };
 }
 
-type HomeLayoutState = {
+export type HomeLayoutState = {
   layout: HomeLayout;
+  /** How big the clock is drawn (digits or dial, greeting and date line). Not part of a layout: no preset sets it. */
+  clockSize: HomeSize;
+  /** How big the search box is drawn (height, text, width, and the glow round it). Not part of a layout. */
+  searchSize: HomeSize;
   countdown: Countdown;
   /** The quick-note widget's unsaved text, kept so a new tab doesn't lose it. */
   draft: string;
@@ -216,34 +224,55 @@ type HomeLayoutState = {
   applyPreset: (id: PresetId) => void;
   toggleWidget: (id: WidgetId) => void;
   moveWidget: (id: WidgetId, dir: -1 | 1) => void;
+  setClockSize: (size: HomeSize) => void;
+  setSearchSize: (size: HomeSize) => void;
   setCountdown: (patch: Partial<Countdown>) => void;
   setDraft: (draft: string) => void;
+  /** Back to Classic at Medium sizes. */
   resetLayout: () => void;
 };
+
+export const selectClockSize = (s: Pick<HomeLayoutState, 'clockSize'>): HomeSize => s.clockSize;
+export const selectSearchSize = (s: Pick<HomeLayoutState, 'searchSize'>): HomeSize => s.searchSize;
+
+/** The persist version. 2: the sizes arrived (a stored version 1 has none, and opens at Medium — exactly what version 1 drew). */
+const VERSION = 2;
 
 export const useHomeLayoutStore = create<HomeLayoutState>()(
   persist(
     (set) => ({
       layout: cloneLayout(DEFAULT_LAYOUT),
+      clockSize: DEFAULT_HOME_SIZE,
+      searchSize: DEFAULT_HOME_SIZE,
       countdown: NO_COUNTDOWN,
       draft: '',
 
       setLayout: (patch) => set((s) => ({ layout: sanitizeLayout({ ...s.layout, ...patch }) })),
+      // a layout replaces the arrangement only; the sizes are the person's own and stay as they are
       applyPreset: (id) => set({ layout: presetLayout(id) }),
       toggleWidget: (id) => set((s) => ({ layout: { ...s.layout, widgets: toggleWidget(s.layout.widgets, id) } })),
       moveWidget: (id, dir) => set((s) => ({ layout: { ...s.layout, widgets: moveWidget(s.layout.widgets, id, dir) } })),
+      setClockSize: (size) => set({ clockSize: sanitizeSize(size) }),
+      setSearchSize: (size) => set({ searchSize: sanitizeSize(size) }),
       setCountdown: (patch) => set((s) => ({ countdown: { ...s.countdown, ...patch } })),
       setDraft: (draft) => set({ draft }),
-      resetLayout: () => set({ layout: cloneLayout(DEFAULT_LAYOUT) }),
+      resetLayout: () => set({ layout: cloneLayout(DEFAULT_LAYOUT), clockSize: DEFAULT_HOME_SIZE, searchSize: DEFAULT_HOME_SIZE }),
     }),
     {
       name: 'pact-home-layout',
-      version: 1,
+      version: VERSION,
+      // Without this a stored older version would be thrown away (zustand drops a state it cannot migrate), taking the person's layout with it.
+      migrate: (persisted) => {
+        const p = (persisted && typeof persisted === 'object' ? persisted : {}) as Partial<HomeLayoutState>;
+        return { ...p, clockSize: sanitizeSize(p.clockSize), searchSize: sanitizeSize(p.searchSize) } as HomeLayoutState;
+      },
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<HomeLayoutState>;
         return {
           ...current,
           layout: p.layout ? sanitizeLayout(p.layout) : current.layout,
+          clockSize: sanitizeSize(p.clockSize),
+          searchSize: sanitizeSize(p.searchSize),
           countdown: sanitizeCountdown(p.countdown),
           draft: typeof p.draft === 'string' ? p.draft : '',
         };

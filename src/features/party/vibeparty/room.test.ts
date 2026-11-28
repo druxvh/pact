@@ -30,9 +30,9 @@ beforeEach(() => {
 describe('people', () => {
   it('adds, renames and removes peers, tracking when the room went empty', () => {
     expect(room.emptySince).toBe(t);
-    expect(room.join('a', 'Alex')).toBe('joined');
+    expect(room.join('a', { name: 'Alex' })).toBe('joined');
     expect(room.emptySince).toBeNull();
-    expect(room.join('a', 'Alexandra')).toBe('updated');
+    expect(room.join('a', { name: 'Alexandra' })).toBe('updated');
     expect(room.peers()).toEqual([{ id: 'a', name: 'Alexandra' }]);
     advance(5000);
     expect(room.leave('a')).toBe(true);
@@ -41,9 +41,9 @@ describe('people', () => {
   });
 
   it('enforces the room size cap but still lets existing peers rename', () => {
-    for (let i = 0; i < LIMITS.peersPerRoom; i++) room.join(`p${i}`, `n${i}`);
-    expect(room.join('overflow', 'x')).toBe('full');
-    expect(room.join('p0', 'renamed')).toBe('updated');
+    for (let i = 0; i < LIMITS.peersPerRoom; i++) room.join(`p${i}`, { name: `n${i}` });
+    expect(room.join('overflow', { name: 'x' })).toBe('full');
+    expect(room.join('p0', { name: 'renamed' })).toBe('updated');
     expect(room.size).toBe(LIMITS.peersPerRoom);
   });
 });
@@ -79,7 +79,7 @@ describe('media clock', () => {
   });
 
   it('forgets the controller when they leave', () => {
-    room.join('a', 'A');
+    room.join('a', { name: 'A' });
     room.applyMedia('a', 'play', 0, true, VID(1));
     room.leave('a');
     expect(room.snapshot()?.controllerPeerId).toBeNull();
@@ -104,8 +104,8 @@ describe('queue', () => {
   });
 
   it('only the owner can remove an item — unless the owner has left', () => {
-    room.join('a', 'A');
-    room.join('b', 'B');
+    room.join('a', { name: 'A' });
+    room.join('b', { name: 'B' });
     room.addQueue(item(1, { addedBy: 'a' }));
     expect(room.removeQueue('q1', 'b')).toBe(false);
     expect(room.removeQueue('q1', 'a')).toBe(true);
@@ -168,7 +168,7 @@ describe('chat', () => {
 
 describe('serialisation', () => {
   it('round-trips a full room', () => {
-    room.join('a', 'Alex');
+    room.join('a', { name: 'Alex' });
     room.addQueue(item(1));
     room.addChat({ id: 'm1', peerId: 'a', name: 'Alex', text: 'yo', at: 1 });
     room.applyMedia('a', 'play', 42, true, VID(1));

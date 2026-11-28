@@ -4,7 +4,8 @@
  * One <style id="pact-appearance"> holds the accent tokens, font variables, corner-radius variables and wallpaper variables. A copy is cached
  * in localStorage (`pact-appearance-boot`) which public/theme-init.js applies before first paint, so your style, accent,
  * font, roundness and colour/gradient wallpaper are in place the moment the tab appears — no orange-then-blue flash.
- * The theme *style* is also written to <html data-style>, which switches on that style's CSS layer (styles/<id>.css).
+ * The theme *style* is also written to <html data-style>, which switches on that style's CSS layer (styles/<id>.css), and a style's colour
+ * treatment (Ultramarine's Black) to <html data-tone>, which switches on the tone's own rules inside it — for every tone but the style's first.
  */
 import type { AppearanceState } from '@/store/useAppearanceStore';
 import { accentCss } from './accent';
@@ -12,17 +13,22 @@ import { currentFaviconHref, STOCK_ICON, setFavicon } from './favicon';
 import { ensureFont, fontCss } from './fontLoader';
 import { fontById, fontVarsCss } from './fonts';
 import { radiusCss } from './radius';
-import { activeStyleWallpaper, coerceThemeStyle, DEFAULT_THEME_STYLE, styleCss, styleSurfaces, themeStyleById } from './themeStyle';
+import { activeStyleWallpaper, coerceThemeStyle, DEFAULT_THEME_STYLE, styleCss, styleSurfaces, themeStyleById, toneAttribute } from './themeStyle';
 import { type Dim, type Wallpaper, wallpaperBackground } from './wallpaper';
 
 export const BOOT_KEY = 'pact-appearance-boot';
 const STYLE_ID = 'pact-appearance';
 
-type Snapshot = Pick<AppearanceState, 'style' | 'accent' | 'font' | 'monoFont' | 'radius' | 'wallpaper' | 'dim'> & { styleWallpaper?: boolean };
+type Snapshot = Pick<AppearanceState, 'style' | 'accent' | 'font' | 'monoFont' | 'radius' | 'wallpaper' | 'dim'> & {
+  styleWallpaper?: boolean;
+  styleTone?: string;
+};
 
 /**
  * `color` = painted by CSS on <body> (instant); `image` = painted by the <WallpaperLayer> component; `style` = the theme style's own animated
  * wallpaper, painted by <StyleWallpaper> (features/stylewall) — only when no wallpaper of the user's own is chosen.
+ * A video wallpaper is `color` too: its blurred tint (`wp.tint`, about a kilobyte cached in the boot CSS) is what <body> paints before anything
+ * runs, and <WallpaperVideo> (app/) then lays the poster and the playing video over it.
  */
 export const wallpaperMode = (wp: Wallpaper, styleActive = false): 'color' | 'image' | 'style' | '' =>
   wp.kind === 'none' ? (styleActive ? 'style' : '') : wp.kind === 'image' ? 'image' : 'color';
@@ -40,7 +46,7 @@ const styleWallpaperOn = (s: Snapshot): boolean => activeStyleWallpaper(s.style,
 
 export function appearanceCss(s: Snapshot): string {
   return (
-    accentCss(s.accent, styleSurfaces(s.style)) +
+    accentCss(s.accent, styleSurfaces(s.style, s.styleTone ?? '')) +
     fontVarsCss(s.font, s.monoFont) +
     radiusCss(s.radius) +
     styleCss(s.style) +
@@ -60,11 +66,18 @@ function styleEl(): HTMLStyleElement {
 
 let lastFontCss = '';
 
-function writeBoot(css: string, mode: string, icon: string, style: string) {
+function writeBoot(css: string, mode: string, icon: string, style: string, tone: string) {
   try {
     localStorage.setItem(
       BOOT_KEY,
-      JSON.stringify({ css, mode, fonts: lastFontCss, icon: icon === STOCK_ICON ? undefined : icon, style: style === DEFAULT_THEME_STYLE ? undefined : style }),
+      JSON.stringify({
+        css,
+        mode,
+        fonts: lastFontCss,
+        icon: icon === STOCK_ICON ? undefined : icon,
+        style: style === DEFAULT_THEME_STYLE ? undefined : style,
+        tone: tone || undefined,
+      }),
     );
   } catch {
     /* storage full or blocked — the app still works, just with a first-paint flash */
@@ -80,9 +93,13 @@ export function applyAppearance(s: Snapshot): void {
   else delete document.documentElement.dataset.wallpaper;
   if (style === DEFAULT_THEME_STYLE) delete document.documentElement.dataset.style;
   else document.documentElement.dataset.style = style;
+  // the tone only when it is not the style's own look: a style without tones (or in its first tone) leaves <html> as it was
+  const tone = toneAttribute(style, s.styleTone ?? '');
+  if (tone) document.documentElement.dataset.tone = tone;
+  else delete document.documentElement.dataset.tone;
   const icon = currentFaviconHref(s.accent);
   setFavicon(icon);
-  writeBoot(css, mode, icon, style);
+  writeBoot(css, mode, icon, style, tone);
 
   // Fonts load lazily; once their @font-face CSS is known, cache it for the next boot too. A style's display font comes along.
   const wanted = [s.font, s.monoFont, ...themeStyleById(style).fonts].map((id) => fontById(id)).filter((f) => f && !f.builtIn);
@@ -94,7 +111,7 @@ export function applyAppearance(s: Snapshot): void {
     }),
   ).then((faces) => {
     lastFontCss = faces.join('');
-    writeBoot(css, mode, icon, style);
+    writeBoot(css, mode, icon, style, tone);
   });
 }
 
@@ -115,6 +132,7 @@ export async function startAppearance(): Promise<void> {
       state.radius !== prev.radius ||
       state.wallpaper !== prev.wallpaper ||
       state.styleWallpaper !== prev.styleWallpaper ||
+      state.styleTone !== prev.styleTone ||
       state.dim !== prev.dim
     ) {
       applyAppearance(state);

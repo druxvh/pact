@@ -825,9 +825,15 @@ await t('unexpired notes of the people the viewer may see, mine included, newest
   await FRESH();
   await notesVis(dave, 'everyone');
   await notesVis(carol, 'communities');
+  // The server stamps created_at itself; on a fast machine two back-to-back posts can land in the same clock tick and tie, so give
+  // each its own tick — what is being tested is the ordering, not the clock's resolution.
+  const tick = () => new Promise((r) => setTimeout(r, 15));
   await post(alice, { body: 'alice first' });
+  await tick();
   await post(dave, { body: 'dave second' });
+  await tick();
   await post(bob, { body: 'bob third', ...SONG });
+  await tick();
   await post(carol, { body: 'carol hidden' }); // shares nothing with bob
   await likeNote(bob, alice);
   await commentNote(bob, alice, 'hey');

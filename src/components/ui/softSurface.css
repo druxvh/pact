@@ -1,0 +1,46 @@
+/*
+ * The soft surface of a note or a song (profile card, Home feed, chat quotes): a tile filled with a whisper of the page's own ink, no outline,
+ * no gradient. It is a tint of `--foreground` over the card (or popover) colour, so every style (Default, Dot Matrix, Ultramarine, Dusk,
+ * Grind and the ones to come) and both themes get a tile in their own colours, over a wallpaper too (solid unless the style lets its cards
+ * show the scene). Its corners follow the roundness setting (`--radius-lg`, so "None" and Grind are square), and nothing here is a hard
+ * border or a fade.
+ *
+ *   .soft-surface              the tile
+ *   .soft-surface[data-lift]   a card with actions: a little stronger while it is pointed at or its pill is open
+ *   .soft-tail                 the small notch that points a note at the person above it (a triangle, outside the tile)
+ *
+ * How much of the page's ink is in the tile is `--soft-ink` (6%) and `--soft-ink-lift` (8.5%): a style whose card colour is already at the
+ * very bottom of the scale (a pure-black dark theme, where 6% of white is a shade nobody can see) sets them on `html[data-style=…]`.
+ */
+.soft-surface {
+  /* what the tile sits on: the card colour (or the popover's, below). Under a style's wallpaper it lets the scene through by the same
+     amount the style gives its cards (`--sw-card`); with no such setting it is solid, so text on it never fights a picture. */
+  --soft-base: color-mix(in oklab, var(--card) var(--sw-card, 100%), transparent);
+  --soft-tint: color-mix(in oklab, var(--foreground) var(--soft-ink, 6%), var(--soft-base));
+  border-radius: var(--radius-lg);
+  background-color: var(--soft-tint);
+  transition: background-color 150ms ease-out;
+}
+/* inside a card or popover that floats (the profile card, a note's popover) the tile sits on the popover colour */
+:is([data-hover-card], [role='dialog']) .soft-surface {
+  --soft-base: var(--popover);
+}
+.soft-surface[data-lift]:is(:hover, [data-open]) {
+  --soft-tint: color-mix(in oklab, var(--foreground) var(--soft-ink-lift, 8.5%), var(--soft-base));
+}
+/* keyboard focus lands on the card's own hidden button; the card shows the ring */
+.soft-surface:has(> [data-act-trigger]:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.soft-tail {
+  position: absolute;
+  left: 1.25rem;
+  top: -6px;
+  width: 12px;
+  height: 6px;
+  background-color: var(--soft-tint);
+  clip-path: polygon(50% 0, 0 100%, 100% 100%);
+  pointer-events: none;
+}

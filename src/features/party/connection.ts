@@ -18,11 +18,22 @@ export type ConnectionSummary = {
 const URGENCY: Record<ConnectionMode, number> = { error: 5, reconnecting: 4, connecting: 3, local: 2, live: 1 };
 
 const LOCAL_HINT: Record<LinkReason, string> = {
-  unconfigured: 'This build of pact has no account service, so a party stays inside this browser.',
-  'signed-out': 'You’re not signed in to pact, so only YouTube tabs in this browser are in the party. Sign in to invite friends elsewhere.',
+  unconfigured: 'This build of pact has no account service, and VibeParty needs a pact account to know who is watching — so it can’t connect anyone.',
+  'signed-out': 'You’re signed out of pact. A party uses your account (it’s what friends see), so sign in to start or join one.',
   denied: 'The server refused the connection, so the party is only in this browser for now.',
   failed: 'The party can’t reach its server, so it is only in this browser for now.',
 };
+
+/** A party that can't reach anyone, and why — in the account's terms. */
+function notConnected(reason: LinkReason): ConnectionSummary {
+  return {
+    tone: reason === 'signed-out' ? 'warning' : 'neutral',
+    label: reason === 'signed-out' ? 'Signed out' : reason === 'unconfigured' ? 'Needs an account' : 'This browser only',
+    hint: LOCAL_HINT[reason],
+    pulse: false,
+    retryable: false,
+  };
+}
 
 export function worstRoom(rooms: AppRoomStatus[]): AppRoomStatus | null {
   return [...rooms].sort((a, b) => URGENCY[b.mode] - URGENCY[a.mode])[0] ?? null;
@@ -55,18 +66,10 @@ export function summarise(status: AppStatus, configured: boolean): ConnectionSum
       case 'error':
         return { tone: 'destructive', label: 'Offline', hint: room.message ?? LOCAL_HINT[room.reason ?? 'failed'], pulse: false, retryable: true };
       default:
-        return {
-          tone: 'neutral',
-          label: 'This browser only',
-          hint: LOCAL_HINT[room.reason ?? (configured ? 'signed-out' : 'unconfigured')],
-          pulse: false,
-          retryable: false,
-        };
+        return notConnected(room.reason ?? (configured ? 'signed-out' : 'unconfigured'));
     }
   }
-  if (!configured) return { tone: 'neutral', label: 'This browser only', hint: LOCAL_HINT.unconfigured, pulse: false, retryable: false };
-  if (status.hostRunning && !status.online) {
-    return { tone: 'neutral', label: 'This browser only', hint: LOCAL_HINT[status.reason ?? 'signed-out'], pulse: false, retryable: false };
-  }
+  if (!configured) return notConnected('unconfigured');
+  if (status.hostRunning && !status.online) return notConnected(status.reason ?? 'signed-out');
   return { tone: 'neutral', label: 'Ready', hint: 'Start a party and friends anywhere can join with the room code.', pulse: false, retryable: false };
 }

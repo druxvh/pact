@@ -43,12 +43,13 @@ function Painted({ scene }: { scene: string }) {
   const dark = useThemeStore((s) => s.resolved) === 'dark';
   const accentChoice = useAppearanceStore((s) => s.accent);
   const plate = useAppearanceStore((s) => s.plate);
+  const tone = useAppearanceStore((s) => s.styleTone);
   const still = useStill();
   const accent = accentHex(accentChoice, dark);
   const [ready, setReady] = useState(false);
 
-  const latest = useRef({ dark, accent, plate, still });
-  latest.current = { dark, accent, plate, still };
+  const latest = useRef({ dark, accent, plate, tone, still });
+  latest.current = { dark, accent, plate, tone, still };
 
   useEffect(() => {
     let cancelled = false;
@@ -76,6 +77,7 @@ function Painted({ scene }: { scene: string }) {
   useEffect(() => mounted.current?.setDark(dark), [dark]);
   useEffect(() => mounted.current?.setAccent(accent), [accent]);
   useEffect(() => mounted.current?.setPlate(plate), [plate]);
+  useEffect(() => mounted.current?.setTone(tone), [tone]);
   useEffect(() => mounted.current?.setStill(still), [still]);
 
   return (

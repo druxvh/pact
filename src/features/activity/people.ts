@@ -7,14 +7,19 @@
  */
 import { useEffect, useMemo } from 'react';
 import { create } from 'zustand';
+import { useHiddenIds } from '@/features/blocks/hooks';
 import { getCommunityApi, useCommunityStore } from '@/features/community/useCommunityStore';
 import { isUserId } from '@/features/nowplaying/api';
 import { cleanText } from '@/features/nowplaying/track';
+import type { SocialLink } from '@/lib/socialLinks';
 import { useAuthStore } from '@/store/useAuthStore';
 import { ME_ID, useUserStore } from '@/store/useUserStore';
 
-export type PersonInfo = { id: string; name: string; username?: string; avatarUrl?: string; known: boolean };
-type Cached = { name: string; username?: string; avatarUrl?: string };
+/** What the rest of a profile adds (for a hover card): what they do, a bio, their links. Only people whose profile we may read have them. */
+type ProfileExtras = { designation?: string; bio?: string; links?: SocialLink[] };
+
+export type PersonInfo = { id: string; name: string; username?: string; avatarUrl?: string; known: boolean } & ProfileExtras;
+type Cached = { name: string; username?: string; avatarUrl?: string } & ProfileExtras;
 
 type PeopleState = {
   people: Record<string, Cached>;
@@ -49,7 +54,14 @@ export const usePeopleStore = create<PeopleState>((set, get) => ({
           ...Object.fromEntries(
             found.map((p) => [
               p.id,
-              { name: cleanText(p.displayName || p.username, 60), username: cleanText(p.username, 30) || undefined, avatarUrl: p.avatarUrl },
+              {
+                name: cleanText(p.displayName || p.username, 60),
+                username: cleanText(p.username, 30) || undefined,
+                avatarUrl: p.avatarUrl,
+                designation: p.designation || undefined,
+                bio: p.bio || undefined,
+                links: p.links,
+              },
             ]),
           ),
         },
@@ -90,7 +102,7 @@ type Sources = {
   myId: string | null;
   me: { displayName: string; username: string; avatarUrl?: string };
   teammates: ReadonlyArray<{ id: string; displayName: string; username: string; avatarUrl?: string }>;
-  community: Record<string, { displayName: string; username: string; avatarUrl?: string } | undefined>;
+  community: Record<string, ({ displayName: string; username: string; avatarUrl?: string } & ProfileExtras) | undefined>;
   cached: Record<string, Cached>;
 };
 
@@ -101,7 +113,18 @@ function resolve(id: string, s: Sources): PersonInfo {
   const demo = s.teammates.find((t) => t.id === id);
   if (demo) return { id, name: demo.displayName || demo.username, username: demo.username, avatarUrl: demo.avatarUrl, known: true };
   const c = s.community[id];
-  if (c) return { id, name: cleanText(c.displayName || c.username, 60) || 'Someone', username: c.username, avatarUrl: c.avatarUrl, known: true };
+  if (c) {
+    return {
+      id,
+      name: cleanText(c.displayName || c.username, 60) || 'Someone',
+      username: c.username,
+      avatarUrl: c.avatarUrl,
+      designation: c.designation || undefined,
+      bio: c.bio,
+      links: c.links,
+      known: true,
+    };
+  }
   const cached = s.cached[id];
   return cached ? { id, ...cached, known: true } : { id, name: 'Someone', known: false };
 }
@@ -136,9 +159,11 @@ export function usePerson(id: string | null | undefined): PersonInfo {
 /**
  * Which of these accounts can be named — me, a simulated friend, someone whose profile we may read — and whether lookups are still
  * on their way. A note from someone we can't name (a stranger who shows notes to "everyone": their profile isn't readable) is not
- * shown by the feed: no "Unknown" cards.
+ * shown by the feed: no "Unknown" cards. Neither is anyone I muted or blocked (features/blocks): they are never "known" here, so whatever
+ * a feed is handed about them is not drawn.
  */
 export function useResolvedOwners(ids: readonly string[]): { known: ReadonlySet<string>; pending: boolean } {
+  const hidden = useHiddenIds();
   const cached = usePeopleStore((s) => s.people);
   const failed = usePeopleStore((s) => s.failed);
   const community = useCommunityStore((s) => s.profiles);
@@ -155,9 +180,10 @@ export function useResolvedOwners(ids: readonly string[]): { known: ReadonlySet<
     const known = new Set<string>();
     let pending = false;
     for (const id of list) {
+      if (hidden.has(id)) continue;
       if (resolve(id, { myId, me, teammates, community, cached }).known) known.add(id);
       else if (isUserId(id) && !failed[id]) pending = true;
     }
     return { known, pending };
-  }, [list, cached, failed, community, me, teammates, myId]);
+  }, [list, cached, failed, community, me, teammates, myId, hidden]);
 }

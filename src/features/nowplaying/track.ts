@@ -22,22 +22,33 @@ export type Track = {
 };
 
 // Control characters, zero-width characters and bidi overrides (the last kind lets a title render as something it is not).
-// Built from code points rather than a regex literal so no invisible character lives in this file.
-const INVISIBLE_RANGES: ReadonlyArray<readonly [number, number]> = [
+// Built from code points rather than a regex literal so no invisible character lives in this file. The database refuses exactly this list
+// (`private.np_text_ok`, supabase/migrations/20261119100000_now_playing.sql; a test compares them).
+export const INVISIBLE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x00, 0x1f], // C0 controls (newline and tab included — they collapse to spaces)
   [0x7f, 0x9f], // DEL + C1 controls
-  [0x200b, 0x200f], // zero-width space/joiners, LRM/RLM
+  [0x200b, 0x200b], // zero-width space  (U+200C ZWNJ and U+200D ZWJ are NOT here: they are handled below)
+  [0x200e, 0x200f], // LRM / RLM
   [0x2028, 0x202e], // line / paragraph separators, bidi embeddings and overrides
   [0x2060, 0x2069], // word joiner, invisible operators, bidi isolates
   [0xfeff, 0xfeff], // BOM / zero-width no-break space
 ];
 const INVISIBLE = new RegExp(`[${INVISIBLE_RANGES.map(([a, b]) => `${String.fromCodePoint(a)}-${String.fromCodePoint(b)}`).join('')}]`, 'g');
 
+// ZWNJ and ZWJ carry meaning (emoji sequences like 👩‍💻, Persian and Indic words), so they stay — but only between two ordinary characters,
+// as the database requires: one at the start or end, next to a space, or repeated would make text that looks empty or hides a gap.
+const J = `${String.fromCodePoint(0x200c)}${String.fromCodePoint(0x200d)}`;
+const JOINER_RUN = new RegExp(`([${J}])[${J}]+`, 'g');
+const JOINER_AFTER_SPACE = new RegExp(`(^|\\s)[${J}]+`, 'g');
+const JOINER_BEFORE_SPACE = new RegExp(`[${J}]+(?=\\s|$)`, 'g');
+
 /** Plain single-line text: invisible characters become spaces, runs of whitespace collapse, at most `max` code points (never half an emoji). */
 export function cleanText(v: unknown, max = TEXT_MAX): string {
   if (typeof v !== 'string') return '';
-  const s = v.replace(INVISIBLE, ' ').replace(/\s+/g, ' ').trim();
-  return s.length <= max ? s : Array.from(s).slice(0, max).join('').trim();
+  const s = v.replace(INVISIBLE, ' ').replace(JOINER_RUN, '$1').replace(JOINER_AFTER_SPACE, '$1').replace(JOINER_BEFORE_SPACE, '').replace(/\s+/g, ' ').trim();
+  const t = s.length <= max ? s : Array.from(s).slice(0, max).join('').trim();
+  // a cut can leave a joiner dangling at the end ("👩‍" from "👩‍💻"): the database would refuse it
+  return t.replace(JOINER_BEFORE_SPACE, '');
 }
 
 /**

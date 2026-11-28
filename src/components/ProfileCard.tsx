@@ -1,8 +1,11 @@
-import { PreviewCard } from '@base-ui/react/preview-card';
-import { type ReactElement, type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { SocialIcon } from '@/components/SocialIcon';
 import { Avatar } from '@/components/ui';
+import { HoverCard } from '@/components/ui/HoverCard';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { useCanHover } from '@/components/ui/useHoverIntent';
 import { PersonActivity } from '@/features/activity/PersonActivity';
+import { PersonSafetyMenu, useSafetyMenuOpen } from '@/features/blocks/PersonSafetyMenu';
 import { ListeningRow } from '@/features/nowplaying/ListeningRow';
 import { PersonAvatar } from '@/features/nowplaying/PersonAvatar';
 import type { Track } from '@/features/nowplaying/track';
@@ -34,15 +37,20 @@ export type ProfileCardData = {
 export function ProfileCard({ person, footer, className }: { person: ProfileCardData; footer?: ReactNode; className?: string }) {
   const links: SocialLink[] = sanitizeLinks(person.links);
   return (
-    <div className={cn('w-72 max-w-full overflow-hidden', className)}>
+    <div className={cn('relative w-76 max-w-full overflow-hidden', className)}>
       <div aria-hidden="true" className="h-14 bg-gradient-to-br from-brand/35 via-brand-soft to-transparent" />
+      {person.userId && (
+        <div className="absolute right-2 top-2">
+          <PersonSafetyMenu userId={person.userId} name={person.name} />
+        </div>
+      )}
       <div className="px-4 pb-4">
         {person.userId ? (
           // (the pull-up margin is on the wrapper, so the note bubble sits above the avatar rather than 32px down it)
           <div className="-mt-8 w-fit">
             <PersonAvatar
               userId={person.userId}
-              note="bubble"
+              note="peek"
               name={person.name}
               src={person.avatarUrl}
               size="xl"
@@ -71,16 +79,18 @@ export function ProfileCard({ person, footer, className }: { person: ProfileCard
           <ul className="mt-3 flex flex-wrap gap-1.5" aria-label="Links">
             {links.map((l) => (
               <li key={l.url}>
-                <a
-                  href={l.url}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  title={`${PLATFORMS[l.kind].label} · ${linkLabel(l)}`}
-                  aria-label={`${PLATFORMS[l.kind].label}: ${linkLabel(l)}`}
-                  className="grid size-8 place-items-center rounded-md border bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                >
-                  <SocialIcon kind={l.kind} />
-                </a>
+                {/* the shared tooltip (rests 500 ms, fades in) rather than the browser's own `title` bubble */}
+                <Tooltip content={`${PLATFORMS[l.kind].label} · ${linkLabel(l)}`}>
+                  <a
+                    href={l.url}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    aria-label={`${PLATFORMS[l.kind].label}: ${linkLabel(l)}`}
+                    className="grid size-8 place-items-center rounded-md border bg-card/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    <SocialIcon kind={l.kind} />
+                  </a>
+                </Tooltip>
               </li>
             ))}
           </ul>
@@ -91,35 +101,22 @@ export function ProfileCard({ person, footer, className }: { person: ProfileCard
   );
 }
 
-/** Is there any pointer that can hover? Touch-only devices (phones, most tablets) can't, so they never get the card. */
-const HOVER = '(any-hover: hover)';
-let cached: { source: typeof window.matchMedia; list: MediaQueryList } | null = null;
-/** One shared media query list (every trigger in a long message list asks on every render). */
-function media(): MediaQueryList | null {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return null;
-  if (cached?.source !== window.matchMedia) cached = { source: window.matchMedia, list: window.matchMedia(HOVER) };
-  return cached.list;
-}
-function subscribeHover(onChange: () => void) {
-  const mq = media();
-  mq?.addEventListener('change', onChange);
-  return () => mq?.removeEventListener('change', onChange);
-}
-const canHoverNow = () => media()?.matches ?? true;
-export const useCanHover = () => useSyncExternalStore(subscribeHover, canHoverNow, () => true);
-
 /**
  * Hover (or keyboard-focus) a name or avatar to see the person's card, like X or Discord. `children` is the thing to hover —
- * a single element; it is rendered as the trigger itself, so it keeps its own layout and click behaviour.
+ * a single element; it is rendered as the trigger itself, so it keeps its own layout and click behaviour. The timing, animation and
+ * dismissal are the shared hover-intent rules (`components/ui/hoverIntent.ts`), the same as every other thing that appears on hover:
  *
- * - `focusable`: make the trigger a tab stop so the card also opens for keyboard users (use it on names, not on avatars or on
- *   things that are already buttons). Esc closes the card.
+ * - It opens after the pointer has RESTED on the trigger (400 ms) — a pointer passing through opens nothing — and fades in. It closes
+ *   after a short grace (so crossing from the trigger into the card never flickers it shut), and at once on Esc, on a scroll, or on a
+ *   press outside. Only one is open at a time.
+ * - `focusable`: make the trigger a tab stop so the card also opens, at once, for keyboard users (use it on names, not on avatars or on
+ *   things that are already buttons).
  * - `disabled`: nothing to show yet (e.g. the profile hasn't loaded). Cancels opening instead of changing the tree, so the
  *   trigger isn't remounted when it flips and a list never flickers.
  * - Hover opens only for a mouse or trackpad, never for touch; with no hover-capable pointer at all the card is off entirely
  *   (and `focusable` adds no tab stops).
  * - Esc closes the card first: while it is open it takes the key, so a dialog or popover it floats over stays open.
- * - The popup is portalled, so no `overflow-hidden` ancestor can clip it; it flips/shifts to stay inside the window.
+ * - The card is portalled, so no `overflow-hidden` ancestor can clip it; it flips/shifts to stay inside the window.
  */
 export function ProfileHover({
   person,
@@ -140,36 +137,19 @@ export function ProfileHover({
 }) {
   const canHover = useCanHover();
   const off = disabled || !canHover;
-  const [open, setOpen] = useState(false);
-  const actions = useRef<PreviewCard.Root.Actions>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing) return;
-      e.stopPropagation(); // before any dialog/popover underneath hears it
-      actions.current?.close();
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  }, [open]);
-
+  // the mute / block menu opens in a layer of its own: the card stays while it is in use
+  const menuOpen = useSafetyMenuOpen();
   return (
-    <PreviewCard.Root
-      actionsRef={actions}
-      onOpenChange={(next, details) => {
-        if (next && off) details.cancel();
-        else setOpen(next);
-      }}
+    <HoverCard
+      hold={menuOpen}
+      content={<ProfileCard person={person} footer={footer} />}
+      side={side}
+      align={align}
+      disabled={off}
+      focusable={focusable}
+      label={`${person.name}’s profile`}
     >
-      <PreviewCard.Trigger render={children} delay={350} closeDelay={150} tabIndex={focusable && !off ? 0 : undefined} />
-      <PreviewCard.Portal>
-        <PreviewCard.Positioner side={side} align={align} sideOffset={8} collisionPadding={12} className="z-50">
-          <PreviewCard.Popup className="popup-motion max-h-(--available-height) max-w-(--available-width) overflow-y-auto rounded-lg border bg-popover text-popover-foreground shadow-pop outline-none">
-            <ProfileCard person={person} footer={footer} />
-          </PreviewCard.Popup>
-        </PreviewCard.Positioner>
-      </PreviewCard.Portal>
-    </PreviewCard.Root>
+      {children}
+    </HoverCard>
   );
 }

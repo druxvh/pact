@@ -33,6 +33,11 @@ describe('normalizeLink', () => {
     expect(normalizeLink('instagram', 'https://evil.example/instagram.com/a').ok).toBe(false);
     expect(normalizeLink('instagram', 'https://instagram.com.evil.example/a').ok).toBe(false);
     expect(normalizeLink('github', 'https://notgithub.com/a').ok).toBe(false);
+    // Pinterest has country domains, but `pinterest.<anything>` is not one of them
+    expect(normalizeLink('pinterest', 'https://pinterest.evil.example/alice').ok).toBe(false);
+    expect(normalizeLink('pinterest', 'https://pinterest.xyz/alice').ok).toBe(false);
+    expect(ok('pinterest', 'https://www.pinterest.co.uk/alice/')).toBe('https://www.pinterest.co.uk/alice/');
+    expect(ok('pinterest', 'pinterest.de/alice')).toBe('https://pinterest.de/alice');
     expect(normalizeLink('website', 'javascript:alert(1)').ok).toBe(false);
     expect(normalizeLink('website', 'ftp://alice.dev').ok).toBe(false);
     expect(normalizeLink('website', 'https://user:pw@alice.dev').ok).toBe(false);

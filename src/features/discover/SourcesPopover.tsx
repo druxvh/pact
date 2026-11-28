@@ -1,4 +1,4 @@
-import { Check, Plus, Rss, SlidersHorizontal, Trash2 } from 'lucide-react';
+import { AlertTriangle, Check, Plus, Rss, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { type FormEvent, useMemo, useState } from 'react';
 import { Badge, Button, IconButton, Input, InputGroup, Popover, PopoverContent, PopoverTrigger, Switch } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -7,11 +7,9 @@ import { notify } from '@/lib/toast';
 import { describeFeedsError, FeedsError, getDiscoverApi } from './api';
 import { CATALOG, TOPIC_BY_ID, TOPICS } from './catalog';
 import { useFeedStore } from './feedStore';
-import { CUSTOM_FEED_CAP, describeFeedFailure, feedIdFor, hostOf, normalizeFeedInput } from './logic';
+import { CUSTOM_FEED_CAP, describeFeedFailure, feedIdFor, hostOf, languageName, normalizeFeedInput, shortFailure } from './logic';
 import { SourceTile } from './SourceTile';
 import { useDiscoverStore } from './store';
-
-const LANGUAGES: Record<string, string> = { es: 'Español', fr: 'Français', de: 'Deutsch' };
 
 /** The header button and the panel behind it: topics, sources, hidden sources and "add a feed". */
 export function SourcesPopover({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -35,6 +33,7 @@ function SourcesPanel() {
   const followedTopics = useDiscoverStore((s) => s.followedTopics);
   const customFeeds = useDiscoverStore((s) => s.customFeeds);
   const hiddenSources = useDiscoverStore((s) => s.hiddenSources);
+  const slots = useFeedStore((s) => s.slots);
   const { followSource, unfollowSource, toggleTopic, removeCustomFeed, unhideSource } = useDiscoverStore.getState();
   const [query, setQuery] = useState('');
 
@@ -91,7 +90,7 @@ function SourcesPanel() {
           {mine.length > 0 && (
             <ul aria-label="Your feeds" className="mb-1">
               {mine.map((c) => (
-                <Row key={c.id} source={{ id: c.id, name: c.name }} sub={`${hostOf(c.url)} · added by you`}>
+                <Row key={c.id} source={{ id: c.id, name: c.name }} sub={`${hostOf(c.url)} · added by you`} problem={slots[c.url]?.error}>
                   <IconButton label={`Remove ${c.name}`} size="icon-sm" variant="danger" onClick={() => removeCustomFeed(c.id)}>
                     <Trash2 />
                   </IconButton>
@@ -110,7 +109,8 @@ function SourcesPanel() {
               <Row
                 key={s.id}
                 source={s}
-                sub={`${s.topics.map((t) => TOPIC_BY_ID[t].label).join(', ')}${s.language !== 'en' ? ` · ${LANGUAGES[s.language] ?? s.language.toUpperCase()}` : ''}`}
+                sub={`${s.topics.map((t) => TOPIC_BY_ID[t].label).join(', ')}${s.language !== 'en' ? ` · ${languageName(s.language)}` : ''}`}
+                problem={slots[s.feed]?.error}
               >
                 {hidden.has(s.id) ? (
                   <Button size="xs" variant="ghost" onClick={() => unhideSource(s.id)}>
@@ -133,13 +133,21 @@ function SourcesPanel() {
   );
 }
 
-function Row({ source, sub, children }: { source: { id: string; name: string }; sub: string; children: React.ReactNode }) {
+/** `problem` = why this source's last attempt failed (a source that has never been asked has none): said right where the person manages it. */
+function Row({ source, sub, problem, children }: { source: { id: string; name: string }; sub: string; problem?: string; children: React.ReactNode }) {
   return (
     <li className="flex items-center gap-3 rounded-md px-3 py-2 hover:bg-accent/60">
       <SourceTile source={source} size="md" />
       <div className="min-w-0 flex-1">
         <p className="truncate text-[13px] font-medium">{source.name}</p>
-        <p className="truncate text-xs text-muted-foreground">{sub}</p>
+        {problem ? (
+          <p className="flex items-center gap-1 truncate text-xs text-warning-text">
+            <AlertTriangle aria-hidden="true" className="size-3 shrink-0" />
+            <span className="truncate">Couldn’t load last time · {shortFailure(problem)}</span>
+          </p>
+        ) : (
+          <p className="truncate text-xs text-muted-foreground">{sub}</p>
+        )}
       </div>
       <div className="flex shrink-0 items-center gap-1.5">{children}</div>
     </li>

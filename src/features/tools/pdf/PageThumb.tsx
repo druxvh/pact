@@ -13,7 +13,8 @@ export function PageThumb({ doc, index, width = 140, turn = 0, className }: { do
   useEffect(() => {
     const el = host.current;
     if (!el) return;
-    const io = new IntersectionObserver(([entry]) => entry?.isIntersecting && setVisible(true), { rootMargin: '300px' });
+    // both ways: a page that scrolls far away gives its canvas back (a 200-page file would otherwise hold 200 bitmaps)
+    const io = new IntersectionObserver(([entry]) => entry && setVisible(entry.isIntersecting), { rootMargin: '300px' });
     io.observe(el);
     return () => io.disconnect();
   }, []);
@@ -29,13 +30,16 @@ export function PageThumb({ doc, index, width = 140, turn = 0, className }: { do
   }, [doc, index]);
 
   useEffect(() => {
-    if (!visible || !canvas.current) return;
+    const el = canvas.current;
+    if (!visible || !el) return;
     let cancelled = false;
     const ac = new AbortController();
-    renderPage(doc, index, canvas.current, width * 2, ac.signal).catch(() => !cancelled && setFailed(true)); // 2× → stays sharp when rotated/scaled
+    renderPage(doc, index, el, width * 2, ac.signal).catch(() => !cancelled && setFailed(true)); // 2× → stays sharp when rotated/scaled
     return () => {
       cancelled = true;
       ac.abort();
+      el.width = 0; // release the bitmap's memory (the element is sized by CSS, so nothing moves)
+      el.height = 0;
     };
   }, [visible, doc, index, width]);
 

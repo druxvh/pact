@@ -10,8 +10,16 @@ let raf = 0;
 function loop(now: number) {
   raf = 0;
   if (document.hidden || subs.size === 0) return;
-  for (const s of [...subs]) s(now);
-  raf = requestAnimationFrame(loop);
+  for (const s of [...subs]) {
+    try {
+      s(now);
+    } catch (err) {
+      // one subscriber's bug must not stop every other animation: drop the failing one, keep the loop going
+      subs.delete(s);
+      console.error(err);
+    }
+  }
+  if (subs.size > 0) raf = requestAnimationFrame(loop);
 }
 
 function kick() {

@@ -2,7 +2,7 @@ import { Sparkles } from 'lucide-react';
 import { Button } from '@/components/ui';
 import { useHomeLayoutStore } from '@/features/home/layout';
 import { LayoutRow } from '@/features/settings/HomePresetPicker';
-import { ClockRow, PageRow, WidgetsRow } from '@/features/settings/HomeRows';
+import { ClockRow, ClockSizeRow, PageRow, SearchSizeRow, WidgetsRow } from '@/features/settings/HomeRows';
 import { notify } from '@/lib/toast';
 import { SettingsSection } from './ui';
 
@@ -18,7 +18,7 @@ export function HomeSection() {
         <Button
           variant="ghost"
           size="xs"
-          title="Back to the Classic layout. Your shortcuts and notes aren’t touched."
+          title="Back to the Classic layout, with the clock and search box at their usual size. Your shortcuts and notes aren’t touched."
           onClick={() => {
             resetLayout();
             notify.success('Home layout reset');
@@ -30,7 +30,9 @@ export function HomeSection() {
     >
       <LayoutRow />
       <ClockRow />
+      <ClockSizeRow />
       <PageRow />
+      <SearchSizeRow />
       <WidgetsRow />
     </SettingsSection>
   );

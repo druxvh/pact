@@ -20,6 +20,8 @@ export type SceneOptions = {
   accent: string;
   /** Which variant of the scene to draw (Ultramarine's "plates"). Unknown ids fall back to the scene's default. */
   plate: string;
+  /** The style's colour treatment (`ThemeStyleDef.tones`: Ultramarine's `black`); '' or absent = the style's own look. A scene reads it every frame, like the accent. */
+  tone?: string;
   /** Reduced motion: the engine draws ONE frame at `t = scene.stillTime` and stops. A scene must not schedule anything of its own. */
   still: boolean;
   /** Pointer parallax, smoothed by the engine: −1 … 1 from the viewport centre. Always 0 when `still`. */
@@ -64,6 +66,11 @@ export type Scene = {
    * `renderStill` waits for it. A scene draws something sensible (never a blank canvas) before then.
    */
   ready?: Promise<void>;
+  /**
+   * Optional: a scene whose still frame shows the wall-clock time (the Day Grid) says how often, in ms, the engine should draw that still frame
+   * again while motion is reduced (the engine owns the timer, and skips it while the tab is hidden). Absent = the still frame never changes.
+   */
+  stillRefresh?: number;
   /** Free buffers and listeners. After this the scene is never called again. */
   dispose: () => void;
 };
@@ -81,6 +88,8 @@ export type StillRequest = {
   dark: boolean;
   plate?: string;
   accent?: string;
+  /** The style's tone (see {@link SceneOptions.tone}); default = the style's own look. */
+  tone?: string;
   /** Running time of the frame; default = the scene's `stillTime`. */
   t?: number;
   seed?: number;

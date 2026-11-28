@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Segmented, Switch, Textarea } from '@/components/ui';
 import { base64Decode, base64Encode, formatJson, minifyJson, type Result, urlDecode, urlEncode } from '@/features/tools/lib/encode';
+import { MAX_ENCODE_CHARS, tooLong } from '@/features/tools/limits';
 import { Field, OutputBox } from '@/features/tools/ui';
 
 type Kind = 'url' | 'base64' | 'json';
@@ -18,6 +19,7 @@ export function EncodeTool() {
 
   const out: Result = useMemo(() => {
     if (!input) return { ok: true, value: '' };
+    if (input.length > MAX_ENCODE_CHARS) return { ok: false, error: `${tooLong('Input', MAX_ENCODE_CHARS)} Yours has ${input.length.toLocaleString()}.` };
     if (kind === 'url') return dir === 'encode' ? urlEncode(input, fullUri) : urlDecode(input);
     if (kind === 'base64') {
       if (dir === 'encode') return { ok: true, value: base64Encode(input, urlSafe) };

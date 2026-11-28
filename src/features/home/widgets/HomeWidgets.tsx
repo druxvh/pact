@@ -11,6 +11,7 @@ import { QuoteWidget } from '@/features/home/widgets/QuoteWidget';
 import { TodayWidget } from '@/features/home/widgets/TodayWidget';
 import { NowPlayingWidget } from '@/features/nowplaying/NowPlayingWidget';
 import { cn } from '@/lib/cn';
+import { useFlag } from '@/lib/flags';
 import { fadeUp } from '@/lib/motion';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 
@@ -29,7 +30,9 @@ const REGISTRY: Record<WidgetId, ComponentType> = {
 export function useVisibleWidgets(): WidgetId[] {
   const enabled = useHomeLayoutStore((s) => s.layout.widgets);
   const signedIn = useAuthStore(selectSignedIn);
-  return useMemo(() => visibleWidgets(enabled, signedIn), [enabled, signedIn]);
+  // switched off by the owner (lib/flags): the widget is simply not there, and the others close up around the gap
+  const nowPlaying = useFlag('nowPlaying');
+  return useMemo(() => visibleWidgets(enabled, signedIn).filter((id) => nowPlaying || id !== 'nowPlaying'), [enabled, signedIn, nowPlaying]);
 }
 
 /** The enabled widgets, in the order chosen in Settings. One or two sit centred; four make a 2×2; three, or five and more, fill a 3-column grid. */

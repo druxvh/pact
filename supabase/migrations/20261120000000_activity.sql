@@ -223,6 +223,7 @@ create table if not exists private.activity_limits (
   last_tx bigint not null,
   primary key (user_id, bucket)
 );
+alter table private.activity_limits enable row level security; -- (no policy on purpose: even a stray GRANT later shows nothing)
 revoke all on table private.activity_limits from public, anon, authenticated;
 
 -- Counts one write and refuses it (rolling everything back, the count included) when the window is full. `p_same_tx_free`: an upsert

@@ -23,6 +23,7 @@ import { splitNote } from '@/features/home/widgets/noteText';
 import { COLUMNS, type ColumnId, isColumnId, useKanbanStore } from '@/features/kanban/store';
 import { useNotesStore } from '@/features/notes/store';
 import type { Note } from '@/features/notes/types';
+import { track } from '@/lib/analytics';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
 
@@ -114,7 +115,7 @@ export type SaveInput = { kind: CaptureKind; text: string; account: boolean } & 
  * no Notes or Kanban): appended to Home's "Quick note", the one place a guest can keep text. Remembers the destination and
  * clears the unsent draft on success.
  */
-export async function saveCapture(input: SaveInput): Promise<SaveResult> {
+async function writeCapture(input: SaveInput): Promise<SaveResult> {
   const text = input.text.trim();
   if (!text) return { ok: false, reason: 'empty' };
   if (text.length > MAX_CAPTURE_CHARS) return { ok: false, reason: 'too-long' };
@@ -149,6 +150,13 @@ export async function saveCapture(input: SaveInput): Promise<SaveResult> {
   if (!id) return { ok: false, reason: 'no-destination' };
   useCaptureStore.setState({ kind: 'note', notebookId: nb.id, draft: '' });
   return { ok: true, kind: 'note', id, where: describeWhere({ notebook: nb.name }) };
+}
+
+/** Save a capture (see `writeCapture`), and count that one was saved — its kind only, never the text. */
+export async function saveCapture(input: SaveInput): Promise<SaveResult> {
+  const result = await writeCapture(input);
+  if (result.ok) track('quick_capture_saved', { kind: result.kind });
+  return result;
 }
 
 /** True when a Supabase session is stored on this device. Reads the same key as `lib/supabase/client.ts` without importing it. */

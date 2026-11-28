@@ -1,9 +1,10 @@
 import { Tabs } from '@base-ui/react/tabs';
-import { Bookmark, LayoutGrid, List, Newspaper, RefreshCw, Search, Sparkles, X } from 'lucide-react';
+import { Bookmark, LayoutGrid, List, Newspaper, RefreshCw, Search, Sparkles, WifiOff, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Button, IconButton, InputGroup, Kbd, PageHeader, Segmented } from '@/components/ui';
+import { Button, IconButton, InputGroup, Kbd, PageHeader, Segmented, Select } from '@/components/ui';
 import { useTourStore } from '@/features/tour/store';
 import { cn } from '@/lib/cn';
+import { FeatureOff, useFlag } from '@/lib/flags';
 import { relativeTime } from '@/lib/format';
 import { useHotkeys } from '@/lib/hotkeys';
 import { scrollToElement } from '@/lib/scroll';
@@ -15,24 +16,39 @@ import { openOriginal } from './actions';
 import { TOPICS } from './catalog';
 import { errorMessage } from './feedStore';
 import { Hero } from './Hero';
-import { pickHero, searchEntries } from './logic';
+import { languageName, pickHero, searchEntries } from './logic';
 import { Reader } from './Reader';
 import { SourcesPopover } from './SourcesPopover';
-import { EmptyReadingList, FeedSkeleton, LoadFailed, NoMatches, NoSources, NothingYet, Offline } from './states';
+import { EmptyReadingList, FeedSkeleton, LoadFailed, NoMatches, NoSources, NothingYet, Offline, SourceProblems } from './states';
 import { useDiscoverStore } from './store';
 import type { Entry, View } from './types';
-import { useArticleById, useDiscoverFeed, useNow } from './useDiscoverFeed';
+import { useArticleBody, useArticleById, useDiscoverFeed, useNow } from './useDiscoverFeed';
 
 const PAGE = 24;
 
-/** News and articles from many sources, read inside pact. */
+/**
+ * News and articles from many sources, read inside pact. Switched off by the owner (lib/flags): the page says so, and no feed is asked for,
+ * no key is bound.
+ */
 export function DiscoverView() {
+  const on = useFlag('discover');
+  if (on) return <DiscoverPage />;
+  return (
+    <div className="space-y-4">
+      <PageHeader icon={Newspaper} title="Discover" description="News and articles you’ll actually read" />
+      <FeatureOff flag="discover" title="Discover is paused" />
+    </div>
+  );
+}
+
+function DiscoverPage() {
   const view = useDiscoverStore((s) => s.topic);
   const density = useDiscoverStore((s) => s.density);
   const savedList = useDiscoverStore((s) => s.saved);
   const read = useDiscoverStore((s) => s.read);
   const setView = useDiscoverStore((s) => s.setView);
   const setDensity = useDiscoverStore((s) => s.setDensity);
+  const setLanguage = useDiscoverStore((s) => s.setLanguage);
   const openId = useNavStore((s) => (s.section === 'discover' ? s.sub : null));
   const go = useNavStore((s) => s.go);
   const overlayOpen = useUiStore((s) => s.paletteOpen || s.shortcutsOpen || s.captureOpen);
@@ -92,6 +108,7 @@ export function DiscoverView() {
 
   // ── the reader ────────────────────────────────────────────────────────────
   const openEntry = useArticleById(openId, ordered);
+  const bodyStatus = useArticleBody(openEntry);
   const openAt = openEntry ? ordered.findIndex((e) => e.id === openEntry.id) : -1;
 
   const open = useCallback(
@@ -175,7 +192,6 @@ export function DiscoverView() {
 
   // ── status ────────────────────────────────────────────────────────────────
   const hasCache = feed.entries.length > 0;
-  const failedNames = feed.failed.map((f) => f.name);
   const header = (
     <PageHeader
       icon={Newspaper}
@@ -185,11 +201,16 @@ export function DiscoverView() {
         <>
           {view !== 'saved' && (
             <span aria-live="polite" className="hidden text-xs text-subtle-foreground md:inline">
-              {feed.loading ? 'Updating…' : feed.updatedAt ? `Updated ${relativeTime(feed.updatedAt, now)}` : ''}
+              {feed.loading && !feed.offline ? 'Updating…' : feed.updatedAt ? `Updated ${relativeTime(feed.updatedAt, now)}` : ''}
             </span>
           )}
           {view !== 'saved' && (
-            <IconButton label="Refresh" aria-busy={feed.loading || undefined} disabled={feed.loading || feed.feeds.length === 0} onClick={feed.refresh}>
+            <IconButton
+              label={feed.paused ? 'Refresh (too many refreshes — try again in a minute)' : 'Refresh'}
+              aria-busy={feed.loading || undefined}
+              disabled={feed.loading || feed.listed.length === 0 || feed.paused || feed.offline}
+              onClick={feed.refresh}
+            >
               <RefreshCw className={cn(feed.loading && 'animate-spin')} />
             </IconButton>
           )}
@@ -243,6 +264,16 @@ export function DiscoverView() {
             )
           }
         />
+        {view !== 'saved' && feed.languages.length > 1 && (
+          <Select
+            size="sm"
+            aria-label="Language"
+            value={feed.language}
+            onValueChange={setLanguage}
+            className="w-auto min-w-28 shrink-0"
+            options={[{ value: 'all', label: 'All languages' }, ...feed.languages.map((code) => ({ value: code, label: languageName(code) }))]}
+          />
+        )}
         <Segmented
           aria-label="Layout"
           size="sm"
@@ -261,9 +292,10 @@ export function DiscoverView() {
   let body: React.ReactNode;
   if (view === 'saved' && savedList.length === 0) body = <EmptyReadingList onBrowse={() => setView('foryou')} />;
   else if (view !== 'saved' && feed.feeds.length === 0) body = <NoSources onChoose={() => setSourcesOpen(true)} />;
+  else if (!hasCache && feed.offline) body = <Offline onRetry={feed.refresh} waiting />;
   else if (!hasCache && feed.loading) body = <FeedSkeleton density={density} />;
   else if (!hasCache && feed.error === 'offline') body = <Offline onRetry={feed.refresh} />;
-  else if (!hasCache && (feed.error || (feed.failed.length > 0 && feed.failed.length === feed.feeds.length))) {
+  else if (!hasCache && (feed.error || (feed.failed.length > 0 && feed.failed.length === feed.listed.length))) {
     body = <LoadFailed message={errorMessage(feed.error) ?? 'None of these sources answered. Check your connection and try again.'} onRetry={feed.refresh} />;
   } else if (!hasCache) body = <NothingYet onRetry={feed.refresh} />;
   else if (filtered.length === 0) body = <NoMatches query={query.trim()} onClear={() => setQuery('')} />;
@@ -272,20 +304,26 @@ export function DiscoverView() {
     const offset = hero ? 1 : 0;
     body = (
       <div className="space-y-4">
-        {(feed.error || (failedNames.length > 0 && !feed.loading)) && (
+        {feed.offline ? (
+          <div role="status" className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3.5 py-2 text-[13px] text-muted-foreground">
+            <WifiOff aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="min-w-0 flex-1">Offline — showing the stories saved on this device. They refresh by themselves when you’re back.</span>
+          </div>
+        ) : feed.error ? (
           <div
             role="status"
             className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-warning/30 bg-warning-soft px-3.5 py-2 text-[13px] text-warning-text"
           >
-            <span className="min-w-0 flex-1">
-              {feed.error
-                ? `${errorMessage(feed.error)} Showing what was saved on this device.`
-                : `${failedNames.length === 1 ? `${failedNames[0]} didn’t` : `${failedNames.length} sources didn’t`} answer just now.`}
-            </span>
-            <Button size="xs" variant="ghost" onClick={feed.refresh} disabled={feed.loading}>
+            <span className="min-w-0 flex-1">{`${errorMessage(feed.error)} Showing what was saved on this device.`}</span>
+            <Button size="xs" variant="ghost" onClick={feed.refresh} disabled={feed.loading || feed.paused}>
               Try again
             </Button>
           </div>
+        ) : (
+          feed.problems.length > 0 &&
+          !feed.loading && (
+            <SourceProblems problems={feed.problems} total={feed.listed.length} loading={feed.loading || feed.paused} onRetry={feed.retryFailed} />
+          )
         )}
         {hero && <Hero {...cardProps(hero, 0)} />}
         <div className={cn(density === 'grid' ? 'grid gap-4 sm:grid-cols-2 xl:grid-cols-3' : 'mx-auto flex max-w-4xl flex-col gap-3')}>
@@ -314,6 +352,7 @@ export function DiscoverView() {
       {body}
       <Reader
         entry={openEntry}
+        bodyStatus={bodyStatus}
         saved={openEntry ? savedIds.has(openEntry.id) : false}
         hasPrev={openAt > 0}
         hasNext={openAt >= 0 && openAt < ordered.length - 1}

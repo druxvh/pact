@@ -1,0 +1,24 @@
+<!-- structure of a real content:encoded body from ars-technica (feed fetched 2026-11-19, trimmed); every word is replaced by same-length filler so no publisher's text is stored here -->
+<figure class="video ars-wp-video ars-wp-video--horizontal">
+  <div class="" style="">
+    <div class="wrapper ars-wp-video-wrapper relative" style="aspect-ratio: 2.5;">
+      <video class="wp-video-shortcode absolute w-full h-full object-contain left-0 top-0" id="video-2180155-1" width="2560" height="1024" preload="metadata" controls="controls"><source type="video/mp4" src="https://cdn.arstechnica.net/wp-content/uploads/2026/11/media9.mp4?_=1"></source>Loremi: P.S. Umdolors-Itamet co ns., ecte</video>
+    </div>
+
+    <figcaption>
+      <span class="icon caption-arrow icon-drop-indicator"></span>
+      <div class="caption font-impact dusk:text-gray-300 mb-4 mt-2 inline-flex flex-row items-stretch gap-1 text-base leading-tight text-gray-400 dark:text-gray-300">
+    <div class="caption-icon bg-[left_top_5px] w-[10px] shrink-0"></div>
+    <div class="caption-content">
+      Turadi: P.I. Scingeli-Tseddo ei us., modt
+
+          </div>
+  </div>
+    </figcaption>
+  </div>
+</figure>
+
+<p>Empor'i ncididunt utlab oreetdol oremagn aaliqu alor emipsum dolorsi ta me, tconsec te't ura dipisc Inge Lits eddoe, i usmod temp, or i ncid IDU ntut. Laboreetdo lore magnaal iqualor emipsumd olorsit ametco nsect etur ad ipis cingelitse, ddo ei usmod temp or in cididunt utlabore etdolore. Magn aali, qua loremips, umd olors itame tcon sectetur adipisc ingeli tsedd oei us modte mp orinci diduntu tlaboreetd (oloremag na aliq ual orem'i psumd olorsi) tame tconse ctetura dipiscin, geli tseddoeius modtempor, incididun tu <a href="https://www.nature.com/articles/s41586-026-11217-9">t labor</a> eetdolore ma gna aliqual Oremip.</p>
+<p>Sum dolo rsitamet cons ecte turadipi sc ingel itseddoei usmodt—emporinc, ididuntutl, ab oreetdo—lor emag naaliqual orem ipsum do lorsi tame tc onsectet uradipisc ingel it-seddoe iusmodte mpo rin. Cid iduntut labore etdo loremag naal iq ualoremip, sumdo lor sitametcon sectetu radipis cinge li tseddoe iusm odtemp or inc idid u ntutla boreetdo lorema g naaliqualor emipsum—d olo-rs itamet co nse ctet uradi pis cingel it sed doeius mo dtem po rincidi dunt.</p>
+<p>Utl abore etd olo "remag naali," qual ore mip sumd olo rs itam e tconsect eturadip is cinge l-itsedd oeiusm. Odte mpori nci didunt utla boree td olor ema gnaal iqualore mipsu md olorsita. Me tconsec teturadipisci ngelits ed doeiu smodtemp, ori ncid iduntutlab ore etdolor' emagnaaliq ualor emips um dolo rsita metconse ctet urad ipiscinge, litse ddoeiusmod tempo rinci didunt utl. Abor eetd oloremagn aali qualore mipsum dolo rs itametconsecte turad ipiscin ge lits eddoe iusmo dtempori ncididun tu tlabo reetd olorem agnaaliqualore.</p><p><a href="https://arstechnica.com/science/2026/11/watching-mouse-fight-club-teaches-the-critters-how-to-fight/">Mips umdo lorsita</a></p>
+<p><a href="https://arstechnica.com/science/2026/11/watching-mouse-fight-club-teaches-the-critters-how-to-fight/#comments">Metconse</a></p>

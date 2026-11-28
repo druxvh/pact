@@ -1,7 +1,7 @@
 import { ArrowRight, AtSign, FileText, Lock, Sparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
-import { profileStepError, suggestUsername } from '@/app/profileSetup';
+import { isAutoUsername, profileStepError, suggestUsername } from '@/app/profileSetup';
 import {
   Button,
   Dialog,
@@ -18,9 +18,12 @@ import {
 import { useChatStore } from '@/features/chat/store';
 import { useKanbanStore } from '@/features/kanban/store';
 import { useNotesStore } from '@/features/notes/store';
+import { AgreeNotice } from '@/features/safety/links';
 import { UsernameHint } from '@/features/settings/UsernameHint';
 import { useTourStore } from '@/features/tour/store';
+import { AnalyticsNotice } from '@/lib/analytics/AnalyticsNotice';
 import { cn } from '@/lib/cn';
+import { FeatureOffNote, useFlag } from '@/lib/flags';
 import { spring } from '@/lib/motion';
 import { useProfileSync } from '@/lib/supabase/profile';
 import { useUsernameAvailability } from '@/lib/supabase/username';
@@ -45,6 +48,7 @@ export function Onboarding() {
   const signedIn = useAuthStore(selectSignedIn);
   // Once the account's profile is loaded we know whether this person has already been welcomed on another device.
   const profileReady = useProfileSync((s) => s.ready);
+  const signUpsOn = useFlag('signUps'); // paused by the owner (lib/flags): a notice on the form, nothing blocked
   const customised = useUserStore((s) => s.currentUser.displayName !== 'You');
   const me = useUserStore((s) => s.currentUser);
   const signInEmail = useAuthStore((s) => s.user?.email) ?? '';
@@ -79,9 +83,15 @@ export function Onboarding() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: prefill once, when the dialog opens
   useEffect(() => {
     if (!open) return;
-    setName((n) => n || (me.displayName !== 'You' ? me.displayName : ''));
-    setUsername((u) => u || me.username);
-    setUsernameTouched(true);
+    const known = me.displayName !== 'You' ? me.displayName : '';
+    setName((n) => n || known);
+    if (isAutoUsername(me.username)) {
+      // Nobody picked this one (Google gives no handle): suggest one from their name rather than lock `user3f9a1c` in for good.
+      setUsername((u) => u || suggestUsername(known));
+    } else {
+      setUsername((u) => u || me.username);
+      setUsernameTouched(true);
+    }
   }, [open]);
   // Usernames are unique: ask the database while they type (only for a valid name that isn't the account's own).
   const usernameStatus = useUsernameAvailability(normalizeUsername(username), me.username);
@@ -118,6 +128,7 @@ export function Onboarding() {
         </DialogHeader>
 
         <DialogBody>
+          {!signUpsOn && step === 0 && <FeatureOffNote flag="signUps" className="mb-3 rounded-md border bg-muted/50 px-3 py-2" />}
           <AnimatePresence mode="wait" initial={false}>
             {step === 0 ? (
               <motion.form
@@ -246,6 +257,9 @@ export function Onboarding() {
               </motion.fieldset>
             )}
           </AnimatePresence>
+          <AnalyticsNotice className="mt-3" />
+          {/* the welcome form is where the account starts: continuing is agreeing (a notice, not a checkbox) */}
+          {step === 0 && <AgreeNotice className="mt-1.5" />}
         </DialogBody>
 
         <DialogFooter className="justify-between">

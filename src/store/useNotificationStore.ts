@@ -29,6 +29,8 @@ type State = {
   /** Mark read every entry whose key starts with `keyPrefix`. */
   markReadByKey: (keyPrefix: string) => void;
   markRead: (id: string) => void;
+  /** Drop every entry that came from an account's activity (they carry a `key`): what someone wrote to you must not outlive your sign-in. */
+  clearAccountEntries: () => void;
   markAllRead: () => void;
   dismiss: (id: string) => void;
   clearAll: () => void;
@@ -56,6 +58,7 @@ export const useNotificationStore = create<State>()(
       },
       markReadByKey: (keyPrefix) =>
         set((s) => ({ notifications: s.notifications.map((x) => (!x.read && x.key?.startsWith(keyPrefix) ? { ...x, read: true } : x)) })),
+      clearAccountEntries: () => set((s) => ({ notifications: s.notifications.filter((x) => !x.key) })),
       markRead: (id) => set((s) => ({ notifications: s.notifications.map((x) => (x.id === id ? { ...x, read: true } : x)) })),
       markAllRead: () => set((s) => ({ notifications: s.notifications.map((x) => (x.read ? x : { ...x, read: true })) })),
       dismiss: (id) => set((s) => ({ notifications: s.notifications.filter((x) => x.id !== id) })),

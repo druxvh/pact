@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { type ComponentType, type LazyExoticComponent, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Card, EmptyState, IconButton, InputGroup, PageHeader, Skeleton } from '@/components/ui';
 import { isToolId, TOOL_BY_ID, TOOLS, type ToolDef, type ToolId } from '@/features/tools/registry';
+import { ToolBoundary } from '@/features/tools/ToolBoundary';
 import { cn } from '@/lib/cn';
 import { bestScore } from '@/lib/fuzzy';
 import { fadeUp, spring, stagger } from '@/lib/motion';
@@ -108,7 +109,9 @@ function ToolFallback() {
 
 function ToolPage({ def }: { def: ToolDef }) {
   const go = useNavStore((s) => s.go);
-  const Tool = toolComponent(def);
+  const [attempt, setAttempt] = useState(0); // bumped by "Try again": a lazy chunk that failed to load is forgotten and fetched anew
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` re-reads the cache after "Try again" cleared it
+  const Tool = useMemo(() => toolComponent(def), [def, attempt]);
   const strip = useRef<HTMLElement>(null);
 
   // Seventeen tools don't fit in one strip: slide it (only the strip — never the page) so the open tool's pill is in view.
@@ -156,9 +159,18 @@ function ToolPage({ def }: { def: ToolDef }) {
       <Card className="p-4 sm:p-6">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={def.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.18 }}>
-            <Suspense fallback={<ToolFallback />}>
-              <Tool />
-            </Suspense>
+            <ToolBoundary
+              toolId={def.id}
+              title={def.title}
+              onRetry={() => {
+                lazyCache.delete(def.id);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              <Suspense fallback={<ToolFallback />}>
+                <Tool />
+              </Suspense>
+            </ToolBoundary>
           </motion.div>
         </AnimatePresence>
       </Card>

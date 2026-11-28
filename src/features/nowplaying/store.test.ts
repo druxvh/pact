@@ -197,6 +197,34 @@ describe('"not listening" by age, without relying on a delete', () => {
   });
 });
 
+describe('catching up after the live stream was closed', () => {
+  it('tells the API how to re-sync (one re-read of the people on screen) and does so when it is called', async () => {
+    const a = uid();
+    server.set(a, track('A'));
+    store.getState().watch(a);
+    await settle();
+    const calls = fetchSpy.mock.calls.length;
+    const onResume = subscribeSpy.mock.calls[0]?.[2] as (() => void) | undefined;
+    expect(typeof onResume).toBe('function');
+    server.set(a, track('B')); // changed while the stream was closed
+    onResume?.();
+    await settle(10);
+    expect(fetchSpy.mock.calls.length).toBe(calls + 1);
+    expect(store.getState().rows[a]?.track.title).toBe('B');
+  });
+
+  it('coming back to the page does not re-read more than once in 30 s', async () => {
+    const a = uid();
+    server.set(a, track('A'));
+    store.getState().watch(a);
+    await settle();
+    const calls = fetchSpy.mock.calls.length;
+    for (let i = 0; i < 5; i++) document.dispatchEvent(new Event('visibilitychange'));
+    await settle(10);
+    expect(fetchSpy.mock.calls.length).toBe(calls);
+  });
+});
+
 describe('the simulated people', () => {
   it('demo friends are served locally, never fetched, and never expire', async () => {
     store.getState().watch('alex');

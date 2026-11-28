@@ -10,6 +10,8 @@
  * Spotify tab to see it work. (The content script guards against running twice in one page.)
  */
 import { browser } from 'wxt/browser';
+import { hasScriptingApi } from '@/lib/browserSupport.ts';
+import { CONSENT, withConsent } from '@/lib/dataConsent.ts';
 import { SCRIPT_FILE, SCRIPT_ID } from './protocol.ts';
 import { MUSIC_MATCH_PATTERNS } from './sources.ts';
 
@@ -25,7 +27,7 @@ export type ScriptRegistrar = {
 
 async function hasAccess(): Promise<boolean> {
   try {
-    return await browser.permissions.contains({ origins: patterns });
+    return await browser.permissions.contains(withConsent({ origins: patterns }, CONSENT.nowPlaying));
   } catch {
     return false;
   }
@@ -80,5 +82,5 @@ function firefoxRegistrar(): ScriptRegistrar {
   };
 }
 
-/** Decided at build time (like the VibeParty bridge): Firefox is MV2. */
-export const createScriptRegistrar = (): ScriptRegistrar => (import.meta.env.MANIFEST_VERSION === 2 ? firefoxRegistrar() : chromiumRegistrar());
+/** Decided at build time (like the VibeParty bridge): Firefox has no `scripting.registerContentScripts`. */
+export const createScriptRegistrar = (): ScriptRegistrar => (hasScriptingApi ? chromiumRegistrar() : firefoxRegistrar());

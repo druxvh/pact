@@ -4,6 +4,7 @@ import { buildProviders, type SiteLink } from '@/app/paletteSources';
 import { aliasIndex } from '@/features/commands/model';
 import { useCommandsStore } from '@/features/commands/store';
 import { useHomeStore } from '@/features/home/store';
+import { track } from '@/lib/analytics';
 import { getTopSites } from '@/lib/ext';
 import { IS_MAC, MOD_KEY } from '@/lib/hotkeys';
 import { type Bang, bangById, chipFor } from '@/lib/omnibox/bangs';
@@ -15,13 +16,14 @@ import type { Group, OmniAction, OmniResult, OmniView, Surface } from '@/lib/omn
 import { hostnameOf } from '@/lib/url';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 
-const ENGINE: Record<Surface, EngineOptions> = {
+// (`appearance`: typing "effect" or "style" should list every option — ten search bar effects — not just the first few.)
+export const ENGINE: Record<Surface, EngineOptions> = {
   home: {
     defaultCap: 3,
-    caps: { shortcuts: 4, recent: 5, suggestions: 4, commands: 4, notes: 3, tasks: 3 },
+    caps: { shortcuts: 4, recent: 5, suggestions: 4, commands: 4, appearance: 8, notes: 3, tasks: 3 },
     maxTotal: 10,
   },
-  palette: { defaultCap: 6, caps: { recent: 5, pinned: 8 }, maxTotal: 40, recentFromUsage: true },
+  palette: { defaultCap: 6, caps: { recent: 5, pinned: 8, appearance: 24 }, maxTotal: 40, recentFromUsage: true },
 };
 
 export type FooterHint = { keys: string[]; label: string /** Makes the hint clickable (the footer's "Actions" opens the action panel). */; run?: () => void };
@@ -51,7 +53,19 @@ function usePaletteLinks(enabled: boolean): SiteLink[] {
 }
 
 /** Results that make sense to keep at the top of an empty box. */
-const PINNABLE: ReadonlySet<Group> = new Set(['pages', 'actions', 'tools', 'commands', 'notes', 'tasks', 'chats', 'shortcuts', 'pinned', 'recent']);
+const PINNABLE: ReadonlySet<Group> = new Set([
+  'pages',
+  'actions',
+  'appearance',
+  'tools',
+  'commands',
+  'notes',
+  'tasks',
+  'chats',
+  'shortcuts',
+  'pinned',
+  'recent',
+]);
 
 /** ⌘/ (Ctrl+/) — the actions panel. On layouts where `/` needs Shift the key is still `/`; `code` covers the rest. */
 const isActionsKey = (e: { key: string; code: string; altKey: boolean }, mod: boolean) => mod && !e.altKey && (e.key === '/' || e.code === 'Slash');
@@ -204,6 +218,8 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
       }
       const key = keyOf(result);
       if (action.record !== false && key !== null) useOmniStore.getState().record(key);
+      // Usage count: which group of result was chosen (pages, tools, answer…) — never the text typed or the result's title.
+      if (action === result.primary) track('omnibox_action', { kind: result.group });
       if (action.feedback === 'copied') flashCopied(result.id);
       // Home starts over (empty box, unfocused); the palette resets itself when it next opens, so its exit stays intact.
       const finish = () => {
@@ -236,6 +252,7 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
     (result: OmniResult | undefined) => {
       if (result) execute(result, result.primary);
       else if (query.trim()) {
+        track('omnibox_action', { kind: 'web' }); // a plain web search: counted as one, never what was searched for
         submitText(query, { recordSearch: pushRecent });
         if (surface === 'home') reset();
         onDone();
@@ -398,7 +415,7 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
     const primary = panelOpen ? panelActions[panelIndex] : selected?.primary;
     let primaryLabel: string | null = null;
     if (primary) {
-      primaryLabel = primary.scope ? primary.label : primary.fill !== undefined ? 'Try it' : primary.label;
+      primaryLabel = primary.label;
     } else if (query.trim()) primaryLabel = 'Search the web';
     if (panelOpen) {
       return {

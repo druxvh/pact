@@ -3,7 +3,7 @@ import { DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, Dropdow
 import { cn } from '@/lib/cn';
 import { relativeTime } from '@/lib/format';
 import { copyLink, openOriginal, plainClick } from './actions';
-import { readMinutes } from './logic';
+import { displayTime, readMinutes } from './logic';
 import { Cover, SourceTile } from './SourceTile';
 import type { Entry } from './types';
 
@@ -21,17 +21,18 @@ export type CardProps = {
 
 /** "BBC News · 3h ago" — the line above a title. */
 export function Meta({ entry, now, className }: { entry: Entry; now: number; className?: string }) {
+  const at = displayTime(entry.publishedAt, now);
   return (
     <div className={cn('flex min-w-0 items-center gap-2 text-xs text-muted-foreground', className)}>
       <SourceTile source={entry.source} size="xs" />
       <span className="truncate font-medium text-foreground/80">{entry.source.name}</span>
-      {entry.publishedAt && (
+      {at !== null && (
         <>
           <span aria-hidden="true" className="text-subtle-foreground">
             ·
           </span>
-          <time dateTime={entry.publishedAt} title={new Date(entry.publishedAt).toLocaleString()} className="shrink-0 tabular">
-            {relativeTime(entry.publishedAt, now)}
+          <time dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()} className="shrink-0 tabular">
+            {relativeTime(at, now)}
           </time>
         </>
       )}

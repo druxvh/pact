@@ -4,8 +4,11 @@
  * shapes requests and responses. See supabase/migrations/*_communities.sql.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { CHAT_IMAGE_PRESET, contentName, extensionFor, ImageResizeError, renamedFor, resizeImage } from '@/lib/imageResize';
+import { cached as requestCache } from '@/lib/requestCache';
 import { avatarUrl } from '@/lib/supabase/avatar';
 import { supabase } from '@/lib/supabase/client';
+import { pageGate, realtimeHub } from '@/lib/supabase/realtimeGate';
 import type { CommunityApi, TypingChannel } from './api';
 import {
   isMissingColumn,
@@ -38,7 +41,13 @@ import {
 
 const MESSAGE_COLS =
   'id, community_id, channel_id, author_id, body, attachments, reply_to, created_at, edited_at, deleted_at, hidden_at, hidden_by, hidden_reason, links_removed_at';
+const CHANNEL_COLS = 'id, community_id, name, topic, slowmode_seconds';
+const INVITE_COLS = 'code, max_uses, uses, expires_at, created_at, created_by';
 const SIGNED_URL_SECONDS = 3600;
+/** Uploaded pictures never change under their path (it is derived from the content), so browsers and the CDN may keep them for a year. */
+const UPLOAD_CACHE_SECONDS = '31536000';
+/** The same GIF search (or the same trending page) asked again soon is answered from memory, not by another Edge Function call. */
+const GIF_CACHE_MS = 5 * 60_000;
 const MEDIA_BUCKET = 'community-media';
 
 function client(): SupabaseClient {
@@ -90,6 +99,12 @@ async function selectProfiles(ids: string[]) {
     }
     return res;
   }
+}
+
+/** Storage's answer to an object that is already there (same content, same path): the upload is already done. */
+function isAlreadyStored(error: unknown): boolean {
+  const e = (error ?? {}) as { statusCode?: string | number; message?: string };
+  return String(e.statusCode) === '409' || /already exists|duplicate/i.test(e.message ?? '');
 }
 
 async function imageSize(file: File): Promise<{ width: number; height: number } | null> {
@@ -219,13 +234,13 @@ export function createSupabaseApi(me: string): CommunityApi {
       return ((await okMaybe(client().rpc('join_community', { p_code: code }))) as string | null) ?? null;
     },
     async listInvites(communityId) {
-      const rows = await ok(client().from('invites').select('*').eq('community_id', communityId).order('created_at', { ascending: false }));
+      const rows = await ok(client().from('invites').select(INVITE_COLS).eq('community_id', communityId).order('created_at', { ascending: false }));
       return rows.map(toInvite);
     },
     async createInvite(communityId, opts) {
       const expires = opts.expiresInHours ? new Date(Date.now() + opts.expiresInHours * 3_600_000).toISOString() : null;
       return toInvite(
-        await ok(client().from('invites').insert({ community_id: communityId, max_uses: opts.maxUses, expires_at: expires }).select('*').single()),
+        await ok(client().from('invites').insert({ community_id: communityId, max_uses: opts.maxUses, expires_at: expires }).select(INVITE_COLS).single()),
       );
     },
     async revokeInvite(code) {
@@ -233,10 +248,10 @@ export function createSupabaseApi(me: string): CommunityApi {
     },
 
     async listChannels(communityId) {
-      return (await ok(client().from('channels').select('*').eq('community_id', communityId).order('created_at'))).map(toChannel);
+      return (await ok(client().from('channels').select(CHANNEL_COLS).eq('community_id', communityId).order('created_at'))).map(toChannel);
     },
     async createChannel(communityId, name, topic) {
-      return toChannel(await ok(client().from('channels').insert({ community_id: communityId, name, topic }).select('*').single()));
+      return toChannel(await ok(client().from('channels').insert({ community_id: communityId, name, topic }).select(CHANNEL_COLS).single()));
     },
     async deleteChannel(channelId) {
       const ch = await okMaybe(client().from('channels').select('community_id').eq('id', channelId).maybeSingle());
@@ -247,7 +262,7 @@ export function createSupabaseApi(me: string): CommunityApi {
     },
     async setSlowmode(channelId, seconds) {
       // RLS lets moderators and the admin through (a trigger keeps moderators to this one column); anyone else matches no row.
-      const rows = await ok(client().from('channels').update({ slowmode_seconds: seconds }).eq('id', channelId).select('*'));
+      const rows = await ok(client().from('channels').update({ slowmode_seconds: seconds }).eq('id', channelId).select(CHANNEL_COLS));
       const row = rows[0];
       if (!row) throw new CommunityError('not_allowed');
       return toChannel(row);
@@ -368,16 +383,33 @@ export function createSupabaseApi(me: string): CommunityApi {
     async uploadAttachment(communityId, file): Promise<Attachment> {
       if (!(ATTACHMENT_TYPES as readonly string[]).includes(file.type)) throw new CommunityError('bad_type');
       if (file.size > ATTACHMENT_MAX_BYTES) throw new CommunityError('too_large');
-      const safe = file.name.replace(/[^\w.-]+/g, '_').slice(-60) || 'file';
-      const path = `${communityId}/${me}/${crypto.randomUUID()}-${safe}`;
-      const { error } = await client().storage.from(MEDIA_BUCKET).upload(path, file, { contentType: file.type, upsert: false });
-      if (error) {
+      // Pictures are shrunk here (WebP, 1600 px, metadata stripped; animated GIFs untouched but capped) before anything is sent.
+      let upload: File = file;
+      let dims: { width: number; height: number } | null = null;
+      if (file.type.startsWith('image/')) {
+        try {
+          const r = await resizeImage(file, CHAT_IMAGE_PRESET);
+          upload = r.file;
+          dims = r.width && r.height ? { width: r.width, height: r.height } : await imageSize(r.file);
+        } catch (err) {
+          if (err instanceof ImageResizeError) throw new CommunityError('unknown', err.message);
+          throw err;
+        }
+      }
+      // The path comes from the content (pictures) or is random (videos): a path never changes what it holds, so it can be cached for a year,
+      // and the same picture sent twice is stored once.
+      const stem = upload.type.startsWith('image/') ? await contentName(upload) : crypto.randomUUID();
+      const ext = upload.type === 'video/mp4' ? 'mp4' : upload.type === 'video/webm' ? 'webm' : extensionFor(upload.type);
+      const path = `${communityId}/${me}/${stem}.${ext}`;
+      const { error } = await client()
+        .storage.from(MEDIA_BUCKET)
+        .upload(path, upload, { contentType: upload.type, cacheControl: UPLOAD_CACHE_SECONDS, upsert: false });
+      if (error && !isAlreadyStored(error)) {
         // Storage reports a refused insert as a row-level-security error; for an upload by a member it means the per-person quota.
         const err = toCommunityError(error);
         throw err.code === 'not_allowed' ? new CommunityError('upload_limit') : err;
       }
-      const dims = await imageSize(file);
-      return { path, name: file.name.slice(0, 120), type: file.type, size: file.size, ...dims };
+      return { path, name: renamedFor(file.name, upload.type).slice(0, 120), type: upload.type, size: upload.size, ...dims };
     },
     async attachmentUrl(path) {
       const hit = signed.get(path);
@@ -403,92 +435,136 @@ export function createSupabaseApi(me: string): CommunityApi {
           .upsert({ user_id: me, channel_id: channel.id, community_id: channel.communityId, last_read_at: upTo }, { onConflict: 'user_id,channel_id' }),
       );
     },
-    subscribeActivity(onMessage) {
-      const c = client();
+    subscribeActivity(onMessage, onResume) {
       // No filter: Realtime applies Row Level Security per subscriber, so this only ever delivers messages from communities you are in.
-      const channel = c
-        .channel('community-activity')
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => {
-          const e = toActivityEvent(p.new as Record<string, unknown>);
+      // Optional (shared "core" channel): closed while the page has been hidden for a minute, `onResume` re-reads the unread counts.
+      return realtimeHub.listen<{ new: Record<string, unknown> }>(
+        'core',
+        { event: 'INSERT', table: 'messages' },
+        (p) => {
+          const e = toActivityEvent(p.new);
           if (e) onMessage(e);
-        })
-        .subscribe();
-      return () => void c.removeChannel(channel);
+        },
+        { onResume },
+      );
     },
     subscribeTyping(communityId, onTyping): TypingChannel {
-      const c = client();
       // One private broadcast channel per community, shared by whoever listens. Re-creating a channel with the same topic
       // right after removing it (switching communities back and forth) can hand back the still-closing old one, which then
       // can't take new listeners — so the channel is reused, and only dropped a while after the last listener has left.
+      // It is also closed while the page has been hidden for a minute (nobody is typing at a hidden page) and reopened on return.
       let shared = typingShared.get(communityId);
       if (shared) {
         clearTimeout(shared.drop);
         shared.drop = undefined;
       } else {
-        const listeners = new Set<(t: TypingEvent) => void>();
-        // A private topic: the policies on realtime.messages only admit members of this community.
-        const channel = c
-          .channel(`typing:${communityId}`, { config: { private: true, broadcast: { self: false } } })
-          .on('broadcast', { event: 'typing' }, ({ payload }) => {
-            const { channelId, userId } = (payload ?? {}) as { channelId?: unknown; userId?: unknown };
-            if (typeof channelId === 'string' && typeof userId === 'string') for (const l of listeners) l({ channelId, userId });
-          })
-          .subscribe();
-        shared = { channel, listeners };
+        shared = openTyping(client(), communityId);
         typingShared.set(communityId, shared);
       }
       const mine = shared;
       mine.listeners.add(onTyping);
       return {
-        announce: (channelId) => void mine.channel.send({ type: 'broadcast', event: 'typing', payload: { channelId, userId: me } }),
+        announce: (channelId) => void mine.channel?.send({ type: 'broadcast', event: 'typing', payload: { channelId, userId: me } }),
         stop: () => {
           mine.listeners.delete(onTyping);
           if (mine.listeners.size > 0) return;
           mine.drop = setTimeout(() => {
             if (mine.listeners.size === 0 && typingShared.get(communityId) === mine) {
               typingShared.delete(communityId);
-              void c.removeChannel(mine.channel);
+              mine.close();
             }
           }, TYPING_KEEP_MS);
         },
       };
     },
-    async searchGifs(query, opts): Promise<GifPage> {
-      const { data, error } = await client().functions.invoke('gif-search', { body: { q: query, next: opts?.next ?? null } });
-      if (error) throw toCommunityError(error);
-      if (!data?.ok) throw new CommunityError(data?.error === 'not_configured' ? 'not_configured' : 'unknown', 'GIF search isn’t available right now.');
-      return { gifs: data.gifs ?? [], next: typeof data.next === 'string' ? data.next : null };
+    searchGifs(query, opts): Promise<GifPage> {
+      const q = query.trim().toLowerCase();
+      const next = opts?.next ?? null;
+      return requestCache(`gif:${me}:${q}:${next ?? ''}`, GIF_CACHE_MS, async () => {
+        const { data, error } = await client().functions.invoke('gif-search', { body: { q: query, next } });
+        if (error) throw toCommunityError(error);
+        if (!data?.ok) throw new CommunityError(data?.error === 'not_configured' ? 'not_configured' : 'unknown', 'GIF search isn’t available right now.');
+        return { gifs: data.gifs ?? [], next: typeof data.next === 'string' ? data.next : null } satisfies GifPage;
+      });
     },
 
     subscribe(communityId, onEvent: (e: CommunityEvent) => void) {
-      const c = client();
       const filter = `community_id=eq.${communityId}`;
-      const channel = c
-        .channel(`community:${communityId}:${++eventChannelSeq}`)
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'messages', filter },
+      // The open community's streams ride on the shared "core" channel (with notes sync and the unread stream) and are optional:
+      // closed while the page has been hidden for a minute, then `resync` tells the store to re-read the open channel once.
+      const opts = { onResume: () => onEvent({ type: 'resync' }) };
+      const offs = [
+        realtimeHub.listen<{ new: Record<string, unknown> }>(
+          'core',
+          { event: '*', table: 'messages', filter },
           (p) => p.new && 'id' in p.new && onEvent({ type: 'message', message: toMessage(p.new) }),
-        )
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'message_reactions', filter }, (p) =>
-          onEvent({ type: 'reaction-added', reaction: toReaction(p.new) }),
-        )
-        .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'message_reactions', filter }, (p) =>
-          onEvent({ type: 'reaction-removed', reaction: toReaction(p.old) }),
-        )
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'community_members', filter }, () => onEvent({ type: 'members-changed' }))
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'channels', filter }, () => onEvent({ type: 'channels-changed' }))
-        .subscribe();
-      return () => void c.removeChannel(channel);
+          opts,
+        ),
+        realtimeHub.listen<{ new: Record<string, unknown> }>(
+          'core',
+          { event: 'INSERT', table: 'message_reactions', filter },
+          (p) => onEvent({ type: 'reaction-added', reaction: toReaction(p.new) }),
+          opts,
+        ),
+        realtimeHub.listen<{ old: Record<string, unknown> }>(
+          'core',
+          { event: 'DELETE', table: 'message_reactions', filter },
+          (p) => onEvent({ type: 'reaction-removed', reaction: toReaction(p.old) }),
+          opts,
+        ),
+        realtimeHub.listen('core', { event: '*', table: 'community_members', filter }, () => onEvent({ type: 'members-changed' }), opts),
+        realtimeHub.listen('core', { event: '*', table: 'channels', filter }, () => onEvent({ type: 'channels-changed' }), opts),
+      ];
+      return () => {
+        for (const off of offs) off();
+      };
     },
   };
 }
 
-type TypingShared = { channel: ReturnType<SupabaseClient['channel']>; listeners: Set<(t: TypingEvent) => void>; drop?: ReturnType<typeof setTimeout> };
+type TypingShared = {
+  /** null while the page is hidden and the channel is closed. */
+  channel: ReturnType<SupabaseClient['channel']> | null;
+  listeners: Set<(t: TypingEvent) => void>;
+  drop?: ReturnType<typeof setTimeout>;
+  close(): void;
+};
 const typingShared = new Map<string, TypingShared>();
 const TYPING_KEEP_MS = 15_000;
-/** Makes each community event channel's name unique, so a quick re-subscribe never meets the previous one still closing. */
-let eventChannelSeq = 0;
+
+function openTyping(c: SupabaseClient, communityId: string): TypingShared {
+  const listeners = new Set<(t: TypingEvent) => void>();
+  const open = () =>
+    // A private topic: the policies on realtime.messages only admit members of this community.
+    c
+      .channel(`typing:${communityId}`, { config: { private: true, broadcast: { self: false } } })
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        const { channelId, userId } = (payload ?? {}) as { channelId?: unknown; userId?: unknown };
+        if (typeof channelId === 'string' && typeof userId === 'string') for (const l of listeners) l({ channelId, userId });
+      })
+      .subscribe();
+  const shared: TypingShared = {
+    channel: open(),
+    listeners,
+    close() {
+      off();
+      const ch = shared.channel;
+      shared.channel = null;
+      if (ch) void c.removeChannel(ch);
+    },
+  };
+  const off = pageGate.subscribe({
+    park() {
+      const ch = shared.channel;
+      shared.channel = null;
+      if (ch) void c.removeChannel(ch);
+    },
+    resume() {
+      shared.channel ??= open();
+    },
+  });
+  return shared;
+}
 
 // One API object per signed-in user.
 let cached: { id: string; api: CommunityApi } | null = null;

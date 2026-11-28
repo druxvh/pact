@@ -62,7 +62,7 @@ export function tourSteps(kind: TourKind, { mod, captureKeys }: TourContext): To
         target: 'sections',
         side: 'right',
         title: 'There’s more behind a sign-in',
-        body: 'Notes, Kanban, Focus, Tools, Discover, Chat and VibeParty need a free account, so your stuff follows you from device to device. Home works without one.',
+        body: 'Notes, Kanban, Focus, Tools, Discover, Chat and VibeParty need a free account; your notes and profile then follow you from device to device. Home works without one.',
       },
       {
         id: 'sign-in',
@@ -80,7 +80,7 @@ export function tourSteps(kind: TourKind, { mod, captureKeys }: TourContext): To
       target: 'sections',
       side: 'right',
       title: 'Your pages live here',
-      body: 'Notes, Kanban, Focus, Tools, Discover, Chat and VibeParty are one click away. Prefer the keyboard? Press G, then the first letter of a page.',
+      body: 'Notes, Kanban, Focus, Tools, Discover, Chat and VibeParty are one click away. Prefer the keyboard? Press G, then a page’s letter. Press ? any time to see them all.',
       keys: [
         { keys: ['G', 'N'], label: 'Notes' },
         { keys: ['G', 'K'], label: 'Kanban' },

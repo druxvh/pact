@@ -4,6 +4,9 @@ import { siGithub, siGoogle } from 'simple-icons';
 import { SECTION_BY_ID } from '@/app/routes';
 import { Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle, Input, Label } from '@/components/ui';
 import { PrivacyLink } from '@/entrypoints/privacy/PrivacyLink';
+import { AgreeNotice } from '@/features/safety/links';
+import { AnalyticsNotice } from '@/lib/analytics/AnalyticsNotice';
+import { FeatureOffNote, useFlag } from '@/lib/flags';
 import { authRedirectUrl, isCode, isEmail, providerLabel, sendEmailCode, signInWith, verifyEmailCode } from '@/lib/supabase/auth';
 import { EMAIL_SIGN_IN_ENABLED, isBackendConfigured } from '@/lib/supabase/client';
 import { type AuthProvider, useAuthStore } from '@/store/useAuthStore';
@@ -125,6 +128,8 @@ function EmailSignIn() {
 export function SignInCard() {
   const signingIn = useAuthStore((s) => s.signingIn);
   const error = useAuthStore((s) => s.error);
+  // Paused by the owner (lib/flags): a notice only. The client cannot tell whether an OAuth login creates an account, so nothing here is blocked.
+  const signUpsOn = useFlag('signUps');
 
   if (!isBackendConfigured) {
     return (
@@ -137,6 +142,7 @@ export function SignInCard() {
 
   return (
     <div className="space-y-3">
+      {!signUpsOn && <FeatureOffNote flag="signUps" className="rounded-md border bg-muted/50 px-3 py-2" />}
       <div className="grid gap-2">
         {(['github', 'google'] as const).map((p) => (
           <Button
@@ -177,6 +183,10 @@ export function SignInCard() {
         No password to remember. pact uses {EMAIL_SIGN_IN_ENABLED ? 'GitHub, Google or your email' : 'GitHub or Google'} only to sign you in, and your notes are
         private to your account. <PrivacyLink>Read the privacy policy</PrivacyLink>.
       </p>
+      {/* continuing is agreeing: a notice, not a checkbox */}
+      <AgreeNotice />
+      {/* a guest can't open Settings, so the switch is right here */}
+      <AnalyticsNotice canToggle />
     </div>
   );
 }
@@ -193,8 +203,8 @@ export function SignInGate({ section }: { section: Section }) {
         <div className="space-y-1.5">
           <h1 className="text-lg font-semibold tracking-tight">Sign in to use {meta.label}</h1>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
-            Search, shortcuts and your recent sites work without an account. {meta.label}, and everything else in pact, saves to your account so it follows you
-            to every device.
+            Search, shortcuts and your recent sites work without an account. {meta.label}, and everything else in pact, needs one — and your notes and profile
+            then follow you to every device.
           </p>
         </div>
         <div className="text-left">
@@ -220,7 +230,7 @@ export function SignInDialog() {
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Sign in to pact</DialogTitle>
-          <DialogDescription>Keep your notes, tasks and settings on every device.</DialogDescription>
+          <DialogDescription>Unlock every page, and keep your notes and profile on every device.</DialogDescription>
         </DialogHeader>
         <DialogBody>
           <SignInCard />

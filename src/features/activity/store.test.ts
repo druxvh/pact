@@ -264,6 +264,31 @@ describe('hearts are optimistic', () => {
     stop();
   });
 
+  it('an answer that was asked for BEFORE a heart was given does not take it back when it lands afterwards', async () => {
+    const { ref } = otherWithNote();
+    await store.getState().ensureFeed();
+    let answer: () => void = () => {};
+    const inner = raw.engagement;
+    // the slow count request: asked now (before the heart), answered with the old numbers after the heart is done
+    calls.engagement?.mockImplementationOnce(
+      (...a: Parameters<typeof inner>) =>
+        new Promise((resolve) => {
+          const old = inner(...a);
+          answer = () => void old.then(resolve);
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(61_000); // the counts from the feed are now old enough to be asked for again
+    const stop = store.getState().watchEngagement(ref);
+    await settle(200);
+    expect(calls.engagement).toHaveBeenCalledTimes(1);
+    await store.getState().toggleLike(ref, { kind: 'note', text: 'hello' });
+    expect(store.getState().engagement[refKey(ref)]?.likedByMe).toBe(true);
+    answer();
+    await settle(50);
+    expect(store.getState().engagement[refKey(ref)]?.likedByMe).toBe(true);
+    stop();
+  });
+
   it('batches engagement lookups: many watchers of two subjects are one request', async () => {
     const a = otherWithNote('a');
     const b = otherWithNote('b');
@@ -272,6 +297,29 @@ describe('hearts are optimistic', () => {
     expect(calls.engagement).toHaveBeenCalledTimes(1);
     expect(((calls.engagement?.mock.calls[0]?.[0] ?? []) as SubjectRef[]).map(refKey).sort()).toEqual([refKey(a.ref), refKey(b.ref)].sort());
     for (const s of stops) s();
+  });
+
+  it('a counts request that fails is not repeated every time an avatar comes and goes: it backs off, and recovers', async () => {
+    const { ref } = otherWithNote();
+    let failing = true;
+    calls.engagement?.mockImplementation(async (refs: SubjectRef[]) => {
+      if (failing) throw new ActivityError('unavailable', 'function public.activity_engagement does not exist');
+      return raw.engagement(refs);
+    });
+    for (let i = 0; i < 25; i++) {
+      const stop = store.getState().watchEngagement(ref); // a list scrolling: mount, unmount, mount…
+      await settle(100);
+      stop();
+    }
+    expect(calls.engagement).toHaveBeenCalledTimes(1);
+
+    failing = false;
+    await settle(16 * 60_000); // past the longest wait
+    const stop = store.getState().watchEngagement(ref);
+    await settle(100);
+    expect(calls.engagement).toHaveBeenCalledTimes(2);
+    expect(store.getState().engagement[refKey(ref)]).toBeDefined();
+    stop();
   });
 
   it('refetches a subject when a live "engagement" event arrives for it', async () => {
@@ -284,6 +332,71 @@ describe('hearts are optimistic', () => {
     await settle(50);
     expect(store.getState().engagement[refKey(ref)]?.likes).toBe(1);
     stop();
+  });
+});
+
+describe('notes, hearts and comments are polled, not pushed', () => {
+  /** The real API pushes only the inbox; notes and hearts arrive by polling. Here nothing is pushed at all. */
+  const quiet = () => ({ ...api, subscribe: () => () => {} }) as ActivityApi;
+  let polled: ActivityStore;
+  beforeEach(() => {
+    polled = createActivityStore(() => quiet(), {
+      demo: () => demoApi,
+      names: async () => 'Maya',
+      peers: async () => [],
+      sink: sink as unknown as ActivitySink,
+      visible: () => visible,
+    });
+  });
+  afterEach(() => polled.getState().reset());
+
+  it('re-reads the feed about once a minute while the page is visible', async () => {
+    await polled.getState().start();
+    await polled.getState().ensureFeed();
+    expect(calls.feed).toHaveBeenCalledTimes(1);
+    const { other } = otherWithNote('new note');
+    await settle(59_000);
+    expect(calls.feed).toHaveBeenCalledTimes(1);
+    await settle(2_000);
+    expect(calls.feed).toHaveBeenCalledTimes(2);
+    expect(polled.getState().notes[other]?.text).toBe('new note');
+    await settle(60_000);
+    expect(calls.feed).toHaveBeenCalledTimes(3);
+  });
+
+  it('does no polling while the page is hidden, and catches up once when it is shown again', async () => {
+    await polled.getState().start();
+    await polled.getState().ensureFeed();
+    visible = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle(10 * 60_000);
+    expect(calls.feed).toHaveBeenCalledTimes(1);
+    visible = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle(50);
+    expect(calls.feed).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps hearts and comment counts on screen fresh from the same poll', async () => {
+    const { ref } = otherWithNote('liked');
+    await polled.getState().start();
+    await polled.getState().ensureFeed();
+    const stop = polled.getState().watchEngagement(ref);
+    await settle(200);
+    expect(polled.getState().engagement[refKey(ref)]?.likes).toBe(0);
+    await server.api(uid()).like(ref, { kind: 'note', text: 'liked' });
+    await settle(61_000);
+    expect(polled.getState().engagement[refKey(ref)]?.likes).toBe(1);
+    stop();
+  });
+
+  it('an optimistic heart is not overwritten by a poll that lands while it is in flight', async () => {
+    const { ref } = otherWithNote('mine to like');
+    await polled.getState().start();
+    await polled.getState().ensureFeed();
+    await polled.getState().toggleLike(ref, { kind: 'note', text: 'mine to like' });
+    await settle(61_000);
+    expect(polled.getState().engagement[refKey(ref)]).toMatchObject({ likes: 1, likedByMe: true });
   });
 });
 
@@ -735,5 +848,24 @@ describe('events', () => {
     for (const s of server.subs) s.cb({ type: 'nope' } as unknown as ActivityEvent);
     await settle(10);
     expect(store.getState().feed).toEqual([]);
+  });
+});
+
+describe('a live stream that comes back after a drop', () => {
+  it('re-reads the inbox once, so a like or a reply written while the connection was down shows up', async () => {
+    await store.getState().start();
+    const before = calls.messages?.mock.calls.length ?? 0;
+    const other = uid();
+    const note = await api.postNote({ text: 'x', track: null });
+    // written while "disconnected": the stream is told nothing
+    const live = [...server.subs];
+    server.subs.clear();
+    await server.api(other).like(noteRef(me, note.id), { kind: 'note', text: 'x' });
+    await settle(50);
+    expect(store.getState().messages).toHaveLength(0);
+    for (const s of live) s.cb({ type: 'resync' });
+    await settle(50);
+    expect(calls.messages?.mock.calls.length ?? 0).toBe(before + 1);
+    expect(store.getState().messages.length).toBeGreaterThan(0);
   });
 });

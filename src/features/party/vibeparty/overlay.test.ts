@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OVERLAY_HOST_ID, type OverlayCallbacks, VibePartyOverlay } from './overlay';
-import type { ChatMessage, QueueItem } from './protocol';
+import type { ChatMessage, Identity, QueueItem } from './protocol';
 import { watchUrlFor } from './protocol';
 
 const noop = () => {};
@@ -42,12 +42,16 @@ let root: ShadowRoot;
 const q = <T extends Element = HTMLElement>(sel: string) => root.querySelector(sel) as T;
 const qa = <T extends Element = HTMLElement>(sel: string) => [...root.querySelectorAll(sel)] as T[];
 
-function mount(cb: OverlayCallbacks = callbacks()) {
+const ALEX: Identity = { name: 'Alex Rivera', username: 'alex' };
+
+/** Mounted, with `identity` signed in (the default) or signed out (`null`). */
+function mount(cb: OverlayCallbacks = callbacks(), identity: Identity | null = ALEX) {
   overlay = new VibePartyOverlay(cb);
   overlay.mount();
   const host = document.getElementById(OVERLAY_HOST_ID);
   if (!host?.shadowRoot) throw new Error('overlay did not mount');
   root = host.shadowRoot;
+  overlay.setIdentity(identity);
 }
 
 beforeEach(() => {
@@ -73,7 +77,7 @@ describe('typing in the panel', () => {
     for (const type of ['keydown', 'keyup', 'keypress']) room.dispatchEvent(new KeyboardEvent(type, { key: ' ', bubbles: true, composed: true }));
     room.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
     expect(hotkey).not.toHaveBeenCalled(); // YouTube never saw a single key
-    expect(onJoin).toHaveBeenCalledWith('friday-vibes', 'guest'); // …yet Enter still submitted the form
+    expect(onJoin).toHaveBeenCalledWith('friday-vibes'); // …yet Enter still submitted the form
 
     // control: the same keys outside the panel do reach the document
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
@@ -174,10 +178,9 @@ describe('structure & accessibility', () => {
 });
 
 describe('behaviour', () => {
-  it('rejects a malformed room code inline, accepts a good one, and prefills the saved name', () => {
+  it('rejects a malformed room code inline and accepts a good one', () => {
     const onJoin = vi.fn();
     mount(callbacks({ onJoin }));
-    overlay.setSavedName('Alex');
     q<HTMLInputElement>('#vp-room').value = '!';
     q('.vp-submit').click();
     expect(onJoin).not.toHaveBeenCalled();
@@ -186,7 +189,7 @@ describe('behaviour', () => {
 
     q<HTMLInputElement>('#vp-room').value = '  Friday Vibes ';
     q('.vp-submit').click();
-    expect(onJoin).toHaveBeenCalledWith('friday-vibes', 'Alex');
+    expect(onJoin).toHaveBeenCalledWith('friday-vibes');
   });
 
   it('“New” fills in a secure room code', () => {
@@ -271,7 +274,7 @@ describe('starting, joining and being invited', () => {
     expect(host().style.display).toBe('none'); // leaving a party doesn't pop the join panel back up
   });
 
-  it('"Start a party" reports the name typed (or guest) and needs a video', () => {
+  it('"Start a party" needs a video, and there is no name to type — you are your account', () => {
     const onStart = vi.fn();
     mount(callbacks({ onStart }));
     overlay.openJoin();
@@ -279,10 +282,60 @@ describe('starting, joining and being invited', () => {
     expect(q<HTMLButtonElement>('.vp-start').disabled).toBe(true);
     overlay.setStartable(true);
     q('.vp-start').click();
-    expect(onStart).toHaveBeenLastCalledWith('guest');
-    q<HTMLInputElement>('#vp-name').value = 'Alex';
-    q('.vp-start').click();
-    expect(onStart).toHaveBeenLastCalledWith('Alex');
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenLastCalledWith();
+    expect(root.querySelector('#vp-name')).toBeNull();
+    expect(q('.vp-who').textContent).toContain('Alex Rivera');
+    expect(q('.vp-who').textContent).toContain('@alex');
+  });
+
+  it('signed out, the panel offers sign-in instead of the form — and nothing joins or starts', () => {
+    const onStart = vi.fn();
+    const onJoin = vi.fn();
+    const onOpenPact = vi.fn();
+    mount(callbacks({ onStart, onJoin, onOpenPact }), null);
+    overlay.openJoin();
+    expect(q('.vp-signin').hidden).toBe(false);
+    expect(q('.vp-join-form').hidden).toBe(true);
+    expect(q('.vp-who').hidden).toBe(true);
+    expect(q('.vp-signin').textContent).toContain('Sign in to use VibeParty');
+
+    // even if something pressed Enter in the (hidden) code field
+    q<HTMLInputElement>('#vp-room').value = 'friday-vibes';
+    q('.vp-submit').click();
+    expect(onJoin).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
+    expect(onOpenPact).toHaveBeenCalledTimes(1);
+
+    q('.vp-signin button').click();
+    expect(onOpenPact).toHaveBeenCalledTimes(2);
+
+    overlay.setIdentity(ALEX);
+    expect(q('.vp-signin').hidden).toBe(true);
+    expect(q('.vp-join-form').hidden).toBe(false);
+  });
+
+  it('says why it is asking you to sign in (right in the sign-in card), and stops saying it once you have', () => {
+    mount(callbacks(), null);
+    overlay.openJoin();
+    expect(q('.vp-signin-why').hidden).toBe(true);
+    overlay.setSignInReason('You signed out of pact, so the party ended.');
+    expect(q('.vp-signin-why').hidden).toBe(false);
+    expect(q('.vp-signin-why').textContent).toBe('You signed out of pact, so the party ended.');
+    overlay.setIdentity(ALEX);
+    expect(q('.vp-signin-why').hidden).toBe(true);
+    expect(q('.vp-signin-why').textContent).toBe('');
+  });
+
+  it('an invite while signed out says so and has no button of its own (the sign-in card is the one place to act); signed in it has "Join party"', () => {
+    mount(callbacks(), null);
+    overlay.setInvite('amber-lofi-k7q2x9dm');
+    expect(q('.vp-invite').hidden).toBe(false);
+    expect(q('.vp-invite').textContent).toMatch(/sign in to join/i);
+    expect(q('.vp-invite').querySelector('button')).toBeNull();
+    overlay.setIdentity(ALEX);
+    expect(q('.vp-invite').textContent).not.toMatch(/sign in/i);
+    expect(q('.vp-invite button').textContent).toBe('Join party');
   });
 
   it('accepts a pasted invite link or the whole invite text in the code field', () => {
@@ -291,7 +344,7 @@ describe('starting, joining and being invited', () => {
     q<HTMLInputElement>('#vp-room').value =
       `🍿 Join my VibeParty — room code: amber-lofi-k7q2x9dm\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ&pact=amber-lofi-k7q2x9dm`;
     q('.vp-submit').click();
-    expect(onJoin).toHaveBeenCalledWith('amber-lofi-k7q2x9dm', 'guest');
+    expect(onJoin).toHaveBeenCalledWith('amber-lofi-k7q2x9dm');
 
     q<HTMLInputElement>('#vp-room').value = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'; // a plain video link has no code
     q('.vp-submit').click();
@@ -302,7 +355,6 @@ describe('starting, joining and being invited', () => {
   it('offers an invite from a link — it opens the panel and prefills the code, but joins only on a click', () => {
     const onJoin = vi.fn();
     mount(callbacks({ onJoin }));
-    overlay.setSavedName('Alex');
     overlay.setInvite('amber-lofi-k7q2x9dm');
     expect(host().style.display).toBe('block');
     expect(q('.vp-invite').hidden).toBe(false);
@@ -310,7 +362,7 @@ describe('starting, joining and being invited', () => {
     expect(q<HTMLInputElement>('#vp-room').value).toBe('amber-lofi-k7q2x9dm');
     expect(onJoin).not.toHaveBeenCalled();
     q('.vp-invite .vp-btn--primary').click();
-    expect(onJoin).toHaveBeenCalledWith('amber-lofi-k7q2x9dm', 'Alex');
+    expect(onJoin).toHaveBeenCalledWith('amber-lofi-k7q2x9dm');
 
     overlay.setInvite(null);
     expect(q('.vp-invite').hidden).toBe(true);
@@ -326,7 +378,7 @@ describe('starting, joining and being invited', () => {
     expect(q('.vp-notice:not(.vp-link-notice)').hidden).toBe(false);
     expect(onJoin).not.toHaveBeenCalled();
     [...root.querySelectorAll('.vp-notice button')].find((b) => b.textContent === 'Switch party')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    expect(onJoin).toHaveBeenCalledWith('other-party-code', 'guest');
+    expect(onJoin).toHaveBeenCalledWith('other-party-code');
   });
 
   it('copies an invite with the code and a link to the current video', async () => {
@@ -378,6 +430,7 @@ describe('connection state', () => {
     overlay.setLink({ mode: 'local', reason: 'signed-out' });
     expect(notice().hidden).toBe(false);
     expect(notice().textContent).toMatch(/only this browser/i);
+    expect(notice().textContent).toMatch(/signed out/i);
     [...root.querySelectorAll('.vp-link-notice button')]
       .find((b) => b.textContent?.includes('Sign in'))
       ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));

@@ -1,7 +1,10 @@
-import { AlertTriangle, Bookmark, Newspaper, SearchX, WifiOff } from 'lucide-react';
+import { AlertTriangle, Bookmark, ChevronDown, Newspaper, SearchX, WifiOff } from 'lucide-react';
+import { useState } from 'react';
 import { Button, EmptyState, Skeleton } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { shortFailure } from './logic';
 import type { Density } from './types';
+import type { FeedProblem } from './useDiscoverFeed';
 
 const PLACEHOLDERS = ['a', 'b', 'c', 'd', 'e', 'f'] as const;
 
@@ -80,7 +83,7 @@ export function NoSources({ onChoose, className }: Props & { onChoose: () => voi
   );
 }
 
-export function Offline({ onRetry, hasCache }: { onRetry: () => void; hasCache?: boolean }) {
+export function Offline({ onRetry, hasCache, waiting }: { onRetry: () => void; hasCache?: boolean; waiting?: boolean }) {
   return (
     <EmptyState
       className="py-16"
@@ -92,9 +95,12 @@ export function Offline({ onRetry, hasCache }: { onRetry: () => void; hasCache?:
           : 'Reconnect and pact will load today’s stories. Your reading list works offline.'
       }
       action={
-        <Button onClick={onRetry} variant="secondary">
-          Try again
-        </Button>
+        // while the connection is known to be gone there is nothing to retry: the page loads by itself when it is back
+        waiting ? undefined : (
+          <Button onClick={onRetry} variant="secondary">
+            Try again
+          </Button>
+        )
       }
     />
   );
@@ -161,5 +167,55 @@ export function NoMatches({ query, onClear }: { query: string; onClear: () => vo
         </Button>
       }
     />
+  );
+}
+
+/** "Couldn’t load 2 of 14 sources" — what a partly failed page says, with the sources and why one tap away, and a way to retry just those. */
+export function SourceProblems({
+  problems,
+  total,
+  loading,
+  onRetry,
+}: {
+  problems: readonly FeedProblem[];
+  total: number;
+  loading: boolean;
+  onRetry: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const n = problems.length;
+  const allKept = problems.every((p) => p.hasStories);
+  const summary = total <= 1 ? 'Couldn’t load this source' : `Couldn’t load ${n} of ${total} sources`;
+  return (
+    <div role="status" className="overflow-hidden rounded-lg border border-warning/30 bg-warning-soft text-[13px] text-warning-text">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3.5 py-2">
+        <AlertTriangle aria-hidden="true" className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <span className="font-medium">{summary}.</span>
+          {allKept && ' Showing what was loaded before.'}
+        </span>
+        <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          {open ? 'Hide' : 'Which?'}
+          <ChevronDown className={cn('transition-transform duration-200', open && 'rotate-180')} />
+        </Button>
+        <Button size="xs" variant="ghost" onClick={onRetry} disabled={loading}>
+          Try again
+        </Button>
+      </div>
+      {open && (
+        <ul aria-label="Sources that didn’t load" className="space-y-1 border-t border-warning/20 px-3.5 py-2.5">
+          {problems.map((p) => (
+            <li key={p.feed.id} className="flex flex-wrap items-baseline gap-x-1.5">
+              <span className="font-medium">{p.feed.name}</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {shortFailure(p.reason)}
+                {p.hasStories && ', showing earlier stories'}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

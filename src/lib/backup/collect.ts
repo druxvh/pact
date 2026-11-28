@@ -1,6 +1,8 @@
 /**
  * Reading everything worth backing up from this device: the persisted JSON of each store (straight from
  * localStorage, so it is the exact, atomic thing the app itself would load) plus the wallpaper picture from IndexedDB.
+ * A video wallpaper is NOT collected: it can be 40 MB, it is a device preference, and it is never uploaded. Only the small description of it
+ * that Appearance already holds travels; `usesVideoWallpaper` lets the export say so, and the restore plan decides what that becomes.
  */
 
 import { IMAGE_ASSET_ID, shrinkWallpaperBlob } from '@/lib/appearance/wallpaper';
@@ -33,6 +35,16 @@ export function usesImageWallpaper(data: Record<string, string>): boolean {
   const wp = env && isRecord(env.state) ? env.state.wallpaper : null;
   return isRecord(wp) && wp.kind === 'image';
 }
+
+/** The wallpaper object of the Appearance data in `data`, if it is a video; null for anything else (or no Appearance data). */
+export function localVideoWallpaper(data: Record<string, string>): Record<string, unknown> | null {
+  const env = parseEnvelope(data['pact-appearance']);
+  const wp = env && isRecord(env.state) ? env.state.wallpaper : null;
+  return isRecord(wp) && wp.kind === 'video' ? wp : null;
+}
+
+/** Does the Appearance data on this device point at a video wallpaper (which a backup never carries)? */
+export const usesVideoWallpaper = (data: Record<string, string>): boolean => localVideoWallpaper(data) !== null;
 
 export async function sha256Hex(parts: Array<string | Uint8Array>): Promise<string> {
   const enc = new TextEncoder();
@@ -97,11 +109,12 @@ export async function readWallpaperForBackup(data: Record<string, string>): Prom
   }
 }
 
-export async function collectBundle(now = new Date()): Promise<{ bundle: Bundle; wallpaperSkipped: boolean }> {
+export async function collectBundle(now = new Date()): Promise<{ bundle: Bundle; wallpaperSkipped: boolean; videoLeftOut: boolean }> {
   const data = readLocalData();
   const { media, skipped } = await readWallpaperForBackup(data);
   return {
     bundle: { exportedAt: now.toISOString(), appVersion: appVersion(), account: await accountFingerprint(), data, wallpaper: media },
     wallpaperSkipped: skipped,
+    videoLeftOut: usesVideoWallpaper(data),
   };
 }

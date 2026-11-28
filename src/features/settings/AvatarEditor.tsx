@@ -26,6 +26,7 @@ import {
   MIN_ZOOM,
   sourceRect,
 } from '@/lib/avatarCrop';
+import { AVATAR_PRESET, encodeWithinCaps, ImageResizeError } from '@/lib/imageResize';
 import { setAvatar, useProfileSync } from '@/lib/supabase/profile';
 import { notify } from '@/lib/toast';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
@@ -58,17 +59,14 @@ export function CropDialog({ file, onClose }: { file: File; onClose: () => void 
       ctx.imageSmoothingQuality = 'high';
       const r = sourceRect(size.w, size.h, crop);
       ctx.drawImage(img, r.sx, r.sy, r.size, r.size, 0, 0, AVATAR_OUT, AVATAR_OUT);
-      const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/webp', 0.88));
-      if (blob?.type !== 'image/webp') {
-        notify.error('Couldn’t prepare that photo', 'This browser can’t encode WebP images.');
-        return;
-      }
+      // WebP at 256 px, within a hard byte cap (the bucket takes WebP only, up to 512 KB)
+      const { blob } = await encodeWithinCaps({ width: AVATAR_OUT, height: AVATAR_OUT, draw: (c, w, h) => c.drawImage(canvas, 0, 0, w, h) }, AVATAR_PRESET);
       if (await setAvatar(blob)) {
         notify.success('Photo updated');
         onClose();
       }
-    } catch {
-      notify.error('Couldn’t prepare that photo', 'Try a different image.');
+    } catch (err) {
+      notify.error('Couldn’t prepare that photo', err instanceof ImageResizeError ? err.message : 'Try a different image.');
     } finally {
       setBusy(false);
     }

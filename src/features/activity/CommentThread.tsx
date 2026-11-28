@@ -2,6 +2,7 @@ import { Send, Trash2 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import { Avatar, Button, IconButton, Input, Skeleton } from '@/components/ui';
 import { cleanText } from '@/features/nowplaying/track';
+import { ReportButton } from '@/features/safety/ReportEntry';
 import { cn } from '@/lib/cn';
 import { relativeTime } from '@/lib/format';
 import { notify } from '@/lib/toast';
@@ -26,16 +27,27 @@ function CommentRow({ comment, subject, canDelete }: { comment: Comment; subject
       <Avatar name={person.name} src={person.avatarUrl} size="sm" className="mt-0.5" />
       <div className="min-w-0 flex-1">
         <p className="text-[13px] leading-snug">
-          <span className="font-medium">{name}</span> <span className="break-words">{cleanText(comment.body, COMMENT_MAX)}</span>
+          <span className="font-medium" dir="auto">
+            {name}
+          </span>{' '}
+          <span className="break-words" dir="auto">
+            {cleanText(comment.body, COMMENT_MAX)}
+          </span>
         </p>
-        <p className="text-[11px] text-subtle-foreground">{pending ? 'Sending…' : relativeTime(comment.createdAt, now)}</p>
+        <p className="text-[10.5px] leading-tight text-subtle-foreground">{pending ? 'Sending…' : relativeTime(comment.createdAt, now)}</p>
       </div>
+      {!mine && !pending && (
+        <ReportButton
+          report={{ kind: 'comment', target: comment.id, ownerId: comment.authorId, name: person.name, snippet: cleanText(comment.body, COMMENT_MAX) }}
+          className="opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+        />
+      )}
       {canDelete && !pending && (
         <IconButton
           label={`Delete ${mine ? 'your' : name === 'Someone' ? 'this' : `${name}’s`} comment`}
           size="icon-xs"
           tooltip={false}
-          className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+          className="opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
           onClick={() =>
             void useActivityStore
               .getState()
@@ -134,6 +146,7 @@ export function CommentThread({ subject, context, id, className }: { subject: Su
           value={text}
           maxLength={COMMENT_MAX}
           placeholder="Add a comment…"
+          dir="auto"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {

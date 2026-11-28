@@ -12,6 +12,7 @@ export const TILE: Record<Group, string> = {
   suggestions: 'bg-brand-soft text-brand-text',
   pages: 'bg-muted text-foreground',
   actions: 'bg-brand-soft text-brand-text',
+  appearance: 'bg-brand-soft text-brand-text',
   tools: 'bg-brand-soft text-brand-text',
   commands: 'bg-muted text-foreground',
   notes: 'bg-muted text-foreground',

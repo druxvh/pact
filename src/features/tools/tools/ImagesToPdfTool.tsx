@@ -27,12 +27,14 @@ export default function ImagesToPdfTool() {
   const job = usePdfJob();
   const live = useRef<Item[]>([]);
   live.current = items;
-  useEffect(
-    () => () => {
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
       for (const i of live.current) URL.revokeObjectURL(i.url);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const add = async (files: File[]) => {
     const added: Item[] = [];
@@ -43,6 +45,10 @@ export default function ImagesToPdfTool() {
       } catch (err) {
         bad.push(`${f.name}: ${err instanceof Error ? err.message : 'couldn’t be used.'}`);
       }
+    }
+    if (!alive.current) {
+      for (const i of added) URL.revokeObjectURL(i.url); // closed while the pictures were being read
+      return;
     }
     setProblems(bad);
     if (added.length) setItems((c) => [...c, ...added]);

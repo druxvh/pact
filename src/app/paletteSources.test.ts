@@ -1,13 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildProviders, type SourceOptions } from '@/app/paletteSources';
+import { ENGINE } from '@/components/omnibox/useOmnibox';
 import { useKanbanStore } from '@/features/kanban/store';
 import { useNotesStore } from '@/features/notes/store';
 import { useTimerStore } from '@/features/timer/store';
+import { OMNI_EFFECTS } from '@/lib/appearance/omniEffect';
+import { THEME_STYLES } from '@/lib/appearance/themeStyle';
 import { runOmnibox } from '@/lib/omnibox/engine';
 import { emptyUsage } from '@/lib/omnibox/frecency';
 import type { OmniCtx, OmniResult } from '@/lib/omnibox/types';
+import { useAppearanceStore } from '@/store/useAppearanceStore';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
+import { useThemeStore } from '@/store/useThemeStore';
 import { useUiStore } from '@/store/useUiStore';
 
 const toast = vi.hoisted(() => ({ notify: { success: vi.fn(), error: vi.fn(), info: vi.fn(), action: vi.fn(), undo: vi.fn() } }));
@@ -145,10 +150,10 @@ describe('signed in', () => {
     expect(search('qr', o).results.find((r) => r.group === 'tools')?.title).toBe('QR code');
   });
 
-  it('empty palette: pages and actions in browsing order, plus your latest notes', () => {
+  it('empty palette: pages, actions and appearance in browsing order, plus your latest notes', () => {
     useNotesStore.getState().addNote({ title: 'Latest idea' });
     const v = search('', o);
-    expect(v.sections.map((s) => s.id)).toEqual(['pages', 'actions', 'notes']);
+    expect(v.sections.map((s) => s.id)).toEqual(['pages', 'actions', 'appearance', 'notes']);
     expect(v.results.map((r) => r.id)).toContain('action:new-note');
   });
 
@@ -251,5 +256,322 @@ describe('Home shortcuts and history', () => {
     const clear = { label: 'Clear', run: vi.fn() };
     const v = runOmnibox('', ctx(o), buildProviders(o), emptyUsage(), { sectionActions: { recent: clear } });
     expect(v.sections[0]?.headerAction).toBe(clear);
+  });
+});
+
+describe('Appearance: theme, style and search bar effect', () => {
+  const o = opts();
+  // with the limits the real box uses (the Appearance group shows more rows than the default six, so "effect" can list all ten)
+  const view = (q: string, over: SourceOptions = o, c: Partial<OmniCtx> = {}) =>
+    runOmnibox(q, ctx(over, c), buildProviders(over), { ...emptyUsage(), pinned: [...(c.pinned ?? [])] }, ENGINE[over.surface]);
+  const appearance = (q: string, over: SourceOptions = o, c: Partial<OmniCtx> = {}) => view(q, over, c).results.filter((r) => r.group === 'appearance');
+  const reset = () => {
+    document.documentElement.className = 'dark';
+    useThemeStore.setState({ mode: 'dark', resolved: 'dark' });
+    useAppearanceStore.getState().resetAppearance();
+  };
+
+  beforeEach(reset);
+  afterEach(() => {
+    delete (document as { startViewTransition?: unknown }).startViewTransition;
+    reset();
+  });
+
+  describe('finding them', () => {
+    it('"dark" and "light" find the theme, with an icon, and mark the one that is on', () => {
+      const dark = view('dark', o).results[0];
+      expect(dark).toMatchObject({ id: 'theme:dark', group: 'appearance', title: 'Use dark theme', current: true });
+      expect(typeof dark?.icon).toMatch(/function|object/);
+      const light = view('light', o).results[0];
+      expect(light).toMatchObject({ id: 'theme:light', title: 'Use light theme' });
+      expect(light?.current).toBeUndefined();
+    });
+
+    it('"theme" lists light, dark, system and the toggle — the theme in use first', () => {
+      expect(appearance('theme').map((r) => r.id)).toEqual(['theme:dark', 'action:theme', 'theme:light', 'action:system-theme']);
+      expect(
+        appearance('theme')
+          .filter((r) => r.current)
+          .map((r) => r.id),
+      ).toEqual(['theme:dark']);
+      useThemeStore.setState({ mode: 'system', resolved: 'dark' });
+      expect(appearance('theme')[0]).toMatchObject({ id: 'action:system-theme', current: true });
+    });
+
+    it('"style" lists every style in the registry — Grind and any later one included — with the one in use first and marked', () => {
+      const rows = appearance('style');
+      expect(rows.map((r) => r.id)).toEqual(['style:default', ...THEME_STYLES.filter((s) => s.id !== 'default').map((s) => `style:${s.id}`)]);
+      expect(rows.filter((r) => r.current).map((r) => r.id)).toEqual(['style:default']);
+      useAppearanceStore.getState().setStyle('dusk');
+      const after = appearance('style');
+      expect(after[0]).toMatchObject({ id: 'style:dusk', current: true });
+      expect(after.map((r) => r.id).sort()).toEqual(THEME_STYLES.map((s) => `style:${s.id}`).sort());
+    });
+
+    it('"effect" lists every search bar effect, None included, with the one in use first', () => {
+      const rows = appearance('effect');
+      expect(rows).toHaveLength(OMNI_EFFECTS.length);
+      expect(rows.map((r) => r.id).sort()).toEqual(OMNI_EFFECTS.map((e) => `effect:${e.id}`).sort());
+      expect(rows[0]).toMatchObject({ id: 'effect:none', current: true });
+      expect(rows.filter((r) => r.current)).toHaveLength(1);
+      expect(rows.find((r) => r.id === 'effect:none')?.title).toBe('Turn off the effect');
+    });
+
+    it('"appearance" lists all three kinds, the one in use first within each', () => {
+      const ids = appearance('appearance').map((r) => r.id);
+      expect(ids).toHaveLength(4 + THEME_STYLES.length + OMNI_EFFECTS.length);
+      expect(ids.slice(0, 3)).toEqual(['theme:dark', 'style:default', 'effect:none']);
+    });
+
+    it('finds each style and effect by its own name, highlighting it in the title', () => {
+      for (const s of THEME_STYLES) {
+        const top = appearance(s.label).find((r) => r.id === `style:${s.id}`);
+        expect(top, s.label).toBeDefined();
+        expect(view(s.label, o).results[0], s.label).toMatchObject({ id: `style:${s.id}`, title: `Use ${s.label} style` });
+      }
+      for (const e of OMNI_EFFECTS) {
+        const found = appearance(e.label).find((r) => r.id === `effect:${e.id}`);
+        expect(found, e.label).toBeDefined();
+      }
+      // the highlight lands on the name, not on "Use "
+      expect(view('dusk', o).results[0]?.matches).toEqual([4, 5, 6, 7]);
+      expect(view('fire', o).results[0]).toMatchObject({ id: 'effect:fire', title: 'Use Fire effect', matches: [4, 5, 6, 7] });
+    });
+
+    it('"light" is the light theme and nothing else (not the Electric effect through "lightning")', () => {
+      expect(appearance('light').map((r) => r.id)).toEqual(['theme:light', 'action:theme']);
+    });
+
+    it('finds them by the words people use: "dark mode", "style dusk", "fire effect", "night", "flames"', () => {
+      expect(view('dark mode', o).results.some((r) => r.id === 'theme:dark')).toBe(true);
+      expect(view('style dusk', o).results[0]?.id).toBe('style:dusk');
+      expect(view('fire effect', o).results[0]?.id).toBe('effect:fire');
+      expect(view('night', o).results[0]?.id).toBe('theme:dark');
+      expect(view('flames', o).results[0]?.id).toBe('effect:fire');
+    });
+
+    it('stays out of the way of ordinary searches: nothing for one or two letters, nothing for "search", "use" or "app"', () => {
+      for (const q of ['d', 'da', 'fi', 'search', 'use', 'app', 'search recipes', 'the weather']) expect(appearance(q), q).toEqual([]);
+      // the start of an ordinary word is not a request: only an option's own name is found from three letters, the rest from four
+      for (const q of ['the', 'sty', 'eff', 'com', 'dis', 'off', 'fog', 'moo', 'nor']) expect(appearance(q), q).toEqual([]);
+      // ordinary words that an effect or a theme could have claimed as a synonym: they are web searches, not commands
+      for (const q of ['code', 'space', 'sign', 'animation', 'rain', 'border', 'green', 'tube', 'auto', 'follow', 'flip', 'bright', 'glow', 'spark']) {
+        expect(appearance(q), q).toEqual([]);
+      }
+      expect(appearance('dar').map((r) => r.id)).toContain('theme:dark');
+    });
+
+    it('works on the Home box too', () => {
+      const home = opts({ surface: 'home' });
+      expect(view('dark', home).results.map((r) => r.id)).toContain('theme:dark');
+      // every style is listed, up to the Home box's own cap for the appearance group (ENGINE.home.caps.appearance)
+      expect(appearance('style', home).length).toBeGreaterThanOrEqual(Math.min(THEME_STYLES.length, ENGINE.home.caps?.appearance ?? THEME_STYLES.length));
+      expect(view('dark', home).results[0]?.id).toBe('web-search'); // ↵ on Home still searches the web unless you arrow down
+    });
+
+    it('guests can change the theme (the header sun toggle does too) but find styles and effects locked — Settings stays behind a sign-in', async () => {
+      setUser(false);
+      const guest = opts({ signedIn: false });
+      const dark = view('dark', guest).results.find((r) => r.id === 'theme:dark');
+      expect(dark).toBeDefined();
+      expect(dark?.locked).toBeUndefined();
+      void dark?.primary.run();
+      expect(useThemeStore.getState().mode).toBe('dark');
+      for (const q of ['style', 'effect', 'dusk', 'fire']) {
+        const rows = appearance(q, guest);
+        expect(rows.length, q).toBeGreaterThan(0);
+        for (const r of rows) {
+          expect(r, `${q} ${r.id}`).toMatchObject({ locked: true, subtitle: 'Sign in to unlock', frecencyKey: null });
+          expect(r.id.startsWith('lock:'), r.id).toBe(true);
+        }
+      }
+      const locked = appearance('dusk', guest)[0];
+      expect(locked).toMatchObject({ id: 'lock:style:dusk', title: 'Use Dusk style' });
+      await locked?.primary.run();
+      expect(useUiStore.getState().signInOpen).toBe(true);
+      expect(useAppearanceStore.getState().style).toBe('default'); // nothing changed
+      const effect = appearance('fire', guest)[0];
+      expect(effect?.primary.label).toBe('Sign in to change the search bar effect');
+    });
+
+    it('the user’s own alias still reaches the two theme commands that predate the group', () => {
+      const withAlias = (alias: string, ...ids: string[]) =>
+        runOmnibox(alias, ctx(o), buildProviders(o), emptyUsage(), { ...ENGINE.palette, aliases: { [alias]: ids } });
+      expect(withAlias('zz', 'action:system-theme').results[0]).toMatchObject({
+        id: 'action:system-theme',
+        group: 'top',
+        hint: 'zz',
+        title: 'Use system theme',
+      });
+      expect(withAlias('tt', 'action:theme').results[0]).toMatchObject({ id: 'action:theme', group: 'top', hint: 'tt', title: 'Toggle light / dark theme' });
+    });
+  });
+
+  describe('the empty box', () => {
+    it('palette: the two theme commands it always had and a row each to browse styles and effects, under "Appearance" after Actions', () => {
+      const v = view('', o);
+      const ids = v.sections.map((s) => s.id);
+      expect(ids.indexOf('appearance')).toBe(ids.indexOf('actions') + 1);
+      const rows = v.sections.find((s) => s.id === 'appearance')?.results ?? [];
+      expect(rows.map((r) => r.id)).toEqual(['action:theme', 'action:system-theme', 'appearance:styles', 'appearance:effects']);
+      expect(v.sections.find((s) => s.id === 'appearance')?.title).toBe('Appearance');
+      expect(v.sections.find((s) => s.id === 'actions')?.results.map((r) => r.id)).not.toContain('action:theme');
+    });
+
+    it('the browse rows put the kind in the box (↵), say what is on now, and cannot be recorded or pinned', () => {
+      const rows = appearance('');
+      const styles = rows.find((r) => r.id === 'appearance:styles');
+      const effects = rows.find((r) => r.id === 'appearance:effects');
+      expect(styles).toMatchObject({ title: 'Change style…', subtitle: `Now Default · ${THEME_STYLES.length} styles`, frecencyKey: null });
+      expect(styles?.primary).toMatchObject({ label: 'Browse styles', fill: 'style' });
+      expect(effects).toMatchObject({ title: 'Change search bar effect…', subtitle: `Now None · ${OMNI_EFFECTS.length} effects`, frecencyKey: null });
+      expect(effects?.primary).toMatchObject({ label: 'Browse effects', fill: 'effect' });
+      // and the word they type lists the options
+      expect(appearance(styles?.primary.fill ?? '')[0]?.id).toBe('style:default');
+      expect(appearance(effects?.primary.fill ?? '')[0]?.id).toBe('effect:none');
+    });
+
+    it('the subtitle follows the current style and effect', () => {
+      useAppearanceStore.getState().setStyle('dusk');
+      useAppearanceStore.getState().setOmniEffect('fire');
+      const rows = appearance('');
+      expect(rows.find((r) => r.id === 'appearance:styles')?.subtitle).toContain('Now Dusk');
+      expect(rows.find((r) => r.id === 'appearance:effects')?.subtitle).toContain('Now Fire');
+    });
+
+    it('the Home box shows none of it until something is pinned', () => {
+      const home = opts({ surface: 'home' });
+      expect(appearance('', home)).toEqual([]);
+      const v = view('', home, { pinned: ['style:dusk', 'action:theme'] });
+      expect(v.sections.map((s) => s.id)).toEqual(['pinned', 'suggestions']);
+      expect(v.results.filter((r) => r.group === 'pinned').map((r) => r.id)).toEqual(['pinned:style:dusk', 'pinned:action:theme']);
+    });
+
+    it('a pinned style or effect comes to the top of the empty palette', () => {
+      const v = view('', o, { pinned: ['effect:fire'] });
+      expect(v.results[0]).toMatchObject({ id: 'pinned:effect:fire', group: 'pinned', title: 'Use Fire effect' });
+    });
+
+    it('a guest’s empty palette has the two theme commands, and no way into the locked styles and effects', () => {
+      setUser(false);
+      const ids = appearance('', opts({ signedIn: false })).map((r) => r.id);
+      expect(ids).toEqual(['action:theme', 'action:system-theme']);
+    });
+  });
+
+  describe('choosing one', () => {
+    const run = (q: string, id: string) => {
+      const row = view(q, o).results.find((r) => r.id === id);
+      expect(row, id).toBeDefined();
+      void row?.primary.run();
+    };
+
+    it('a style is applied with its bundle, exactly like the Settings picker, and the toast can undo it', () => {
+      useAppearanceStore.getState().setAccent({ kind: 'custom', hex: '#00aa55' });
+      useAppearanceStore.getState().setFont('inter');
+      useAppearanceStore.getState().setRadius('lg');
+      const before = useAppearanceStore.getState();
+      const prior = { style: before.style, accent: before.accent, font: before.font, monoFont: before.monoFont, radius: before.radius, plate: before.plate };
+      run('dusk', 'style:dusk');
+      const s = useAppearanceStore.getState();
+      const dusk = THEME_STYLES.find((x) => x.id === 'dusk');
+      expect(s).toMatchObject({
+        style: 'dusk',
+        accent: dusk?.bundle.accent,
+        font: dusk?.bundle.font,
+        monoFont: dusk?.bundle.monoFont,
+        radius: dusk?.bundle.radius,
+        styleWallpaper: true,
+      });
+      expect(toast.notify.undo).toHaveBeenCalledWith('Dusk style on', expect.any(Function), expect.stringContaining('accent, fonts and roundness'));
+      // Undo puts every setting the style replaced back
+      const undo = toast.notify.undo.mock.calls[0]?.[1] as (() => void) | undefined;
+      expect(undo).toBeTypeOf('function');
+      undo?.();
+      expect(useAppearanceStore.getState()).toMatchObject(prior);
+    });
+
+    it('every style in the registry can be chosen from the box', () => {
+      for (const def of THEME_STYLES) {
+        run(def.label, `style:${def.id}`);
+        expect(useAppearanceStore.getState().style, def.id).toBe(def.id);
+        expect(useAppearanceStore.getState().accent, def.id).toEqual(def.bundle.accent);
+      }
+    });
+
+    it('choosing the style that is already on changes nothing (it says so)', () => {
+      useAppearanceStore.getState().setStyle('dusk');
+      useAppearanceStore.getState().setAccent({ kind: 'custom', hex: '#00aa55' });
+      run('dusk', 'style:dusk');
+      expect(useAppearanceStore.getState().accent).toEqual({ kind: 'custom', hex: '#00aa55' });
+      expect(toast.notify.info).toHaveBeenCalledWith('Dusk is already your style');
+      expect(toast.notify.undo).not.toHaveBeenCalled();
+    });
+
+    it('an effect is set through the same store action, with a toast; "None" turns it off', () => {
+      run('fire', 'effect:fire');
+      expect(useAppearanceStore.getState().omniEffect).toBe('fire');
+      expect(toast.notify.success).toHaveBeenCalledWith('Fire effect on', 'Shown around the Home search box.');
+      run('effect', 'effect:none');
+      expect(useAppearanceStore.getState().omniEffect).toBe('none');
+      expect(toast.notify.success).toHaveBeenLastCalledWith('Search bar effect off');
+      run('effect', 'effect:none');
+      expect(toast.notify.info).toHaveBeenCalledWith('The search bar effect is already off');
+    });
+
+    it('light, dark and system go through the theme store (the palette and Home box both), and toggle flips it', () => {
+      run('light', 'theme:light');
+      expect(useThemeStore.getState()).toMatchObject({ mode: 'light', resolved: 'light' });
+      expect(document.documentElement.classList.contains('dark')).toBe(false);
+      expect(toast.notify.success).toHaveBeenLastCalledWith('Light theme on');
+      run('dark', 'theme:dark');
+      expect(useThemeStore.getState()).toMatchObject({ mode: 'dark', resolved: 'dark' });
+      expect(toast.notify.success).toHaveBeenLastCalledWith('Dark theme on');
+      run('theme', 'action:theme');
+      expect(useThemeStore.getState()).toMatchObject({ mode: 'light', resolved: 'light' });
+      expect(toast.notify.success).toHaveBeenLastCalledWith('Light theme on');
+      run('system', 'action:system-theme');
+      expect(useThemeStore.getState().mode).toBe('system');
+      expect(toast.notify.success).toHaveBeenLastCalledWith('Following your system theme');
+      run('system', 'action:system-theme');
+      expect(toast.notify.info).toHaveBeenCalledWith('Already following your system theme');
+    });
+
+    it('choosing the theme that is already on says so and does not repaint', () => {
+      run('dark', 'theme:dark');
+      expect(toast.notify.info).toHaveBeenCalledWith('Dark theme is already on');
+      expect(toast.notify.success).not.toHaveBeenCalled();
+    });
+
+    it('the theme change reveals as a circle growing from the middle of the screen', async () => {
+      const animate = vi.fn();
+      document.documentElement.animate = animate as never;
+      (document as { startViewTransition?: unknown }).startViewTransition = (update: () => void) => {
+        update();
+        return { ready: Promise.resolve() };
+      };
+      run('light', 'theme:light');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(animate).toHaveBeenCalledTimes(1);
+      const keyframes = animate.mock.calls[0]?.[0] as { clipPath: string[] };
+      const at = `at ${window.innerWidth / 2}px ${window.innerHeight / 2}px`;
+      expect(keyframes.clipPath[0]).toBe(`circle(0px ${at})`);
+      expect(keyframes.clipPath[1]).toContain(at);
+    });
+
+    it('counts towards ranking like any action (Recent), apart from the browse rows', () => {
+      const dusk = view('dusk', o).results[0];
+      expect(dusk?.id).toBe('style:dusk');
+      expect(dusk?.frecencyKey).toBeUndefined(); // so the engine keys it by its id
+      expect(appearance('').find((r) => r.id === 'appearance:styles')?.frecencyKey).toBeNull();
+    });
+  });
+
+  it('keeps the old action ids: aliases, pins and history that refer to the toggle and the system theme still work', () => {
+    const ids = appearance('theme').map((r) => r.id);
+    expect(ids).toContain('action:theme');
+    expect(ids).toContain('action:system-theme');
+    expect(view('', o, { pinned: ['action:theme'] }).results[0]).toMatchObject({ id: 'pinned:action:theme', group: 'pinned' });
   });
 });

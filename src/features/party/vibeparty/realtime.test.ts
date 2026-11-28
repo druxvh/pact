@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeClient, FakeRealtimeServer } from './fake-realtime';
 import { PartyHost } from './host';
-import { type BackgroundToContent, type LinkStatus, topicFor, WIRE, watchUrlFor } from './protocol';
+import { type BackgroundToContent, type Identity, type LinkStatus, topicFor, WIRE, watchUrlFor } from './protocol';
 
 const ROOM = 'friday-vibes';
 const TOPIC = topicFor(ROOM);
@@ -22,6 +22,8 @@ class Browser {
   readonly statuses: LinkStatus[] = [];
   private n = 0;
   readonly saved: { state: unknown } = { state: undefined };
+  /** The signed-in account of this browser — every tab joins as it (so `join(tab, name)` sets who it is first, to play several people). */
+  who: Identity | null = null;
 
   constructor(
     readonly server: FakeRealtimeServer,
@@ -41,6 +43,7 @@ class Browser {
       client: this.client,
       clientId: `client-${this.name}`, // stable: a restarted host of the same browser keeps its identity
       uuid: () => `${this.name}-${++this.n}`,
+      identity: () => this.who,
       deliver: (tab, msg) => {
         const list = this.inbox.get(tab) ?? [];
         list.push(msg);
@@ -67,12 +70,13 @@ class Browser {
   }
   /** Each joined tab pings every 20 s, like the real content script — otherwise the controller prunes it as a ghost. */
   private readonly pingers = new Map<number, ReturnType<typeof setInterval>>();
-  join(tab: number, name: string, room = ROOM) {
-    this.host.controller.handleContent(tab, { type: 'vibeparty:join', room, name });
+  join(tab: number, who: string | Identity, room = ROOM) {
+    this.who = typeof who === 'string' ? { name: who } : who;
+    this.host.controller.handleContent(tab, { type: 'vibeparty:join', room });
     clearInterval(this.pingers.get(tab));
     this.pingers.set(
       tab,
-      setInterval(() => this.host.controller.handleContent(tab, { type: 'vibeparty:ping', room, name }), 20_000),
+      setInterval(() => this.host.controller.handleContent(tab, { type: 'vibeparty:ping', room }), 20_000),
     );
   }
   send(tab: number, msg: unknown) {
@@ -186,6 +190,85 @@ describe('two browsers in one live party', () => {
     a.send(1, { type: 'vibeparty:queue:remove', id });
     await tick(200);
     expect(b.last(1, 'vibeparty:queue')?.items).toHaveLength(0);
+  });
+
+  describe('who is in the room: name, @username and picture', () => {
+    const UID_A = '8c2f7b8e-1d2a-4c3b-9a41-5d6e7f8091a2';
+    const UID_B = '11111111-2222-4333-8444-555555555555';
+    const alex = { name: 'Alex Rivera', username: 'alex', avatar: `${UID_A}/ab12cd34ef56ab12.webp` };
+    const sam = { name: 'Sam Okafor', username: 'sam', avatar: `${UID_B}/ff00ee11dd22cc33.webp` };
+    const rosterOf = (b: Browser) =>
+      (b.last(1, 'vibeparty:presence')?.peers ?? b.last(1, 'vibeparty:joined')?.state.peers ?? []).map(({ id: _id, ...who }) => who);
+
+    it('each member sees the others as their accounts — through Presence, and in chat (also for someone who joins later)', async () => {
+      const a = spawn('a');
+      const b = spawn('b');
+      a.join(1, alex);
+      b.join(1, sam);
+      await settle();
+      expect(rosterOf(a)).toEqual(expect.arrayContaining([alex, sam]));
+      expect(rosterOf(b)).toEqual(expect.arrayContaining([alex, sam]));
+
+      b.send(1, { type: 'vibeparty:chat', text: 'hello' });
+      await tick(200);
+      expect(a.last(1, 'vibeparty:chat')?.message).toMatchObject({ name: 'Sam Okafor', username: 'sam', avatar: sam.avatar });
+
+      const c = spawn('c');
+      c.join(1, { name: 'Riley Chen', username: 'riley' });
+      await settle();
+      expect(c.last(1, 'vibeparty:joined')?.state.chat[0]).toMatchObject({ name: 'Sam Okafor', username: 'sam', avatar: sam.avatar, text: 'hello' });
+    });
+
+    it('a Presence entry that carries an address instead of a picture path shows up with just its name — the address never reaches a panel', async () => {
+      const a = spawn('a');
+      a.join(1, alex);
+      await settle();
+      // a hostile client writes its own Presence entry by hand
+      server.addGhost(TOPIC, 'client-x', {
+        v: 1,
+        seq: Date.now() + 1,
+        hub: false,
+        peers: [{ id: 'x-1', name: 'Eve', username: 'eve', avatar: 'https://evil.example/track.gif' }],
+      });
+      await settle();
+      expect(rosterOf(a).find((p) => p.name === 'Eve')).toEqual({ name: 'Eve', username: 'eve' });
+      expect(JSON.stringify(a.inbox.get(1))).not.toContain('evil.example');
+    });
+
+    it('a new name or picture reaches the room while it is live (the account was edited), without anyone leaving', async () => {
+      const a = spawn('a');
+      const b = spawn('b');
+      a.join(1, alex);
+      b.join(1, sam);
+      await settle();
+
+      a.who = { name: 'Alexandra Rivera', username: 'alex', avatar: `${UID_A}/0123456789abcdef.webp` };
+      a.host.identityChanged();
+      await settle();
+      expect(rosterOf(b)).toEqual(expect.arrayContaining([{ name: 'Alexandra Rivera', username: 'alex', avatar: `${UID_A}/0123456789abcdef.webp` }]));
+      expect(rosterOf(b)).not.toContainEqual(alex);
+
+      a.send(1, { type: 'vibeparty:chat', text: 'new me' });
+      await tick(200);
+      expect(b.last(1, 'vibeparty:chat')?.message).toMatchObject({ name: 'Alexandra Rivera', avatar: `${UID_A}/0123456789abcdef.webp` });
+    });
+
+    it('signing out ends the party for that browser and the others see them go', async () => {
+      const a = spawn('a');
+      const b = spawn('b');
+      a.join(1, alex);
+      b.join(1, sam);
+      await settle();
+      expect(b.roster(1)).toEqual(['Alex Rivera', 'Sam Okafor']);
+
+      a.who = null;
+      a.host.identityChanged();
+      await settle();
+      expect(a.last(1, 'vibeparty:left')).toBeDefined();
+      expect(a.last(1, 'vibeparty:error')).toMatchObject({ code: 'signed-out' });
+      expect(b.roster(1)).toEqual(['Sam Okafor']);
+      expect(a.host.controller.idle).toBe(true);
+    });
   });
 
   it('a late joiner gets the history and the extrapolated playback position from whoever is the hub', async () => {
@@ -315,7 +398,7 @@ describe('connection state', () => {
   });
 
   it('without a backend every party is local', async () => {
-    const host = new PartyHost({ client: null, clientId: 'x', uuid: () => 'p1', deliver: () => {} });
+    const host = new PartyHost({ client: null, clientId: 'x', uuid: () => 'p1', deliver: () => {}, identity: () => ({ name: 'Alex' }) });
     host.start();
     expect(host.transport.status(ROOM)).toEqual({ mode: 'local', reason: 'unconfigured' });
     expect(host.transport.availability()).toEqual({ online: false, reason: 'unconfigured' });

@@ -6,6 +6,7 @@
  * And it follows what the service worker says is playing right now (`useLocalNow`).
  */
 import { useEffect } from 'react';
+import { useFlag } from '@/lib/flags';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { canDetect, hasMusicAccess, onConfigChanged, onPermissionsChanged, writeConfig } from './extension';
 import { getNowPlayingApi, useNowPlayingStore } from './hooks';
@@ -13,10 +14,17 @@ import { startLocalNowSync } from './localNow';
 import { useNowPlayingPrefs } from './prefs';
 import type { NowPlayingConfig } from './protocol';
 
-const REFRESH_GAP_MS = 60_000;
+/** Coming back to the page re-reads the sharing setting, but not more often than this (it only changes if you change it on another device). */
+const REFRESH_GAP_MS = 5 * 60_000;
 
 /** What the service worker is told: the person's choices, but nothing is ever shared without an account. */
-export function effectiveConfig(prefs: { detect: boolean; share: NowPlayingConfig['share']; paused: boolean }, signedIn: boolean): NowPlayingConfig {
+export function effectiveConfig(
+  prefs: { detect: boolean; share: NowPlayingConfig['share']; paused: boolean },
+  signedIn: boolean,
+  enabled = true,
+): NowPlayingConfig {
+  // switched off by the owner (lib/flags): the worker stops detecting and publishes nothing; the person's own choices stay as they are for when it is back
+  if (!enabled) return { detect: false, share: 'off', paused: prefs.paused };
   return { detect: prefs.detect, share: signedIn ? prefs.share : 'off', paused: prefs.paused };
 }
 
@@ -49,12 +57,13 @@ export async function stopSharingNow(): Promise<void> {
 export function useNowPlayingSync(): void {
   const signedIn = useAuthStore(selectSignedIn);
   const userId = useAuthStore((s) => (s.status === 'signedIn' ? (s.user?.id ?? null) : null));
+  const enabled = useFlag('nowPlaying');
 
   // The service worker follows the preference.
   useEffect(() => {
     let last = '';
     const push = () => {
-      const config = effectiveConfig(useNowPlayingPrefs.getState(), signedIn);
+      const config = effectiveConfig(useNowPlayingPrefs.getState(), signedIn, enabled);
       const key = JSON.stringify(config);
       if (key === last) return;
       last = key;
@@ -64,13 +73,14 @@ export function useNowPlayingSync(): void {
     const off = useNowPlayingPrefs.subscribe(push);
     // …and the other way round: the worker found out the account isn't sharing.
     const offConfig = onConfigChanged((c) => {
-      if (c.share === 'off' && useNowPlayingPrefs.getState().share !== 'off') useNowPlayingPrefs.setState({ share: 'off' });
+      // (while the owner has Now playing off the worker is told "off" by us: that is not the account refusing, and not the person's choice)
+      if (enabled && c.share === 'off' && useNowPlayingPrefs.getState().share !== 'off') useNowPlayingPrefs.setState({ share: 'off' });
     });
     return () => {
       off();
       offConfig();
     };
-  }, [signedIn]);
+  }, [signedIn, enabled]);
 
   // The browser permission is the truth: if it is gone, so is "detect".
   useEffect(() => {
@@ -93,7 +103,7 @@ export function useNowPlayingSync(): void {
 
   // The account's setting.
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !enabled) return;
     void refreshShare();
     let at = Date.now();
     const back = () => {
@@ -104,7 +114,7 @@ export function useNowPlayingSync(): void {
     };
     document.addEventListener('visibilitychange', back);
     return () => document.removeEventListener('visibilitychange', back);
-  }, [userId]);
+  }, [userId, enabled]);
 
   // Other people's tracks: start over when the account changes (and look up whoever is on screen with the new account).
   // biome-ignore lint/correctness/useExhaustiveDependencies: `userId` is the trigger, not a value the effect reads

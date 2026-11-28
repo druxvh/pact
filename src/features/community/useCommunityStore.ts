@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from 'react';
+import { trackedCommunityApi } from '@/lib/analytics/apiTracking';
+import { useFlag } from '@/lib/flags';
 import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
@@ -21,7 +23,7 @@ export function getCommunityApi(): CommunityApi {
   if (override) return override;
   const user = useAuthStore.getState().user;
   if (!user) throw new CommunityError('not_allowed', 'Sign in to use communities.');
-  return communityApiFor(user.id);
+  return trackedCommunityApi(communityApiFor(user.id)); // (counts what was done, never what it said — see lib/analytics/apiTracking)
 }
 
 /** The app's notification centre and toasts, as the community store sees them. */
@@ -40,14 +42,16 @@ export const useCommunityStore = createCommunityStore(getCommunityApi, { prefs: 
  */
 export function useCommunityBackground(): void {
   const userId = useAuthStore((s) => (s.status === 'signedIn' ? (s.user?.id ?? null) : null));
+  // Switched off by the owner (lib/flags): the live connection never starts (or closes when it goes off)
+  const on = useFlag('communities');
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !on) return;
     void useCommunityStore
       .getState()
       .startActivity()
       .catch(() => {});
     return () => useCommunityStore.getState().reset();
-  }, [userId]);
+  }, [userId, on]);
 }
 
 /** Unread community messages for the Chat nav badge (muted communities excluded). */

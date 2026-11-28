@@ -147,6 +147,22 @@ describe('<StyleWallpaper />', () => {
     expect(first?.options.accent.toLowerCase()).toBe('#2fc460');
   });
 
+  it('follows the style’s tone without rebuilding the scene: it is handed the tone when it starts and gets the new one when it changes', async () => {
+    await pick({ style: 'ultramarine', styleTone: 'black' });
+    expect(created).toHaveLength(1);
+    expect(created[0]?.options.tone).toBe('black');
+    await act(async () => {
+      useAppearanceStore.setState({ styleTone: 'blue' });
+    });
+    expect(created).toHaveLength(1);
+    expect(created[0]?.options.tone).toBe('blue');
+    expect(created[0]?.disposed).toBe(false);
+    await act(async () => {
+      useAppearanceStore.setState({ styleTone: 'black' });
+    });
+    expect(created[0]?.options.tone).toBe('black');
+  });
+
   it('with reduced motion (the in-app setting) draws one still frame and runs nothing; "full" overrides the OS preference', async () => {
     await act(async () => {
       useSettingsStore.setState({ motion: 'reduced' });

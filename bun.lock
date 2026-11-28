@@ -8,6 +8,8 @@
         "@base-ui/react": "^1.9.0",
         "@dnd-kit/helpers": "^0.5.3",
         "@dnd-kit/react": "^0.5.3",
+        "@fontsource-variable/archivo": "^5.3.0",
+        "@fontsource-variable/big-shoulders-stencil-display": "^5.3.0",
         "@fontsource-variable/bricolage-grotesque": "^5.3.0",
         "@fontsource-variable/dm-sans": "^5.3.0",
         "@fontsource-variable/doto": "^5.3.0",
@@ -174,6 +176,10 @@
     "@floating-ui/utils": ["@floating-ui/utils@0.2.12", "", {}, "sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww=="],
 
     "@fluent/syntax": ["@fluent/syntax@0.19.0", "", {}, "sha512-5D2qVpZrgpjtqU4eNOcWGp1gnUCgjfM+vKGE2y03kKN6z5EBhtx0qdRFbg8QuNNj8wXNoX93KJoYb+NqoxswmQ=="],
+
+    "@fontsource-variable/archivo": ["@fontsource-variable/archivo@5.3.0", "", {}, "sha512-HogK8FJelrD1o7TlZlkIVtHgc20bO5PZRWE7mUeUTdMN055alznQV6/00J00IBeu8FQAH4s3zW9UJNvKExXf+g=="],
+
+    "@fontsource-variable/big-shoulders-stencil-display": ["@fontsource-variable/big-shoulders-stencil-display@5.3.0", "", {}, "sha512-4GyjNB1u+hg6j+NuOwm3FsBgLuOGIbaT7P3HkMX+gcu5CP1DW4XEhwkX2dDI1dqepYKzrQjxjJXODSwfkqpZ4w=="],
 
     "@fontsource-variable/bricolage-grotesque": ["@fontsource-variable/bricolage-grotesque@5.3.0", "", {}, "sha512-TLi9Q4hJjS2UvoTMRSS2nHu6c4R56lAw60NR9QYtVRCHn0XtsFpiEhNffZ8Glsoxu6wEEwLKBP8lb94J52PNBA=="],
 

@@ -78,6 +78,8 @@ export const FONTS: readonly FontDef[] = [
   v('bricolage-grotesque', 'Bricolage Grotesque', 'sans'),
   v('instrument-sans', 'Instrument Sans', 'sans'),
   v('mona-sans', 'Mona Sans', 'sans'),
+  // A blunt Swiss grotesque (Grind's interface face): wide, sturdy letters that stay legible at 13px in bold caps.
+  v('archivo', 'Archivo', 'sans'),
   { id: 'system', label: 'System UI', category: 'system', family: '' },
   // — serif —
   v('playfair-display', 'Playfair Display', 'serif'),
@@ -100,6 +102,9 @@ export const FONTS: readonly FontDef[] = [
   v('oswald', 'Oswald', 'display', { fallback: 'sans' }),
   // A soft, warm serif with an optical-size axis (the display cut at clock size, the text cut at 16px) and a SOFT axis the style turns up; "full" ships both.
   v('fraunces', 'Fraunces', 'display', { axes: 'full', fallback: 'serif' }),
+  // Chicago-signage capitals cut as a stencil, 100–900: Grind's clock, timer digits, page titles and big numbers. Display only: the stencil
+  // bridges are for short words and numerals, never a paragraph.
+  v('big-shoulders-stencil-display', 'Big Shoulders Stencil Display', 'display', { fallback: 'sans' }),
 ];
 
 export const DEFAULT_SANS = 'geist';

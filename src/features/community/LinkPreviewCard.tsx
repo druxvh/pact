@@ -1,9 +1,11 @@
 import { ExternalLink } from 'lucide-react';
+import { useImageFallback } from '@/lib/offlineImage';
 import { useLinkPreview } from './linkPreviews';
 
 /** A preview card for one link, built by the server (so your browser never contacts the linked site just to show it). */
 export function LinkPreviewCard({ url }: { url: string }) {
   const { preview, loading } = useLinkPreview(url);
+  const image = useImageFallback(preview?.image);
   if (loading) return <div className="mt-1.5 h-16 max-w-md animate-pulse rounded-lg border bg-muted/40" aria-hidden="true" />;
   if (!preview || (!preview.title && !preview.description && !preview.image)) return null;
   return (
@@ -21,7 +23,17 @@ export function LinkPreviewCard({ url }: { url: string }) {
         </span>
       )}
       {preview.description && <span className="line-clamp-3 text-[13px] text-muted-foreground">{preview.description}</span>}
-      {preview.image && <img src={preview.image} alt="" loading="lazy" referrerPolicy="no-referrer" className="mt-1 max-h-56 w-full rounded-md object-cover" />}
+      {preview.image && image.show && (
+        <img
+          src={preview.image}
+          onError={image.onError}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="mt-1 max-h-56 w-full rounded-md object-cover"
+        />
+      )}
     </a>
   );
 }

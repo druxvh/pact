@@ -1,6 +1,7 @@
 /** Getting arbitrary images into a form pdf-lib can embed (JPEG or PNG), upright. Uses canvas, so browser-only. */
 import { jpegOrientation } from '@/features/tools/lib/pdf/exif';
 import type { ImageInput } from '@/features/tools/lib/pdf/types';
+import { checkImageSize } from '@/features/tools/limits';
 
 export const MAX_IMAGE_BYTES = 40 * 1024 * 1024;
 
@@ -34,6 +35,8 @@ async function encode(bitmap: ImageBitmap, turn: number, kind: 'jpg' | 'png'): P
 export async function prepareImage(file: File): Promise<PreparedImage> {
   if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') throw new Error('not a supported image (use JPG, PNG, WebP, GIF…).');
   if (file.size > MAX_IMAGE_BYTES) throw new Error('is over 40 MB.');
+  const tooBig = await checkImageSize(file);
+  if (tooBig) throw new Error(tooBig);
   const raw = new Uint8Array(await file.arrayBuffer());
   const bitmap = await createImageBitmap(new Blob([raw.slice().buffer], { type: file.type }), { imageOrientation: 'from-image' }).catch(() => {
     throw new Error('couldn’t be read.');

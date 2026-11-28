@@ -340,6 +340,56 @@ describe('continuity of every effect', () => {
   });
 });
 
+/**
+ * Settings → Home → Search bar size draws the box at 0.75× (Small) or 1.25× (Large) — 1.1× on a narrow window — and tells the effect the
+ * same multiplier. Each effect must be as clean at those sizes as at Medium: never blank, never a pop.
+ */
+describe('the Home search box at Small and Large', () => {
+  const SIZES = [
+    ['Small', 0.75, { w: 510, h: 42, r: 10 }],
+    ['Large', 1.25, { w: 850, h: 70, r: 10 }],
+    ['Large on a narrow window', 1.1, { w: 358, h: 62, r: 10 }],
+  ] as const;
+
+  for (const name of NAMES) {
+    it(`${name}: never blank and never pops at any of the sizes`, { timeout: 180000 }, () => {
+      for (const [label, scale, box] of SIZES) {
+        const { ink } = simulate(name, 10, { focus: (t) => t > 3 }, { scale, box });
+        expect(
+          ink.every((v) => Number.isFinite(v) && v >= 0),
+          `${name} ${label}`,
+        ).toBe(true);
+        expect(Math.min(...ink.slice(30)), `${name} ${label}`).toBeGreaterThan(0);
+        expect(Math.max(...steps(ink)), `${name} ${label}`).toBeLessThanOrEqual(CALM[name]);
+      }
+    });
+  }
+
+  it('Large lights up more than Small, for every effect that draws along the box (the glow is the size of the box)', () => {
+    const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] as number;
+    for (const name of NAMES.filter((n) => n !== 'matrix' && n !== 'fire')) {
+      // (the Matrix rain and the Fire's strips are drawn in cells the recorder cannot weigh the same way at different sizes)
+      const at = (scale: number, box: { w: number; h: number; r: number }) => median(simulate(name, 8, { focus: (t) => t > 2 }, { scale, box }).ink.slice(40));
+      expect(at(1.25, { w: 850, h: 70, r: 10 }), name).toBeGreaterThan(at(0.75, { w: 510, h: 42, r: 10 }));
+    }
+  });
+
+  it('Fire’s heat shimmer lays its strips down in whole pixels at every size (a fractional strip samples between pixels and leaves seams)', () => {
+    for (const [, scale, box] of [...SIZES, ['Medium', 1, { w: 680, h: 56, r: 10 }] as const]) {
+      const run = runEffect('fire', { scale, box, script: { focus: () => true } });
+      const heights = new Set<number>();
+      const drawImage = run.main.drawImage.bind(run.main);
+      run.main.drawImage = ((src: unknown, ...a: number[]) => {
+        if (a.length === 8 && a[6] === run.geo.w) heights.add(a[7] as number); // a strip: (sx, sy, sw, sh, dx, dy, dw, dh)
+        return drawImage(src as never, ...a);
+      }) as typeof run.main.drawImage;
+      for (let i = 0; i < 20; i++) run.step(1 / run.fx.fps);
+      expect(heights.size, `scale ${scale}`).toBeGreaterThan(0);
+      for (const h of heights) expect(Number.isInteger(h), `scale ${scale}: strip of ${h}px`).toBe(true);
+    }
+  });
+});
+
 describe('long and strange runs', () => {
   for (const name of NAMES) {
     it(`${name}: ten simulated minutes at the worst-case frame step look like the first ten seconds`, { timeout: 300000 }, () => {

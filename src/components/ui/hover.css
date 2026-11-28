@@ -1,0 +1,154 @@
+/*
+ * One enter and one exit for everything that appears when you point at something: profile cards, tooltips, the reply/comment pill on a note
+ * or a song. A short fade, a 4px slide towards its place and a 2% scale (it grows out of the thing it belongs to); the exit is a little
+ * quicker than the enter. `--hm-x/--hm-y` are where it comes from, set by the side it opens on.
+ *
+ *   .hover-layer             our own layers (HoverCard, the pill) — keyframes, switched by data-state="open" | "closed"
+ *   .hover-layer[data-grow]  a layer that opens out of its anchor's own rectangle instead (the note chip becoming the note)
+ *   .hover-motion            Base UI popups (Tooltip) — the same motion as transitions on data-starting-style / data-ending-style
+ *
+ * No animation at all, not a shorter one, when Settings → Animations is Reduced (`data-motion="reduced"`) or the OS asks for it.
+ */
+:root {
+  --hm-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  /* a shape that travels reads better with a gentler start than a fade does (the same curve sheets use) */
+  --hm-grow-ease: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+:is(.hover-layer, .hover-motion)[data-side='top'] {
+  --hm-x: 0px;
+  --hm-y: 4px;
+  --hm-origin: center bottom;
+}
+:is(.hover-layer, .hover-motion)[data-side='bottom'] {
+  --hm-x: 0px;
+  --hm-y: -4px;
+  --hm-origin: center top;
+}
+:is(.hover-layer, .hover-motion)[data-side='left'] {
+  --hm-x: 4px;
+  --hm-y: 0px;
+  --hm-origin: right center;
+}
+:is(.hover-layer, .hover-motion)[data-side='right'] {
+  --hm-x: -4px;
+  --hm-y: 0px;
+  --hm-origin: left center;
+}
+
+@keyframes hm-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--hm-x, 0px), var(--hm-y, 4px)) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes hm-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+}
+
+.hover-layer {
+  transform-origin: var(--hm-origin, center);
+}
+.hover-layer[data-state='open'] {
+  animation: hm-in 160ms var(--hm-ease) both;
+}
+.hover-layer[data-state='closed'] {
+  animation: hm-out 110ms ease-in both;
+  /* a card on its way out must not catch the pointer (the trigger under it can be pointed at again at once) */
+  pointer-events: none;
+}
+
+/*
+ * A layer that opens OUT OF what it belongs to — the note chip grows into the whole note. It is the same card, but its box starts as the
+ * anchor's own rectangle (`--hm-from`, an `inset()` the layer measures for itself, see HoverLayer) and opens to its full size while it
+ * fades in: a shape travelling, with no text scaled, so nothing blurs. The contents come in a beat after the box. The clip lets go at the end
+ * (`backwards`, not `both`) so the layer's shadow isn't cut off; its end shape reaches 32px past the box for the same reason. Closing is
+ * the same in reverse, quicker.
+ */
+@keyframes hm-grow-in {
+  from {
+    opacity: 0;
+    clip-path: var(--hm-from, inset(0 round 6px));
+  }
+  35% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(-32px round var(--radius-lg));
+  }
+}
+@keyframes hm-grow-out {
+  from {
+    opacity: 1;
+    clip-path: inset(-32px round var(--radius-lg));
+  }
+  to {
+    opacity: 0;
+    clip-path: var(--hm-from, inset(0 round 6px));
+  }
+}
+@keyframes hm-grow-content {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.hover-layer[data-grow][data-state='open'] {
+  animation: hm-grow-in 260ms var(--hm-grow-ease) backwards;
+}
+.hover-layer[data-grow][data-state='open'] > * {
+  animation: hm-grow-content 150ms ease-out 50ms backwards;
+}
+.hover-layer[data-grow][data-state='closed'] {
+  animation: hm-grow-out 110ms ease-in both;
+}
+
+/* Base UI popups: the same motion as transitions. Unlayered, so it wins over the older `popup-motion` utility they also carry
+   (which the styles' tooltip rules still select by). */
+.hover-motion {
+  transform-origin: var(--transform-origin, var(--hm-origin, center));
+  transition:
+    opacity 150ms var(--hm-ease),
+    transform 150ms var(--hm-ease);
+}
+.hover-motion[data-starting-style] {
+  opacity: 0;
+  transform: translate(var(--hm-x, 0px), var(--hm-y, 4px)) scale(0.98);
+}
+.hover-motion[data-ending-style] {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: 100ms;
+  transition-timing-function: ease-in;
+}
+
+html[data-motion='reduced'] :is(.hover-layer, .hover-motion) {
+  animation: none !important;
+  transition: none !important;
+}
+html[data-motion='reduced'] .hover-layer[data-grow] > * {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.hover-layer, .hover-motion) {
+    animation: none !important;
+    transition: none !important;
+  }
+  .hover-layer[data-grow] > * {
+    animation: none !important;
+  }
+}

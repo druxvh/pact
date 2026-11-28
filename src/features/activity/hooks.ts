@@ -1,7 +1,10 @@
 import { useEffect, useMemo } from 'react';
+import { useBlocksStore, useHiddenIds } from '@/features/blocks/hooks';
 import { getCommunityApi } from '@/features/community/useCommunityStore';
 import { isUserId } from '@/features/nowplaying/api';
 import { useLocalNowStore } from '@/features/nowplaying/localNow';
+import { trackedActivityApi } from '@/lib/analytics/apiTracking';
+import { useFlag } from '@/lib/flags';
 import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
@@ -9,6 +12,7 @@ import { useNotificationStore } from '@/store/useNotificationStore';
 import type { ActivityApi } from './api';
 import { demoActivityApi } from './demo';
 import { buildThreads, type Thread, unreadTotal } from './describe';
+import { messagesWithout } from './hidden';
 import { canonicalId, personInfo, usePeopleStore } from './people';
 import { type ActivitySink, createActivityStore } from './store';
 import { activityApiFor } from './supabaseApi';
@@ -24,7 +28,7 @@ export const setActivityApiForTesting = (api: ActivityApi | null) => {
 export function getActivityApi(): ActivityApi | null {
   if (override) return override;
   const user = useAuthStore.getState().user;
-  return user ? activityApiFor(user.id) : null;
+  return user ? trackedActivityApi(activityApiFor(user.id)) : null; // (counts what was done, never what it said — see lib/analytics/apiTracking)
 }
 
 /** Like `getActivityApi`, but rejects when there is no account — for the writes that need one. */
@@ -53,11 +57,22 @@ async function peersOf(): Promise<string[]> {
 const sink: ActivitySink = {
   notice: (n) => useNotificationStore.getState().upsert(n.key, { title: n.title, body: n.body, kind: 'chat', link: { section: 'chat', sub: n.sub } }),
   resolve: (prefix) => useNotificationStore.getState().markReadByKey(prefix),
+  // someone I just muted or blocked: what they already sent leaves the bell too
+  dismiss: (prefix) => {
+    const { notifications, dismiss } = useNotificationStore.getState();
+    for (const n of notifications) if (n.key?.startsWith(prefix)) dismiss(n.id);
+  },
   toast: ({ title, body, sub }) => notify.action(title, 'Open', () => useNavStore.getState().go('chat', sub), body),
 };
 
-/** Everyone's notes, hearts, comments and activity messages (see store.ts). */
-export const useActivityStore = createActivityStore(getActivityApi, { demo: demoActivityApi, names: nameOf, peers: peersOf, sink });
+/** Everyone's notes, hearts, comments and activity messages (see store.ts). People I muted or blocked never reach it (features/blocks). */
+export const useActivityStore = createActivityStore(getActivityApi, {
+  demo: demoActivityApi,
+  names: nameOf,
+  peers: peersOf,
+  sink,
+  hidden: () => useBlocksStore.getState().hidden,
+});
 
 const myId = (s: { user: { id: string } | null }) => s.user?.id ?? null;
 
@@ -68,22 +83,41 @@ const myId = (s: { user: { id: string } | null }) => s.user?.id ?? null;
  */
 export function useActivityBackground(): void {
   const userId = useAuthStore((s) => (s.status === 'signedIn' ? myId(s) : null));
+  // Switched off by the owner (lib/flags): the inbox stream and the polls never start (or stop when it goes off): nothing is asked of the server.
+  const on = useFlag('activity');
   useEffect(() => {
     const store = useActivityStore.getState();
     store.reset();
     usePeopleStore.getState().reset();
-    if (userId) void store.start();
-  }, [userId]);
+    // The mute / block list goes with the account like everything else, and is read first: whenever it changes, what the store holds about
+    // someone newly on it goes at once (and comes back, read afresh once the server has let go of them, when they are taken off).
+    const blocks = useBlocksStore.getState();
+    blocks.reset();
+    const stopHiding = useBlocksStore.subscribe((s, prev) => {
+      if (s.hidden !== prev.hidden) useActivityStore.getState().hiddenChanged();
+      if (s.settled !== prev.settled) useActivityStore.getState().hiddenSettled();
+    });
+    if (userId) {
+      void blocks.load();
+      if (on) void store.start();
+    }
+    // (leaving — hot reload, a test, the shell going away — closes the inbox stream and stops the polls)
+    return () => {
+      stopHiding();
+      useActivityStore.getState().reset();
+      useBlocksStore.getState().reset();
+    };
+  }, [userId, on]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !on) return;
     const note = () => {
       const local = useLocalNowStore.getState().now;
       if (local?.playing) useActivityStore.getState().noteRecent(local.track);
     };
     note();
     return useLocalNowStore.subscribe(note);
-  }, [userId]);
+  }, [userId, on]);
 }
 
 /**
@@ -93,7 +127,13 @@ export function useActivityBackground(): void {
 export function useNote(userId: string | null | undefined): Note | null {
   const id = canonicalId(userId);
   const note = useActivityStore((s) => (id ? s.notes[id] : undefined));
-  useEffect(() => (id ? useActivityStore.getState().watchNote(id) : undefined), [id]);
+  const hidden = useHiddenIds();
+  // Switched off by the owner (lib/flags): no notes anywhere, and nothing is loaded for them
+  const on = useFlag('activity');
+  useEffect(() => (id && on ? useActivityStore.getState().watchNote(id) : undefined), [id, on]);
+  if (!on) return null;
+  // (someone I muted or blocked has no note for me: the store already dropped it; this is the second lock)
+  if (id && hidden.has(id)) return null;
   return note && Date.parse(note.expiresAt) > Date.now() ? note : null;
 }
 
@@ -112,12 +152,15 @@ export const useMyId = (): string | null => useAuthStore(myId);
 /** Unread activity messages (for the Chat badge). */
 export function useUnreadActivity(): number {
   const me = useMyId();
-  return useActivityStore((s) => (me ? unreadTotal(s.messages, me) : 0));
+  const messages = useActivityStore((s) => s.messages);
+  const hidden = useHiddenIds();
+  return useMemo(() => (me ? unreadTotal(messagesWithout(messages, me, hidden), me) : 0), [messages, me, hidden]);
 }
 
 /** One thread per person, most recent first. */
 export function useThreads(): Thread[] {
   const me = useMyId();
   const messages = useActivityStore((s) => s.messages);
-  return useMemo(() => (me ? buildThreads(messages, me) : []), [messages, me]);
+  const hidden = useHiddenIds();
+  return useMemo(() => (me ? buildThreads(messagesWithout(messages, me, hidden), me) : []), [messages, me, hidden]);
 }

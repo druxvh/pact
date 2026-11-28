@@ -4,17 +4,18 @@
  *
  * Deliberately NOT in any backup: the auth session, the account-ownership marker, the notes sync bookkeeping and the
  * sign-in PKCE verifier (secrets / per-device state), and the VibeParty "recent rooms" (room codes are bearer
- * passwords — only the display name is kept).
+ * passwords). Nothing else of VibeParty is kept either: who you are in a party is your account, not a setting.
  */
 import { type CustomCommand, MAX_COMMANDS, repairCommands, sanitizeCommand } from '@/features/commands/model';
 import { TOPIC_IDS } from '@/features/discover/catalog';
 import { CUSTOM_FEED_CAP, capList, FOLLOW_CAP, READ_CAP, SAVED_CAP } from '@/features/discover/logic';
+import { HOME_SIZES } from '@/features/home/homeSize';
 import { ACCENT_PRESETS } from '@/lib/appearance/accent';
 import { fontById } from '@/lib/appearance/fonts';
 import { OMNI_EFFECT_IDS } from '@/lib/appearance/omniEffect';
 import { RADIUS_IDS } from '@/lib/appearance/radius';
-import { THEME_STYLE_IDS } from '@/lib/appearance/themeStyle';
-import { IMAGE_ASSET_ID, MESHES } from '@/lib/appearance/wallpaper';
+import { retiredStyleSuccessor, THEME_STYLE_IDS, THEME_TONE_IDS } from '@/lib/appearance/themeStyle';
+import { IMAGE_ASSET_ID, isTint, MESHES } from '@/lib/appearance/wallpaper';
 import {
   arr,
   bool,
@@ -477,11 +478,19 @@ const homeLayout: AreaSpec = {
   id: 'homeLayout',
   label: 'Home layout',
   key: 'pact-home-layout',
-  version: 1,
+  version: 2,
   mergeable: false,
   colls: [],
   // The store runs `layout` and `countdown` through its own sanitisers on load; here we only bound the size and type.
-  parse: stateParser(() => ({ layout: jsonObject(5000), countdown: jsonObject(1000), draft: str({ max: 20_000, truncate: true }) })),
+  // The two sizes (v2) go through a closed list: they end up in an inline style and a data attribute, so only the three known steps get
+  // through. A file from before sizes has neither (Medium, as before); one with something else loses just that field (Medium again).
+  parse: stateParser(() => ({
+    layout: jsonObject(5000),
+    clockSize: oneOf(...HOME_SIZES),
+    searchSize: oneOf(...HOME_SIZES),
+    countdown: jsonObject(1000),
+    draft: str({ max: 20_000, truncate: true }),
+  })),
 };
 
 // Small stores added by other features. Each one coerces whatever it loads, so here we only bound type and size.
@@ -552,6 +561,23 @@ const tour: AreaSpec = {
   parse: stateParser(() => ({ completed: jsonObject(200), requested: bool })),
 };
 
+/**
+ * A restore may carry "don't count me" to another install, but it must never switch counting back on: someone who turned it off here
+ * would otherwise have that undone by importing an older file (or one made before the setting existed). So if this install has it off,
+ * it stays off whatever the file says.
+ */
+export function keepAnalyticsOff(state: Rec): Rec {
+  if (state.analytics === false) return state;
+  try {
+    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem('pact-settings');
+    const mine = raw ? (JSON.parse(raw) as { state?: { analytics?: unknown } } | null)?.state?.analytics : undefined;
+    if (mine === false) return { ...state, analytics: false };
+  } catch {
+    /* unreadable: there is no choice of this install's to protect */
+  }
+  return state;
+}
+
 const settings: AreaSpec = {
   id: 'settings',
   label: 'Preferences',
@@ -566,7 +592,12 @@ const settings: AreaSpec = {
     sounds: bool,
     motion: oneOf('system', 'full', 'reduced'),
     activityFeed: oneOf('auto', 'on', 'off'),
+    autoHideSidebar: bool,
+    autoHideTopBar: bool,
+    // the choice to be counted anonymously (never the install id or what is queued: those are per install, not preferences)
+    analytics: bool,
   })),
+  repair: keepAnalyticsOff,
 };
 
 // ── appearance ───────────────────────────────────────────────────────────────
@@ -593,6 +624,19 @@ const wallpaper: Parser<Rec> = (v, c) => {
       return typeof v.id === 'string' && MESHES.some((m) => m.id === v.id) ? { kind: 'mesh', id: v.id } : INVALID;
     case 'image':
       return { kind: 'image', id: IMAGE_ASSET_ID, name: typeof v.name === 'string' ? v.name.slice(0, 200) : 'Wallpaper' };
+    case 'video': {
+      // Only the description of a video wallpaper travels (its name, how bright it is, a 1 KB blurred tint, when it was saved). The video itself
+      // is never in a backup; the plan decides what the restored wallpaper becomes (lib/backup/plan.ts). The tint goes inside a stylesheet, so it
+      // is let through only in its one exact shape.
+      const lum = num({ min: 0, max: 1 })(v.luminance, c);
+      return {
+        kind: 'video',
+        name: typeof v.name === 'string' && v.name ? v.name.slice(0, 200) : 'Video',
+        v: typeof v.v === 'number' && Number.isFinite(v.v) && v.v >= 0 ? Math.floor(v.v) : 0,
+        luminance: lum === INVALID ? 0.5 : lum,
+        ...(isTint(v.tint) ? { tint: v.tint } : {}),
+      };
+    }
     default:
       return INVALID;
   }
@@ -611,14 +655,15 @@ const appearance: AreaSpec = {
   id: 'appearance',
   label: 'Appearance (style, accent, fonts, roundness, search bar effect, wallpaper)',
   key: 'pact-appearance',
-  version: 4,
+  version: 5,
   mergeable: false,
   colls: [],
   parse: stateParser((strict) => {
     const dim01 = num({ min: 0, max: 80 });
     return {
       // both end up in an attribute / class that selects CSS, so only the known ids ever get through; an older file simply has none (Default, no effect)
-      style: oneOf(...THEME_STYLE_IDS),
+      // (a style that was retired — Stoic, Terminal, Kailash — is kept as it is: the store maps it to its successor, with the successor's own look, when it opens)
+      style: (v, c) => (retiredStyleSuccessor(v) ? (v as string) : oneOf(...THEME_STYLE_IDS)(v, c)),
       accent,
       font: knownFont,
       monoFont: knownFont,
@@ -629,6 +674,9 @@ const appearance: AreaSpec = {
       // the style's own animated wallpaper: an on/off and which plate (the store coerces an unknown plate to the style's first)
       styleWallpaper: bool,
       plate: str({ max: 40 }),
+      // the style's colour treatment (Ultramarine's Blue / Black): it ends up in an attribute that selects CSS, so only a known tone id (or none) gets through;
+      // the store coerces one the style does not offer to the style's own, and a file from before tones simply has none
+      styleTone: oneOf('', ...THEME_TONE_IDS),
       // v1 kept one number for both themes; the store's migrate upgrades it
       dim: (v, c) =>
         strict
@@ -684,13 +732,14 @@ const notifications: AreaSpec = {
 
 const party: AreaSpec = {
   id: 'party',
-  label: 'VibeParty name',
+  label: 'VibeParty',
   key: 'pact-party',
-  version: 1,
+  // v2: the typed "name in the party" is gone (a party uses the account's name, @username and picture), so a backup made by v1 restores its
+  // name as nothing. `recent` (room codes) is dropped on purpose as well: a room code is a password.
+  version: 2,
   mergeable: false,
   colls: [],
-  // `recent` (room codes) is dropped on purpose: a room code is a password.
-  parse: stateParser(() => ({ name: str({ max: 24, truncate: true }) })),
+  parse: stateParser(() => ({})),
 };
 
 // ── Discover ─────────────────────────────────────────────────────────────────
@@ -732,6 +781,7 @@ const discover: AreaSpec = {
       read: arr(str({ min: 1, max: 40 }), { max: READ_CAP }),
       density: oneOf('grid', 'list'),
       topic: oneOf('foryou', 'saved', ...TOPIC_IDS),
+      language: str({ pattern: /^(?:all|[a-z]{2,3})$/ }),
       customFeeds: arr(obj({ id: required(str({ pattern: /^custom-[a-z0-9]{1,12}$/ })), url: required(httpsUrl), name: text(60), addedAt: stamp() }, strict), {
         max: CUSTOM_FEED_CAP,
       }),
@@ -806,12 +856,24 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   'pact-appearance-boot': 'a cache of the first-paint appearance — rebuilt on load',
   'pact-chat-tab': 'which Chat tab was open last — trivial UI state',
   'pact-community-last': 'the last community opened — belongs to the account on the server',
+  'pact-flags':
+    'the last answer of the owner’s remote feature switches (which features are paused) — a cache of the server, rebuilt on the next visit; not about the person',
+  'pact-account-deleted': 'a one-shot note (kept for one page load, in sessionStorage) that the account was just deleted — never worth keeping',
+  'pact-api-missing': 'which backend endpoints answered “not in the database”, for about a minute — a cache of the server, not the person’s data',
+  'pact-community-prefs': 'which communities are muted on this device — community ids belong to the account on the server',
   'pact-party-client': 'this browser’s VibeParty identity — per device',
+  'pact-party-identity': 'a copy of the signed-in account’s name, @username and picture for the VibeParty host — rebuilt from the account on every load',
   'pact-party-host': 'live VibeParty room state — ephemeral',
   'pact-discover-cache': 'the last fetched articles in Discover — a cache, rebuilt from the feeds on the next visit',
   'pact-camera': 'camera choices (device id, mirror, filter…) — specific to this computer’s cameras',
+  'pact-analytics-id': 'this install’s random anonymous id for the usage counts — per install, and never something to carry to another one',
+  'pact-analytics-session': 'this tab’s anonymous session id for the usage counts — per tab',
+  'pact-analytics-queue': 'usage events waiting to be sent — transient',
+  'pact-analytics-ext': 'a note from the service worker that the extension was installed or updated — transient',
+  'pact-admin': 'whether this account may open the usage dashboard — asked of the server once a day',
   'pact-nowplaying':
     'Now playing choices — detecting needs browser permissions that a restore can’t grant, and who may see your track is the account’s setting (read from the server)',
+  'pact-activity-seen': 'which Activity notes this device has already shown you (a time and two counts) — what is "new" belongs to the visit, not to a backup',
 };
 
 /** Sanitise one persisted value from our own storage before it goes into a file or snapshot (secrets removed, nothing else touched). */

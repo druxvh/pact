@@ -98,3 +98,15 @@ describe('readSnapshot', () => {
     expect(Object.keys(read({ metadata: meta, playbackState: 'playing' })).sort()).toEqual(['album', 'artist', 'artwork', 'link', 'playing', 'title']);
   });
 });
+
+describe('readSnapshot: ads', () => {
+  const session = (title: string) => ({ metadata: { title, artist: 'Spotify', album: '', artwork: [] }, playbackState: 'playing' });
+  it('a Spotify ad is not a track (nothing is reported, so nothing is shown or shared)', () => {
+    const snap = readSnapshot({ mediaSession: session('Advertisement'), doc: document, href: BASE, source: 'spotify' });
+    expect(snap.title).toBe('');
+  });
+  it('a real song called "Advertisement" on another player is left alone', () => {
+    const snap = readSnapshot({ mediaSession: session('Advertisement'), doc: document, href: 'https://soundcloud.com/x', source: 'soundcloud' });
+    expect(snap.title).toBe('Advertisement');
+  });
+});

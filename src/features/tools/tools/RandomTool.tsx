@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Segmented, Textarea } from '@/components/ui';
 import { randomInt } from '@/features/tools/lib/password';
+import { MAX_PICKER_OPTIONS } from '@/features/tools/limits';
 import { cn } from '@/lib/cn';
 import { spring } from '@/lib/motion';
 
@@ -182,10 +183,12 @@ function Picker() {
     };
   }, []);
 
-  const options = raw
+  // every option is an animated chip: past a few hundred the page grinds to a halt, so only the first ones are used (and it says so)
+  const allOptions = raw
     .split('\n')
     .map((s) => s.trim())
     .filter(Boolean);
+  const options = allOptions.length > MAX_PICKER_OPTIONS ? allOptions.slice(0, MAX_PICKER_OPTIONS) : allOptions;
 
   const choose = async () => {
     if (busy || options.length < 2) return;
@@ -243,6 +246,11 @@ function Picker() {
           </Button>
         </div>
         {options.length < 2 && <p className="text-xs text-muted-foreground">Add at least two options.</p>}
+        {allOptions.length > options.length && (
+          <p role="status" className="text-xs text-warning-text">
+            Only the first {MAX_PICKER_OPTIONS} of your {allOptions.length.toLocaleString()} options are used.
+          </p>
+        )}
       </div>
 
       <div className="flex min-h-52 flex-wrap content-start gap-2 rounded-lg border bg-muted/30 p-4" aria-live="polite">

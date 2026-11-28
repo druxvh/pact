@@ -21,8 +21,10 @@ export const MAX_LIMIT = 50;
 export const MAX_BODY_BYTES = 1_500_000;
 export const MAX_CONTENT_CHARS = 40_000;
 export const MAX_SUMMARY_CHARS = 300;
-/** Per feed: the combined size of `contentHtml` kept, so one response can't balloon (later items lose their body, keep their summary). */
+/** Per feed, in one response: the combined size of `contentHtml` given out, so a response can't balloon (later stories lose their body, keep their summary). */
 export const CONTENT_BUDGET_PER_FEED = 150_000;
+/** What a parsed feed keeps in the server's memory: much more, so a story that missed the response budget can still be asked for by id (`full`). */
+export const CONTENT_BUDGET_PARSED = 1_200_000;
 const MAX_ITEMS_SCANNED = 300;
 const MAX_ITEMS_KEPT = 60;
 const MAX_FIELD_PRESCAN = 400_000;
@@ -33,7 +35,7 @@ const MAX_FIELD_PRESCAN = 400_000;
 export function isPrivateIPv4(ip: string): boolean {
   const p = ip.split('.').map(Number);
   if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true; // not a clean address → refuse
-  const [a, b] = p as [number, number, number, number];
+  const [a, b, c] = p as [number, number, number, number];
   return (
     a === 0 || // "this" network
     a === 10 ||
@@ -41,9 +43,14 @@ export function isPrivateIPv4(ip: string): boolean {
     (a === 100 && b >= 64 && b <= 127) || // carrier-grade NAT
     (a === 169 && b === 254) || // link-local, includes the cloud metadata address 169.254.169.254
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 0) || // IETF protocol assignments / documentation
+    // Only the two /24s that are reserved here: 192.0.0.0/16 as a whole is NOT private — 192.0.64.0/18 is WordPress.com / WordPress VIP
+    // (nasa.gov, techcrunch.com and many other publishers resolve there), and refusing it made those feeds fail as "blocked".
+    (a === 192 && b === 0 && (c === 0 || c === 2)) || // IETF protocol assignments, documentation (TEST-NET-1)
+    (a === 192 && b === 88 && c === 99) || // 6to4 relay anycast (deprecated)
     (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19)) || // benchmarking
+    (a === 198 && b === 51 && c === 100) || // documentation (TEST-NET-2)
+    (a === 203 && b === 0 && c === 113) || // documentation (TEST-NET-3)
     a >= 224 // multicast, reserved, broadcast
   );
 }
@@ -58,6 +65,14 @@ export function isPrivateIPv6(ip: string): boolean {
   if (mappedHex) {
     const hi = Number.parseInt(mappedHex[1] as string, 16);
     const lo = Number.parseInt(mappedHex[2] as string, 16);
+    return isPrivateIPv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  // NAT64 (64:ff9b::/96, what a DNS64 resolver invents for an IPv4-only site): it reaches exactly the IPv4 address it embeds
+  const nat64 = /^64:ff9b::([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(s) ?? /^64:ff9b::(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (nat64) {
+    if (nat64[2] === undefined) return isPrivateIPv4(nat64[1] as string);
+    const hi = Number.parseInt(nat64[1] as string, 16);
+    const lo = Number.parseInt(nat64[2], 16);
     return isPrivateIPv4(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
   }
   const parts = s.split(':');
@@ -86,6 +101,12 @@ export function isBlockedHostname(host: string): boolean {
     h.endsWith('.internal') ||
     h.endsWith('.lan') ||
     h.endsWith('.home.arpa') ||
+    // names that only ever exist inside a private network (corporate DNS, Kubernetes service names…)
+    h.endsWith('.localdomain') ||
+    h.endsWith('.intranet') ||
+    h.endsWith('.corp') ||
+    h.endsWith('.private') ||
+    h.endsWith('.svc') ||
     (!h.includes('.') && !isIPv6Literal(h))
   );
 }
@@ -252,7 +273,8 @@ export function xmlText(raw: string): string {
 // separator inside a regex literal is a syntax error.
 const cp = String.fromCharCode;
 /** Zero-width / bidi marks, line and paragraph separators, BOM and soft hyphen. */
-const INVISIBLE = new RegExp(`[${cp(0x200b)}-${cp(0x200f)}${cp(0x2028)}${cp(0x2029)}${cp(0xfeff)}${cp(0xad)}]`, 'g');
+// (U+200C / U+200D — ZWNJ and ZWJ — are kept: emoji sequences and Persian / Indic words need them)
+const INVISIBLE = new RegExp(`[${cp(0x200b)}${cp(0x200e)}-${cp(0x200f)}${cp(0x2028)}${cp(0x2029)}${cp(0xfeff)}${cp(0xad)}]`, 'g');
 /** C0 control characters except tab, newline and carriage return, plus DEL. */
 const CONTROL = new RegExp(`[${cp(0)}-${cp(8)}${cp(0xb)}${cp(0xc)}${cp(0xe)}-${cp(0x1f)}${cp(0x7f)}]`, 'g');
 const NBSP = new RegExp(cp(0xa0), 'g');
@@ -547,7 +569,14 @@ export type Item = {
   words: number;
 };
 
-export type ParsedFeed = { title: string; items: Item[] };
+/** `language` is the feed's declared language as a bare lower-case code ("en", "de", "pt") — '' when it doesn't say. */
+export type ParsedFeed = { title: string; language: string; items: Item[] };
+
+/** "en-US", "pt_BR", "DE" → "en", "pt", "de"; anything that isn't a language tag → ''. */
+export function normalizeLanguage(raw: string | undefined | null): string {
+  const m = /^\s*([a-z]{2,3})(?:[-_][a-z0-9]{1,8})*\s*$/i.exec((raw ?? '').slice(0, 40));
+  return m ? (m[1] as string).toLowerCase() : '';
+}
 
 /** 53-bit string hash (cyrb53) — stable across runs and platforms, which is all an id needs. */
 export function hash53(str: string, seed = 0): number {
@@ -614,12 +643,20 @@ const first = (els: El[], ...names: string[]): El | undefined => {
   return undefined;
 };
 
-/** Parse a date in any of the formats feeds use; a date in the future is clamped to now, nonsense becomes null. */
+/** How far ahead of the clock a date can be and still be a real publication date with the wrong time zone (UTC−12 … UTC+14 is 26 hours). */
+export const MAX_FUTURE_MS = 26 * 3_600_000;
+
+/**
+ * Parse a date in any of the formats feeds use. A date a little ahead of the clock (clock skew, a feed that says GMT when it
+ * means local time) is clamped to now; one more than a day ahead is not a publication date at all (a scheduled post, a typo
+ * in the year) and nonsense likewise: both become `null`, which the app sorts below dated stories instead of pinning them to the top.
+ */
 export function parseDate(raw: string | undefined | null, now = Date.now()): string | null {
   const s = (raw ?? '').trim();
   if (!s || s.length > 64) return null;
   let t = Date.parse(s);
   if (Number.isNaN(t)) return null;
+  if (t > now + MAX_FUTURE_MS) return null;
   if (t > now + 10 * 60_000) t = now;
   if (t < Date.UTC(1990, 0, 1)) return null;
   return new Date(t).toISOString();
@@ -682,7 +719,7 @@ function mediaImage(els: El[], base: string): string | null {
   );
 }
 
-/** Publishers that ship a postage-stamp thumbnail in the feed but serve bigger versions of the same file from the same path. */
+/** Publishers that ship a postage-stamp thumbnail in the feed but serve bigger versions of the same file from the same place. Each rule was checked against the live CDN. */
 export function upgradeImage(url: string | null): string | null {
   if (!url) return url;
   return (
@@ -693,6 +730,37 @@ export function upgradeImage(url: string | null): string | null {
       .replace(/(\/resize\/)(\d{4,5})x(\d{3,5})(!)/, (m, pre: string, w: string, h: string, bang: string) =>
         Number(w) > 1200 ? `${pre}1200x${Math.round((Number(h) * 1200) / Number(w))}${bang}` : m,
       )
+      // Science X (Phys.org, Medical Xpress): "tmb" is a 190 px thumbnail (2–3 KB), "800a" is the same picture at 800 px
+      .replace(/^(https:\/\/scx\d\.b-cdn\.net\/csz\/news\/)tmb(\/)/, '$1800a$2')
+      // Google's image servers (DeepMind's blog): =w528-h297-… → twice that, same shape (their "nu" flag stops them upscaling a smaller original)
+      .replace(/^(https:\/\/lh\d\.googleusercontent\.com\/[^=\s]+=w)(\d{2,4})(-h)(\d{2,4})/, (m, pre: string, w: string, mid: string, h: string) => {
+        const width = Number(w);
+        if (width >= 800) return m;
+        const wider = Math.min(width * 2, 1200);
+        return `${pre}${wider}${mid}${Math.round((Number(h) * wider) / width)}`;
+      })
+      // Condé Nast's media CDN (Wired, Pitchfork, The New Yorker…): /master/pass/ is the original upload (Pitchfork's was 1.5 MB); /master/w_1280,c_limit/ is the same picture at 1280 px
+      .replace(/^(https:\/\/media\.[a-z]+\.com\/(?:photos|cartoons)\/[0-9a-f]{24}\/master\/)pass(\/)/, '$1w_1280,c_limit$2')
+      // Vox Media's WordPress image servers (The Verge, Polygon…) resize on request; the feed's address asks for the original (3000 px, 845 KB)
+      .replace(/^(https:\/\/platform\.(?:theverge|vox|polygon|eater|sbnation|curbed|vulture)\.com\/[^?#]+\?)(.*)$/, (m, pre: string, query: string) =>
+        /(?:^|&)w=/.test(query) ? m : `${pre}${query}&w=1200`,
+      )
+      // Valnet's image CDN (Polygon) and IGN's: a bare address is the original (3840 px); ?w= / ?width= resizes on the server
+      .replace(/^(https:\/\/static\d+\.(?:polygon|gamerant|cbr|thegamer|screenrant)images\.com\/[^?#]+)$/, '$1?w=1200')
+      .replace(/^(https:\/\/assets-prd\.ignimgs\.com\/[^?#]+)$/, '$1?width=1200')
+      // WordPress VIP's ?fit=2128,1196 (MIT Technology Review): a box this big is the original; 1200 px wide is plenty for a card or the reader
+      .replace(/([?&]fit=)(\d{3,5})(,|%2C)(\d{3,5})(?=&|$)/, (m, pre: string, w: string, comma: string, h: string) =>
+        Number(w) > 1200 ? `${pre}1200${comma}${Math.round((Number(h) * 1200) / Number(w))}` : m,
+      )
+      // Jetpack's image CDN (i0.wp.com…, used by The Marginalian): ?fit=320,404 is a thumbnail box; ?w=1000 asks for a real size
+      .replace(/^(https:\/\/i[0-3]\.wp\.com\/[^?#]+)\?([^#]*)/, (m, path: string, query: string) => {
+        const params = new URLSearchParams(query);
+        const small = (params.get('fit') ?? params.get('resize') ?? params.get('w') ?? '').split(/[,x]/)[0];
+        if (!small || Number(small) >= 800) return m;
+        for (const k of ['fit', 'resize', 'h']) params.delete(k);
+        params.set('w', '1000');
+        return `${path}?${params.toString()}`;
+      })
   );
 }
 
@@ -787,14 +855,60 @@ function itemLink(els: El[], base: string): string | null {
   return null;
 }
 
+/**
+ * Feed plugins end an item with a line about where it came from — "The post X appeared first on Y." (WordPress), "X originally
+ * handwritten and published with love on CSS-Tricks. You should…" — which is noise at the end of an article body or a summary.
+ * Removed when it is the last paragraph (looked for only in the final 800 characters, so the cost doesn't depend on the article's size).
+ */
+export function stripPostFooter(html: string): string {
+  const tail = html.slice(-800);
+  const lower = tail.toLowerCase();
+  let cut = -1;
+  for (const [marker, mustStartLikeThis] of [
+    ['appeared first on', /^the (?:post|article|entry) /i],
+    ['originally handwritten and published with love on', null],
+  ] as const) {
+    const at = lower.lastIndexOf(marker);
+    const start = at < 0 ? -1 : tail.lastIndexOf('<p', at);
+    if (start < 0) continue;
+    if (mustStartLikeThis && !mustStartLikeThis.test(htmlToText(tail.slice(start, at), 400))) continue;
+    const rest = tail.slice(at);
+    if (rest.length > 420 || !/<\/p>\s*$/i.test(rest)) continue;
+    cut = start;
+    break;
+  }
+  if (cut < 0) return html;
+  return html
+    .slice(0, html.length - tail.length + cut)
+    .replace(/\s*<hr\s*\/?>\s*$/i, '')
+    .trimEnd();
+}
+
 const BOILERPLATE_TAIL = /\s*(?:Continue reading|Read more|Read the full (?:story|article|post)|Click here to read more|View full post)\b[^.!?]{0,80}$/i;
 const POST_APPEARED = /\s*The (?:post|article|entry) .{1,200}? appeared first on .{1,100}$/i;
+
+/**
+ * Some feeds (DEV, Smashing, GitHub releases) put Markdown, not HTML, in their descriptions: `[label](url)`, `**bold**`, `` `code` ``,
+ * `## heading`. When it is plainly there, show the words. Text that merely has a lone asterisk or underscore is left alone.
+ * Every pattern is bounded, and the input is at most a few hundred characters (see makeSummary).
+ */
+export function plainMarkdown(text: string): string {
+  if (!/\]\(|\*\*|`[^`]{1,200}`|^#{1,6}\s/m.test(text)) return text;
+  return text
+    .replace(/!\[([^\]]{0,200})\]\([^)\s]{1,500}(?:\s+"[^"]{0,200}")?\)/g, '$1')
+    .replace(/\[([^\]]{1,300})\]\([^)\s]{1,500}(?:\s+"[^"]{0,200}")?\)/g, '$1')
+    .replace(/`([^`]{1,200})`/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 /** One or two plain sentences: no markup, no "Read more" / "appeared first on" boilerplate, never longer than 300 characters. */
 function makeSummary(sources: string[], title: string): string {
   let text = '';
   for (const html of sources) {
-    text = htmlToText(html, 900);
+    text = plainMarkdown(htmlToText(html, 900));
     if (text.length >= 20) break;
   }
   text = text.replace(POST_APPEARED, '').replace(/\s*\[(?:…|\.\.\.|&hellip;)\]\s*$/, '…').replace(BOILERPLATE_TAIL, '').trim();
@@ -827,10 +941,10 @@ export function parseItem(els: El[], base: string, now: number): Item | null {
   const contentRaw = bodyHtml(contentEl);
   const descRaw = bodyHtml(descEl);
 
-  let content = contentRaw ? stripDangerousHtml(contentRaw) : '';
+  let content = contentRaw ? stripPostFooter(stripDangerousHtml(contentRaw)) : '';
   // Some feeds put the whole article in <description>: when it is long, it is the body.
   if (!content && descRaw.length > 600) {
-    const candidate = stripDangerousHtml(descRaw);
+    const candidate = stripPostFooter(stripDangerousHtml(descRaw));
     if (countWords(htmlToText(candidate)) >= 100) content = candidate;
   }
   let words = content ? countWords(htmlToText(content)) : 0;
@@ -841,7 +955,7 @@ export function parseItem(els: El[], base: string, now: number): Item | null {
   }
 
   const hn = hackerNewsSummary(descRaw);
-  const summary = hn ?? makeSummary([descRaw, content], title);
+  const summary = hn ?? makeSummary([stripPostFooter(descRaw), content], title);
 
   // (look in the raw body too: a teaser-length body is dropped above, but its picture is still the item's picture)
   const image = upgradeImage(mediaImage(els, base) ?? firstImage(contentRaw || descRaw, url) ?? imageElement(els, base));
@@ -925,11 +1039,23 @@ export function sortNewestFirst(items: Item[]): Item[] {
     .map((x) => x.it);
 }
 
-/** Give the newest items their bodies until `budget` characters are used up; the rest keep summary and image but not the body. */
-export function applyContentBudget(items: Item[], budget = CONTENT_BUDGET_PER_FEED): Item[] {
+/** Ids a request asks the full text of: the same shape the app accepts, at most 10. */
+export function cleanIds(input: unknown): Set<string> {
+  const out = new Set<string>();
+  if (!Array.isArray(input)) return out;
+  for (const v of input.slice(0, 10)) if (typeof v === 'string' && /^[\w-]{3,40}$/.test(v)) out.add(v);
+  return out;
+}
+
+/**
+ * Give the newest items their bodies until `budget` characters are used up; the rest keep summary and image but not the body.
+ * Items whose id is in `keep` (asked for by id) are always given theirs, and don't use up the budget.
+ */
+export function applyContentBudget(items: Item[], budget = CONTENT_BUDGET_PER_FEED, keep?: ReadonlySet<string>): Item[] {
   let left = budget;
   return items.map((it) => {
     if (!it.contentHtml) return it;
+    if (keep?.has(it.id)) return it;
     if (it.contentHtml.length <= left) {
       left -= it.contentHtml.length;
       return it;
@@ -951,14 +1077,24 @@ export function parseFeed(xmlIn: string, feedUrl: string, now = Date.now()): Par
 
   const firstItem = xml.indexOf(`<${tag}`);
   const head = firstItem < 0 ? xml.slice(0, 20_000) : xml.slice(Math.max(0, firstItem - 20_000), firstItem);
-  const top = childElements(head, 80);
-  // RSS 1.0 closes <channel> before the items, so its title is one level down
+  let top = childElements(head, 80);
+  // A feed with no items at all is complete XML, so what comes back is the root element: look inside it.
+  if (firstItem < 0) {
+    const root = first(top, 'rss', 'feed', 'rdf:rdf');
+    if (root) top = childElements(root.inner, 80);
+  }
+  // RSS 1.0 closes <channel> before the items, so its title (and language) are one level down
+  const channel = childElements(first(top, 'channel')?.inner ?? '', 80);
   const titleEl =
     first(
       top.filter((e) => !['image', 'textinput'].includes(e.name)),
       'title',
-    ) ?? first(childElements(first(top, 'channel')?.inner ?? '', 80), 'title');
+    ) ?? first(channel, 'title');
   const title = collapse(htmlToText(titleEl ? xmlText(titleEl.inner) : '', 200)).slice(0, 100);
+  const language = normalizeLanguage(
+    xmlText((first(top, 'language', 'dc:language') ?? first(channel, 'language', 'dc:language'))?.inner ?? '') ||
+      /<(?:feed|rss|rdf:RDF)\b[^>]{0,1500}?\bxml:lang\s*=\s*["']([^"']{1,40})["']/i.exec(xml.slice(0, 4000))?.[1],
+  );
 
   const base = httpsUrl(feedUrl) ?? feedUrl;
   const seen = new Set<string>();
@@ -970,5 +1106,204 @@ export function parseFeed(xmlIn: string, feedUrl: string, now = Date.now()): Par
     items.push(item);
   }
   if (!items.length && !title) return null;
-  return { title, items: applyContentBudget(sortNewestFirst(items).slice(0, MAX_ITEMS_KEPT)) };
+  return { title, language, items: applyContentBudget(sortNewestFirst(items).slice(0, MAX_ITEMS_KEPT), CONTENT_BUDGET_PARSED) };
+}
+
+// ── fetching ─────────────────────────────────────────────────────────────────
+//
+// The whole "download one feed" path lives here, not in index.ts, so it can be unit-tested with a fake `fetch` and so
+// `scripts/check-feeds.ts` can run the very same code against the real internet from any machine. index.ts only supplies
+// what is runtime-specific: Deno's `fetch` and the DNS lookup.
+
+/** What pact tells publishers it is. */
+export const FEED_USER_AGENT = 'Mozilla/5.0 (compatible; pact-feeds/1.0)';
+/** Feed types first; `*\/*` last so a server that only knows generic types answers with the feed instead of "406 Not Acceptable". */
+export const FEED_ACCEPT = 'application/rss+xml, application/atom+xml, application/rdf+xml;q=0.9, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5';
+export const feedRequestHeaders = (): Record<string, string> => ({ Accept: FEED_ACCEPT, 'User-Agent': FEED_USER_AGENT, 'Accept-Language': 'en' });
+
+/** One budget for everything about one feed: every redirect hop and the download itself. */
+export const FEED_TIMEOUT_MS = 8000;
+export const MAX_REDIRECTS = 3;
+/** How much of an answer that does not say it is XML is read before looking at it (a misconfigured server can label a feed `text/html`). */
+export const SNIFF_BYTES = 256_000;
+/** A download that dies after this much is still parsed (complete items before the break are kept). */
+const MIN_PARTIAL_BYTES = 2048;
+
+/**
+ * Where does a host name point?
+ *  - `public`    every answer is a normal internet address;
+ *  - `private`   at least one answer is a private/loopback/link-local address → refuse;
+ *  - `unchecked` the lookup isn't available here (or said nothing) → go ahead: the https-only rule, the standard-port rule
+ *                and the runtime's isolated network are what is left, see index.ts.
+ */
+export type HostCheck = 'public' | 'private' | 'unchecked';
+
+export type LoadInit = { redirect: 'manual'; signal: AbortSignal; headers: Record<string, string> };
+export type LoadDeps = {
+  fetch: (url: string, init: LoadInit) => Promise<Response>;
+  resolveHost: (host: string) => Promise<HostCheck>;
+  now?: () => number;
+  timeoutMs?: number;
+};
+
+/** Why a feed could not be loaded. The app words these (see `describeFeedFailure`). */
+export type LoadFailure = 'blocked' | 'unreachable' | 'timeout' | 'not_found' | 'refused' | 'server_error' | 'too_many_redirects' | 'not_a_feed' | 'empty';
+
+/** What happened on the way — returned either way; the function ignores it, `scripts/check-feeds.ts` prints it. */
+export type LoadMeta = {
+  /** HTTP status of the last answer (0 = none). */
+  status: number;
+  finalUrl: string;
+  contentType: string;
+  /** Bytes read (the cap, when `truncated`). */
+  bytes: number;
+  truncated: boolean;
+  redirects: number;
+  ms: number;
+  hostCheck: HostCheck | null;
+  headers: Headers | null;
+};
+
+export type LoadResult = { ok: true; feed: ParsedFeed; meta: LoadMeta } | { ok: false; reason: LoadFailure; meta: LoadMeta };
+
+export function classifyStatus(status: number): LoadFailure {
+  if (status === 404 || status === 410) return 'not_found';
+  if (status === 401 || status === 403 || status === 429 || status === 451) return 'refused';
+  if (status === 408) return 'timeout';
+  if (status >= 500) return 'server_error';
+  return 'unreachable';
+}
+
+/** Answers that are plainly not a feed. Everything else, including a wrong `text/html` or `text/plain` label, is looked at. */
+export function isBinaryContentType(contentType: string | null | undefined): boolean {
+  const t = (contentType ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
+  return /^(?:image|video|audio|font)\//.test(t) || t.endsWith('json') || /^application\/(?:pdf|zip|gzip|x-gzip|x-tar|javascript|wasm)$/.test(t);
+}
+
+/** A byte-order mark decides the encoding before any header or declaration does. */
+export function bomCharset(b: Uint8Array): string | null {
+  if (b[0] === 0xff && b[1] === 0xfe) return 'utf-16le';
+  if (b[0] === 0xfe && b[1] === 0xff) return 'utf-16be';
+  return null;
+}
+
+export function decodeFeedBytes(bytes: Uint8Array, contentType: string | null | undefined): string {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 300));
+  const charset = bomCharset(bytes) ?? detectCharset(contentType, head);
+  try {
+    return new TextDecoder(charset, { fatal: false }).decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+  }
+}
+
+/** Read up to `limit` bytes. A longer answer is cut there; one that breaks off (timeout, dropped connection) keeps what arrived. */
+export async function readLimited(res: Response, limit: number): Promise<{ bytes: Uint8Array; truncated: boolean; broken: boolean }> {
+  const reader = res.body?.getReader();
+  if (!reader) return { bytes: new Uint8Array(0), truncated: false, broken: false };
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let truncated = false;
+  let broken = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (total + value.length > limit) {
+        chunks.push(value.subarray(0, limit - total));
+        total = limit;
+        truncated = true;
+        void reader.cancel().catch(() => {}); // (not awaited, see loadFeed)
+        break;
+      }
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch {
+    broken = true;
+  }
+  const bytes = new Uint8Array(total);
+  let off = 0;
+  for (const c of chunks) {
+    bytes.set(c, off);
+    off += c.length;
+  }
+  return { bytes, truncated: truncated || broken, broken };
+}
+
+/**
+ * Fetch and parse one feed. Every hop (the first request and each redirect, at most 3) is checked again — https only, standard
+ * port, no literal private address, no internal name, and the name's DNS answers when the runtime can look them up — and the
+ * whole thing, redirects and download together, shares one timeout. Never throws.
+ */
+export async function loadFeed(start: string, deps: LoadDeps): Promise<LoadResult> {
+  const clock = deps.now ?? Date.now;
+  const t0 = clock();
+  const signal = AbortSignal.timeout(deps.timeoutMs ?? FEED_TIMEOUT_MS);
+  const meta: LoadMeta = { status: 0, finalUrl: start, contentType: '', bytes: 0, truncated: false, redirects: 0, ms: 0, hostCheck: null, headers: null };
+  const fail = (reason: LoadFailure): LoadResult => {
+    meta.ms = clock() - t0;
+    return { ok: false, reason, meta };
+  };
+  // (not awaited: giving a connection back must never be able to hold up the answer)
+  const drop = (res: Response) => void res.body?.cancel().catch(() => {});
+
+  let url = start;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const check = checkUrl(url);
+    if (!check.ok) return fail('blocked');
+    meta.finalUrl = check.url.toString();
+    let where: HostCheck;
+    try {
+      where = await deps.resolveHost(check.url.hostname);
+    } catch {
+      where = 'unchecked';
+    }
+    meta.hostCheck = where;
+    if (where === 'private') return fail('blocked');
+
+    let res: Response;
+    try {
+      res = await deps.fetch(meta.finalUrl, { redirect: 'manual', signal, headers: feedRequestHeaders() });
+    } catch {
+      return fail(signal.aborted ? 'timeout' : 'unreachable');
+    }
+    meta.status = res.status;
+    meta.headers = res.headers;
+
+    if (res.status >= 300 && res.status < 400 && res.status !== 304) {
+      const loc = res.headers.get('location');
+      drop(res);
+      if (!loc) return fail('unreachable');
+      try {
+        url = new URL(loc, check.url).toString();
+      } catch {
+        return fail('unreachable');
+      }
+      meta.redirects++;
+      continue;
+    }
+    if (!res.ok) {
+      drop(res);
+      return fail(classifyStatus(res.status));
+    }
+
+    meta.contentType = res.headers.get('content-type') ?? '';
+    if (isBinaryContentType(meta.contentType)) {
+      drop(res);
+      return fail('not_a_feed');
+    }
+    const body = await readLimited(res, isFeedContentType(meta.contentType) ? MAX_BODY_BYTES : SNIFF_BYTES);
+    meta.bytes = body.bytes.length;
+    meta.truncated = body.truncated;
+    if (body.bytes.length === 0) return fail(body.broken ? (signal.aborted ? 'timeout' : 'unreachable') : 'empty');
+    if (body.broken && body.bytes.length < MIN_PARTIAL_BYTES) return fail(signal.aborted ? 'timeout' : 'unreachable');
+
+    const feed = parseFeed(decodeFeedBytes(body.bytes, meta.contentType), meta.finalUrl, clock());
+    if (!feed) return fail('not_a_feed');
+    if (!feed.items.length) return fail('empty');
+    meta.ms = clock() - t0;
+    return { ok: true, feed, meta };
+  }
+  return fail('too_many_redirects');
 }

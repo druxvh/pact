@@ -143,11 +143,32 @@ describe('discover store', () => {
     expect(useDiscoverStore.getState()).toMatchObject({ density: 'list', topic: 'gaming' });
   });
 
+  it('remembers the language choice, and only a real one', () => {
+    const s = useDiscoverStore.getState();
+    expect(s.language).toBe('all');
+    s.setLanguage('de');
+    expect(useDiscoverStore.getState().language).toBe('de');
+    s.setLanguage('Deutsch');
+    expect(useDiscoverStore.getState().language).toBe('all');
+    s.setLanguage('all');
+    expect(useDiscoverStore.getState().language).toBe('all');
+  });
+
   it('persists under "pact-discover" without any functions', () => {
     useDiscoverStore.getState().followSource('engadget');
     const raw = JSON.parse(localStorage.getItem(DISCOVER_KEY) as string) as { state: Record<string, unknown>; version: number };
     expect(raw.version).toBe(1);
-    expect(Object.keys(raw.state).sort()).toEqual(['customFeeds', 'density', 'followedSources', 'followedTopics', 'hiddenSources', 'read', 'saved', 'topic']);
+    expect(Object.keys(raw.state).sort()).toEqual([
+      'customFeeds',
+      'density',
+      'followedSources',
+      'followedTopics',
+      'hiddenSources',
+      'language',
+      'read',
+      'saved',
+      'topic',
+    ]);
     expect(raw.state.followedSources).toContain('engadget');
   });
 

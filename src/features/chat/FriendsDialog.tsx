@@ -15,6 +15,7 @@ import {
   InputGroup,
   Segmented,
 } from '@/components/ui';
+import { SampleTag } from '@/features/chat/sample';
 import { useChatStore } from '@/features/chat/store';
 import { PersonAvatar } from '@/features/nowplaying/PersonAvatar';
 import { cn } from '@/lib/cn';
@@ -111,14 +112,17 @@ export function FriendsDialog({ open, onOpenChange, onOpenChat }: { open: boolea
               </form>
 
               <div>
-                <p className="mb-1.5 text-xs font-medium text-muted-foreground">People in the demo directory</p>
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">Sample friends</p>
                 <ul className="-mx-2">
                   {suggestions.length === 0 && <li className="px-2 py-3 text-[13px] text-muted-foreground">You’ve added everyone — nice!</li>}
                   {suggestions.map((p) => (
                     <li key={p.id} className="flex items-center gap-3 rounded-lg px-2 py-1.5">
                       <PersonAvatar userId={p.id} name={p.displayName} size="md" status={p.isOnline ? 'online' : 'offline'} />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-medium">{p.displayName}</p>
+                        <p className="flex items-center gap-1.5 truncate text-[13px] font-medium">
+                          {p.displayName}
+                          <SampleTag />
+                        </p>
                         <p className="truncate text-xs text-muted-foreground">
                           @{p.username}
                           {p.designation ? ` · ${p.designation}` : ''}

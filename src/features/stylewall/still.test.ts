@@ -29,7 +29,10 @@ const fakeFactory: SceneFactory = () => {
   return scene;
 };
 
-vi.mock('./registry', () => ({ loadScene: (id: string) => Promise.resolve(id === 'fake' ? fakeFactory : null) }));
+/** The same scene, but one whose still frame shows the time of day. */
+const clockFactory: SceneFactory = (init) => ({ ...fakeFactory(init), ready: undefined, stillRefresh: 60_000 });
+
+vi.mock('./registry', () => ({ loadScene: (id: string) => Promise.resolve(id === 'fake' ? fakeFactory : id === 'clock' ? clockFactory : null) }));
 
 beforeEach(() => {
   calls.length = 0;
@@ -63,6 +66,35 @@ describe('renderStill', () => {
     expect(renderStill({ scene: 'fake', w: 200, h: 100, dark: false, plate: 'halo' })).toBe(a);
     expect(calls.length).toBe(n);
     expect(renderStill({ scene: 'fake', w: 200, h: 100, dark: true, plate: 'halo' })).not.toBe(a);
+  });
+
+  it('a picture of a style in another tone is another picture', async () => {
+    const { renderStill, clearStills } = await import('./still');
+    clearStills();
+    const a = renderStill({ scene: 'fake', w: 200, h: 100, dark: true, plate: 'halo', tone: '' });
+    await vi.waitFor(() => expect(calls.some((c) => c.startsWith('resize'))).toBe(true));
+    readyResolve();
+    await a;
+    expect(renderStill({ scene: 'fake', w: 200, h: 100, dark: true, plate: 'halo', tone: '' })).toBe(a);
+    expect(renderStill({ scene: 'fake', w: 200, h: 100, dark: true, plate: 'halo' })).toBe(a); // no tone is the style's own look, the same picture as an empty one
+    expect(renderStill({ scene: 'fake', w: 200, h: 100, dark: true, plate: 'halo', tone: 'black' })).not.toBe(a);
+  });
+
+  it('draws a scene that shows the time of day again once its picture has gone stale, and others never', async () => {
+    const { renderStill, clearStills } = await import('./still');
+    clearStills();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const first = renderStill({ scene: 'clock', w: 200, h: 100, dark: false });
+      await first;
+      expect(renderStill({ scene: 'clock', w: 200, h: 100, dark: false })).toBe(first);
+      vi.setSystemTime(Date.now() + 61_000);
+      const second = renderStill({ scene: 'clock', w: 200, h: 100, dark: false });
+      expect(second).not.toBe(first);
+      expect(await second).toBe('data:image/webp;base64,AAAA');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gives null for an unknown scene', async () => {

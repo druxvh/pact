@@ -64,6 +64,7 @@ export function ReplyBox({
         value={text}
         maxLength={MESSAGE_MAX}
         placeholder="Write a reply…"
+        dir="auto"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) {

@@ -3,6 +3,7 @@
  * reads in the bell and in a thread list, and how messages group into threads. Everything here treats its input as hostile text:
  * it is only ever cut, never interpreted.
  */
+import { gifUrl } from '@/features/community/links';
 import { cleanText, parseTrack, type Track } from '@/features/nowplaying/track';
 import { type ActivityMessage, COMMENT_MAX, type MessageContext, NOTE_MAX, type Note, type SubjectRef, trackKey } from './types';
 
@@ -77,19 +78,25 @@ const subjectWord = (ctx: MessageContext | null) => (ctx?.kind === 'listening' ?
 export function noticeFor(m: Pick<ActivityMessage, 'kind' | 'body' | 'context'>, name: string): { title: string; body: string } {
   const who = snippet(name, 40) || 'Someone';
   const about = contextLine(m.context);
-  const body = snippet(m.body, COMMENT_MAX);
+  const body = gifUrl(m.body) ? 'a GIF' : snippet(m.body, COMMENT_MAX);
   if (m.kind === 'like') return { title: `${who} liked your ${subjectWord(m.context)}`, body: about ? `“${snippet(about, 80)}”` : '' };
   if (m.kind === 'comment')
     return { title: `${who} commented: ${snippet(body, 80)}`, body: about ? `On your ${subjectWord(m.context)} “${snippet(about, 60)}”` : 'On your note' };
   return { title: `${who} replied: ${snippet(body, 80)}`, body: about ? `About your ${subjectWord(m.context)} “${snippet(about, 60)}”` : 'A private message' };
 }
 
-/** The one-line preview of a message in a thread list: "❤ liked your note", "You: thanks!", "Nice one". */
-export function previewOf(m: ActivityMessage, me: string): string {
+/** The one-line preview of a message in a conversation list, in parts: whether it is a heart, and the words ("liked your note", "You: thanks!", "Nice one"). */
+export function previewParts(m: ActivityMessage, me: string): { heart: boolean; text: string } {
   const mine = m.senderId === me;
-  if (m.kind === 'like') return mine ? `You liked their ${subjectWord(m.context)}` : `❤ liked your ${subjectWord(m.context)}`;
-  const text = snippet(m.body, 70);
-  return mine ? `You: ${text}` : text;
+  if (m.kind === 'like') return { heart: true, text: mine ? `You liked their ${subjectWord(m.context)}` : `liked your ${subjectWord(m.context)}` };
+  const text = gifUrl(m.body) ? 'GIF' : snippet(m.body, 70);
+  return { heart: false, text: mine ? `You: ${text}` : text };
+}
+
+/** The same as one string: "❤ liked your note", "You: thanks!", "Nice one". */
+export function previewOf(m: ActivityMessage, me: string): string {
+  const { heart, text } = previewParts(m, me);
+  return heart && m.senderId !== me ? `❤ ${text}` : text;
 }
 
 // ── threads ──

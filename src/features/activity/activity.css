@@ -1,19 +1,23 @@
 /*
- * Activity: the heart's pop and burst, and the note bubble's hover growth.
+ * Activity: the heart's pop and burst (the note chip above an avatar is in noteChip.css).
  * Colours are `currentColor` / tokens, so every style (Default, Dot Matrix, Ultramarine, Dusk) and both themes get their own heart.
  * Motion is skipped — not just shortened — when the person turned animations off: the components then render `data-motion="off"`.
  */
 
 /* ── heart ── */
 .act-heart {
+  /* 16px on a roomy card, 14px on a compact one (HeartGlyph sets it) */
+  --act-heart-size: 16px;
   position: relative;
   display: inline-grid;
   place-items: center;
-  width: 16px;
-  height: 16px;
+  width: var(--act-heart-size);
+  height: var(--act-heart-size);
 }
 .act-heart > svg {
   grid-area: 1 / 1;
+  width: 100%;
+  height: 100%;
   transition: transform 0.18s var(--ease-spring), fill 0.12s linear;
 }
 .act-heart[data-liked] > svg {
@@ -63,35 +67,4 @@
   }
 }
 
-/* ── note bubble ── */
-.act-bubble {
-  /* sized by its text (an absolutely placed box would otherwise wrap at the width of the avatar it sits on) */
-  width: max-content;
-  max-width: var(--act-bubble-w, 5.5rem);
-  transition: max-width 0.16s var(--ease-out-quart), box-shadow 0.16s;
-}
-/* hovering the avatar (or focusing the bubble) shows the whole note, wrapped */
-.act-bubble-host:hover .act-bubble,
-.act-bubble:focus-visible {
-  max-width: 13rem;
-  white-space: normal;
-  z-index: 30;
-}
-.act-bubble-host:hover .act-bubble [data-clip],
-.act-bubble:focus-visible [data-clip] {
-  display: block;
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
-.act-bubble[data-motion='off'] {
-  transition: none;
-}
-
-/*
- * A row whose avatar carries a note bubble has more room above the avatar than the text beside it; the text stays level with the
- * avatar (its lower edge) instead of drifting up to the middle of the taller row. Rows opt in with `act-row`.
- */
-.act-row:has(.act-bubble-host) {
-  align-items: flex-end;
-}
+/* the note chip above an avatar, and the whole note it opens into: noteChip.css */

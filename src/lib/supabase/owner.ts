@@ -21,7 +21,10 @@ import { parseStoredSession, storedSessionUserId } from '@/lib/supabase/stored';
 
 export const OWNER_KEY = 'pact-local-owner';
 
-/** Per-person data kept on this device. (Shortcuts, appearance and the theme are preferences of the *browser*, not the account.) */
+/**
+ * Per-person data kept on this device. (Shortcuts, appearance and the theme are preferences of the *browser*, not the account.)
+ * Deliberately NOT here: 'pact-flags' (the owner's remote feature switches — server configuration, the same for everyone) and 'pact-api-missing'.
+ */
 const PERSONAL_KEYS = [
   'pact-user',
   'pact-notes',
@@ -36,7 +39,12 @@ const PERSONAL_KEYS = [
   'pact-commands',
   'pact-camera',
   'pact-nowplaying', // who may see my track is the previous account's setting; detecting needs a fresh opt-in
+  'pact-activity-seen', // what the previous account had looked at in Activity: the next one starts with everything new
+  'pact-notifications', // bell entries quote the previous account's private replies, comments and community mentions
   'pact-sync-notes',
+  'pact-party', // recent VibeParty rooms: room codes are bearer passwords the next account must not be offered
+  'pact-community-last', // the previous account's last-opened community
+  'pact-community-prefs', // the previous account's muted communities
 ] as const;
 
 export function localOwner(): string | null {

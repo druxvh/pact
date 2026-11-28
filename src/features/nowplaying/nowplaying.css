@@ -1,0 +1,156 @@
+/*
+ * Now playing, the looks that need CSS: the vinyl badge (PlayingIcon) and the title that scrolls when it is too long (MarqueeText).
+ * Colours are tokens — the label and the halo are the accent (`--brand`), the record is the page's ink — so every style (Default,
+ * Dot Matrix, Ultramarine, Dusk…) and both themes get their own. Motion is skipped, not just shortened, when the person turned
+ * animations off: the components then render data-state="still" / data-motion="off" (and the media query covers the OS setting).
+ */
+
+/* ───────────────────────── the vinyl badge ───────────────────────── */
+.np-vinyl {
+  --np-size: 14px;
+  /* the record: the page's ink on a light page, its darkest surface on a dark one — Ultramarine's navy, Dusk's plum, plain black */
+  --np-disc: color-mix(in oklab, var(--foreground) 80%, black);
+  /* what light does on vinyl: it is white, whatever the style */
+  --np-sheen: oklch(1 0 0 / 0.46);
+  --np-rim: oklch(1 0 0 / 0.22);
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: var(--np-size);
+  height: var(--np-size);
+  border-radius: 9999px;
+  /* the halo sits behind the record but never behind whatever the badge is on */
+  isolation: isolate;
+}
+:where(.dark) .np-vinyl {
+  --np-disc: color-mix(in oklab, var(--background) 55%, black);
+}
+.np-vinyl-fill {
+  width: 100%;
+  height: 100%;
+}
+
+/* the record: spindle hole, accent label, two soft highlights on opposite sides, a bevelled rim */
+.np-disc {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    radial-gradient(circle at 50% 50%, var(--np-disc) 0 7%, transparent 8.5%),
+    radial-gradient(circle at 50% 50%, var(--brand) 0 27%, transparent 28.5%),
+    conic-gradient(from 25deg, transparent 0, var(--np-sheen) 12%, transparent 24%, transparent 50%, var(--np-sheen) 62%, transparent 74%),
+    var(--np-disc);
+  box-shadow: inset 0 0 0 0.75px var(--np-rim);
+}
+/* big enough to show the grooves (below ~16px they would shimmer) */
+.np-vinyl[data-detail] > .np-disc {
+  background:
+    radial-gradient(circle at 50% 50%, var(--np-disc) 0 7%, transparent 8.5%),
+    radial-gradient(circle at 50% 50%, var(--brand) 0 27%, transparent 28.5%),
+    repeating-radial-gradient(circle at 50% 50%, transparent 0 1px, oklch(1 0 0 / 0.07) 1px 1.5px),
+    conic-gradient(from 25deg, transparent 0, var(--np-sheen) 12%, transparent 24%, transparent 50%, var(--np-sheen) 62%, transparent 74%),
+    var(--np-disc);
+}
+
+/* the halo: a disc of the accent behind the record that grows past it and fades, so what shows is a soft ring breathing outward */
+.np-vinyl::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--brand);
+  opacity: 0;
+}
+.np-vinyl[data-state='live'] > .np-disc {
+  animation: np-spin 7s linear infinite;
+}
+.np-vinyl[data-state='live']::before {
+  animation: np-halo 2.6s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+}
+/* at rest (animations off): the record is still and the halo is a faint steady ring */
+.np-vinyl[data-state='still']:not([data-dim])::before {
+  opacity: 0.2;
+  transform: scale(1.3);
+}
+/* paused: the same record, dimmed and quiet — no halo */
+.np-vinyl[data-dim] {
+  opacity: 0.6;
+}
+.np-vinyl[data-dim] > .np-disc {
+  filter: saturate(0.35);
+}
+
+@keyframes np-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes np-halo {
+  0% {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  72%,
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .np-vinyl > .np-disc,
+  .np-vinyl::before {
+    animation: none !important;
+  }
+  .np-vinyl[data-state='live']::before {
+    opacity: 0.2;
+    transform: scale(1.3);
+  }
+}
+
+/* ───────────────────────── a title that scrolls when it is too long ───────────────────────── */
+/* At rest it is one line cut with an ellipsis. While the row it sits in (`.np-hover`: the link, or the card) is hovered or focused, a title
+   that doesn't fit slides to its end and back, fading at the edge. The component measures the overflow (--np-shift) and sets data-overflow. */
+.np-marquee {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.np-hover:is(:hover, :focus-visible) .np-marquee[data-overflow][data-motion='on'] {
+  text-overflow: clip;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+.np-hover:is(:hover, :focus-visible) .np-marquee[data-overflow][data-motion='on']:dir(rtl) {
+  -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to left, #000 calc(100% - 16px), transparent);
+}
+.np-hover:is(:hover, :focus-visible) .np-marquee[data-overflow][data-motion='on'] > .np-marquee-text {
+  display: inline-block;
+  animation: np-marquee var(--np-marquee-s, 6s) ease-in-out infinite alternate;
+}
+@keyframes np-marquee {
+  0%,
+  14% {
+    transform: translateX(0);
+  }
+  86%,
+  100% {
+    /* --np-dir is -1 for text that starts at the left and 1 for text that starts at the right (Hebrew, Arabic) */
+    transform: translateX(calc(var(--np-dir, -1) * var(--np-shift, 0px)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-marquee > .np-marquee-text {
+    animation: none !important;
+  }
+}
+
+/* ───────────────────────── the cover ───────────────────────── */
+/* The picture fades in over the generated cover (TrackArt). Settings → Animations = Reduced (and the OS setting, through the component's
+   `motion-reduce:`) shows it at once. */
+html[data-motion='reduced'] [data-track-art] > img {
+  transition: none;
+}

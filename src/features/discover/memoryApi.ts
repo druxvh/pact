@@ -292,6 +292,9 @@ function exampleFeed(url: string, now: number): FeedResult {
       };
 }
 
+/** Why a source fails in the `partial` mock (a few of the reasons the real function reports). */
+const PARTIAL_REASONS = ['refused', 'timeout', 'not_found', 'server_error', 'unreachable'];
+
 export type MemoryApiOptions = { delayMs?: number; now?: () => number; mode?: MockMode };
 
 /** `urls` that are in the catalog get fixtures; the special example addresses (see the top of this file) behave as described; anything else isn't found. */
@@ -309,10 +312,19 @@ export function memoryDiscoverApi(opts: MemoryApiOptions = {}): DiscoverApi {
       if (opts.mode === 'error') throw new FeedsError('unavailable');
       if (opts.mode === 'empty') return { feeds: [], failed: urls.map((url) => ({ url, reason: 'empty' })) };
       const response: FeedsResponse = { feeds: [], failed: [] };
-      for (const url of urls.slice(0, 12)) {
+      for (const [i, url] of urls.slice(0, 12).entries()) {
         const source = byFeed.get(url);
-        if (source) {
-          response.feeds.push({ url, title: source.name, items: fixtureArticles(source, now).slice(0, limit) });
+        if (source && opts.mode === 'partial' && hash(source.id) % 3 === 0) {
+          response.failed.push({ url, reason: PARTIAL_REASONS[(hash(source.id) >> 4) % PARTIAL_REASONS.length] as string });
+        } else if (source) {
+          // (fixtures are "read" a few minutes ago, differently per feed, like answers from a server's memory)
+          response.feeds.push({
+            url,
+            title: source.name,
+            ...(source.language !== 'en' ? { language: source.language } : { language: 'en' }),
+            fetchedAt: now - ((i * 37) % 9) * 60_000,
+            items: fixtureArticles(source, now).slice(0, limit),
+          });
         } else if (url.includes('broken')) {
           response.failed.push({ url, reason: 'not_a_feed' });
         } else if (url.startsWith('https://example.com/')) {

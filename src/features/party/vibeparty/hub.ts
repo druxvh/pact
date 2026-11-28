@@ -18,6 +18,7 @@
 import type { ClientMessage } from './protocol.ts';
 import {
   type ChatMessage,
+  type Identity,
   type MediaSnapshot,
   type PeerInfo,
   parseYouTubeId,
@@ -28,7 +29,7 @@ import {
   WIRE,
 } from './protocol.ts';
 import { Room } from './room.ts';
-import { cleanName, jsonBytes } from './sanitize.ts';
+import { jsonBytes, makeIdentity } from './sanitize.ts';
 
 /** One message the hub wants delivered: to a single client (`to`), or to everyone except one client (`except`). */
 export type Outgoing = { msg: ServerMessage; to?: string; except?: string };
@@ -39,8 +40,8 @@ export class RoomHub {
   readonly room: Room;
   /** peer id → the client (browser) that announced it in Presence. */
   private readonly owners = new Map<string, string>();
-  /** Names learned from `join` messages, for a peer whose Presence entry hasn't reached us yet. */
-  private readonly hints = new Map<string, string>();
+  /** Who a peer is, learned from `join` messages — for a peer whose Presence entry hasn't reached us yet. */
+  private readonly hints = new Map<string, Identity>();
 
   constructor(
     readonly roomId: string,
@@ -69,8 +70,9 @@ export class RoomHub {
     for (const id of [...this.hints.keys()]) if (this.owners.has(id)) this.hints.delete(id); // Presence knows them now
   }
 
-  private nameOf(peerId: string): string {
-    return this.room.hasPeer(peerId) ? this.room.nameOf(peerId) : (this.hints.get(peerId) ?? 'guest');
+  /** How a peer appears right now: what Presence says, else what they told us when they joined. */
+  private whoIs(peerId: string): Identity {
+    return this.room.whoIs(peerId) ?? this.hints.get(peerId) ?? makeIdentity('Someone');
   }
 
   /** The room as a joiner needs it. Oldest chat is dropped until it fits the wire budget. */
@@ -86,7 +88,7 @@ export class RoomHub {
       case 'ping':
         return [{ to: from, msg: { t: 'pong', ts: msg.ts } }];
       case 'join':
-        if (!this.owners.has(msg.peerId)) this.hints.set(msg.peerId, cleanName(msg.name));
+        if (!this.owners.has(msg.peerId)) this.hints.set(msg.peerId, makeIdentity(msg.name, msg.username, msg.avatar));
         return [{ to: from, msg: this.state() }];
       case 'leave':
         this.hints.delete(msg.peerId);
@@ -117,7 +119,7 @@ export class RoomHub {
       }
 
       case 'chat': {
-        const message: ChatMessage = { id: msg.id, peerId: msg.peerId, name: this.nameOf(msg.peerId), text: msg.text, at: this.now() };
+        const message: ChatMessage = { id: msg.id, peerId: msg.peerId, ...this.whoIs(msg.peerId), text: msg.text, at: this.now() };
         return room.addChat(message) ? [{ msg: { t: 'chat', room: id, message }, except: from }] : [];
       }
 
@@ -125,7 +127,7 @@ export class RoomHub {
         const reaction: ReactionEvent = {
           id: msg.id,
           peerId: msg.peerId,
-          name: this.nameOf(msg.peerId),
+          name: this.whoIs(msg.peerId).name,
           emoji: msg.emoji,
           messageId: msg.messageId,
           at: this.now(),
@@ -140,7 +142,7 @@ export class RoomHub {
           videoId: parseYouTubeId(msg.url) ?? '', // sanitised already
           title: msg.title,
           addedBy: msg.peerId,
-          addedByName: this.nameOf(msg.peerId),
+          addedByName: this.whoIs(msg.peerId).name,
           voters: [msg.peerId],
           createdAt: this.now(),
         };

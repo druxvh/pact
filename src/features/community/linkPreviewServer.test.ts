@@ -3,10 +3,12 @@ import {
   addressesArePublic,
   checkUrl,
   decodeEntities,
+  dnsLookupUnavailable,
   isPrivateIPv4,
   isPrivateIPv6,
   metaTags,
   normalizeUrl,
+  overLimit,
   parsePage,
 } from '../../../supabase/functions/link-preview/lib';
 
@@ -24,13 +26,17 @@ describe('SSRF guard: addresses', () => {
       '224.0.0.1',
       '255.255.255.255',
       '192.0.0.8',
+      '192.0.2.7',
+      '198.51.100.1',
+      '203.0.113.9',
       '198.18.0.1',
     ]) {
       expect(isPrivateIPv4(ip), ip).toBe(true);
     }
   });
   it('allows ordinary public IPv4', () => {
-    for (const ip of ['8.8.8.8', '1.1.1.1', '172.15.0.1', '172.32.0.1', '93.184.216.34', '100.63.255.255']) expect(isPrivateIPv4(ip), ip).toBe(false);
+    for (const ip of ['8.8.8.8', '1.1.1.1', '172.15.0.1', '172.32.0.1', '93.184.216.34', '100.63.255.255', '192.0.66.8', '192.0.64.1', '192.0.127.254'])
+      expect(isPrivateIPv4(ip), ip).toBe(false); // 192.0.64.0/18 is WordPress.com: real sites live there
   });
   it('refuses malformed addresses rather than guessing', () => {
     for (const ip of ['', '1.2.3', '1.2.3.4.5', '256.1.1.1', 'a.b.c.d', '1.2.3.-4']) expect(isPrivateIPv4(ip), ip).toBe(true);
@@ -158,5 +164,34 @@ describe('parsePage: hostile pages cannot pin the CPU', () => {
   it('still reads a normal page, including after a long inline script, and ignores anything past </head>', () => {
     const html = `<html><head><script>${'x'.repeat(50_000)}</script><meta property="og:title" content="Real title"><title>fallback</title></head><body><meta property="og:title" content="from the body"></body></html>`;
     expect(parsePage(html, 'https://example.com/').title).toBe('Real title');
+  });
+});
+
+describe('a polite limit per person', () => {
+  it('lets `max` turns through per window, then refuses until the oldest ones age out; people are counted separately', () => {
+    const hits = new Map<string, number[]>();
+    for (let i = 0; i < 3; i++) expect(overLimit(hits, 'a', 1000 + i, 3, 60_000)).toBe(false);
+    expect(overLimit(hits, 'a', 1010, 3, 60_000)).toBe(true);
+    expect(overLimit(hits, 'a', 1011, 3, 60_000)).toBe(true); // a refused call is not counted: it doesn't extend the wait
+    expect(overLimit(hits, 'b', 1010, 3, 60_000)).toBe(false);
+    expect(overLimit(hits, 'a', 1000 + 60_000, 3, 60_000)).toBe(false); // the first one has aged out
+  });
+  it('forgets people who have gone quiet, so the table cannot grow for ever', () => {
+    const hits = new Map<string, number[]>();
+    for (let i = 0; i < 2500; i++) overLimit(hits, `u${i}`, 0, 5, 1000);
+    overLimit(hits, 'late', 5000, 5, 1000);
+    expect(hits.size).toBeLessThan(10);
+  });
+});
+
+describe('DNS lookups that cannot be made here', () => {
+  it('tells "this runtime has no lookups" from "this name does not exist"', () => {
+    expect(dnsLookupUnavailable(new TypeError('Deno.resolveDns is not a function'))).toBe(true);
+    expect(dnsLookupUnavailable({ name: 'NotCapable', message: 'x' })).toBe(true);
+    expect(dnsLookupUnavailable({ name: 'PermissionDenied', message: 'x' })).toBe(true);
+    expect(dnsLookupUnavailable(new Error('resolveDns is not implemented'))).toBe(true);
+    expect(dnsLookupUnavailable({ name: 'NotFound', message: 'no record found for Query' })).toBe(false);
+    expect(dnsLookupUnavailable(new Error('timed out'))).toBe(false);
+    expect(dnsLookupUnavailable(null)).toBe(false);
   });
 });

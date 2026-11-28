@@ -40,6 +40,8 @@ export function AttachmentView({ attachment: a }: { attachment: Attachment }) {
           alt={a.name}
           width={a.width}
           height={a.height}
+          loading="lazy"
+          decoding="async"
           style={a.width && a.height ? { aspectRatio: `${a.width} / ${a.height}` } : undefined}
           className="max-h-72 max-w-full object-cover transition-transform duration-300 ease-out-expo group-hover:scale-[1.03]"
         />

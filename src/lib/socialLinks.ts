@@ -51,7 +51,8 @@ export const PLATFORMS: Record<SocialKind, Platform> = {
   },
   pinterest: {
     label: 'Pinterest',
-    host: new RegExp(`^${sub}(?:pinterest\\.[a-z.]{2,}|pin\\.it)$`),
+    // Pinterest's own country domains, listed — not `pinterest.<anything>`, which would let `pinterest.evil.example` pass as Pinterest.
+    host: new RegExp(`^${sub}(?:pinterest\\.(?:com|ca|de|fr|es|it|jp|ru|se|at|ch|cl|dk|ie|nz|ph|pt|co\\.uk|co\\.kr|com\\.au|com\\.mx|com\\.pe)|pin\\.it)$`),
     handle: (h) => `https://pinterest.com/${h}`,
     placeholder: 'username or pinterest.com/…',
   },

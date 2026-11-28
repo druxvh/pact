@@ -79,8 +79,16 @@ const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
  */
 export function generateRoomCode(): string {
   const suffix = Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('');
-  return `${pick(WORDS)}-${pick(WORDS)}-${suffix}`;
+  const code = `${pick(WORDS)}-${pick(WORDS)}-${suffix}`;
+  generatedHere.add(code);
+  if (generatedHere.size > 20) generatedHere.delete(generatedHere.values().next().value as string);
+  return code;
 }
+
+/** The last few codes `generateRoomCode` made in this page (memory only, never sent anywhere): lets the usage counter tell a party started
+ *  from a code made here from one joined with somebody else's. */
+const generatedHere = new Set<string>();
+export const wasGeneratedHere = (code: string): boolean => generatedHere.has(code);
 
 /** Clean up pasted/typed input: lowercase, spaces → dashes, drop anything else, collapse dashes. */
 export function normalizeRoomCode(raw: string): string {

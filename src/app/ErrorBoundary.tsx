@@ -1,6 +1,7 @@
 import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { Button } from '@/components/ui/Button';
+import { reportClientError } from '@/lib/analytics/errors';
 
 type Props = {
   children: ReactNode;
@@ -27,6 +28,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   override componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[pact] render error', error, info.componentStack);
+    reportClientError(error); // usage count: the error's class and the file it came from — never the message or the stack
   }
 
   override componentDidUpdate(prev: Props) {

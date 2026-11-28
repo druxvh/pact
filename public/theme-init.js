@@ -26,9 +26,12 @@
       document.head.appendChild(style);
       if (boot.mode) el.dataset.wallpaper = boot.mode;
       // The theme style switches on its CSS layer (html[data-style='…'] in src/styles).
-      // (A style that was renamed — Stoic → Ultramarine, Terminal → Dusk — keeps its place; the app then re-applies the successor's own bundle.)
-      var renamed = { stoic: 'ultramarine', terminal: 'dusk' };
-      if (boot.style) el.dataset.style = Object.prototype.hasOwnProperty.call(renamed, boot.style) ? renamed[boot.style] : boot.style;
+      // (A style that was renamed or replaced — Stoic → Ultramarine, Terminal → Dusk, Kailash → Stark — keeps its place; the app then re-applies the successor's own bundle.)
+      var renamed = { stoic: 'ultramarine', terminal: 'dusk', kailash: 'stark' };
+      var retired = boot.style && Object.prototype.hasOwnProperty.call(renamed, boot.style);
+      if (boot.style) el.dataset.style = retired ? renamed[boot.style] : boot.style;
+      // A style's colour treatment (Ultramarine's Black) switches on html[data-style='…'][data-tone='…']; a replaced style never carries its tone over.
+      if (boot.style && boot.tone && !retired) el.dataset.tone = boot.tone;
       // The tab icon follows the accent too (src/lib/appearance/favicon.ts).
       if (boot.icon) {
         var link = document.querySelector('link[rel~="icon"]');

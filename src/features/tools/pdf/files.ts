@@ -1,4 +1,5 @@
 import { PdfError } from '@/features/tools/lib/pdf/errors';
+import { MAX_PDF_PAGES } from '@/features/tools/limits';
 import { pdfRunner } from '@/features/tools/pdf/pdfRunner';
 import { formatBytes } from '@/lib/format';
 
@@ -26,7 +27,14 @@ export async function readPdfs(files: File[]): Promise<{ ok: LoadedPdf[]; proble
       const bytes = new Uint8Array(await file.arrayBuffer());
       // Parsing a big PDF takes a while; the worker does it so the page stays responsive.
       const { info } = await pdfRunner.run({ op: 'inspect', bytes });
-      ok.push({ id: nextId('pdf'), name: file.name, bytes, pages: (info as { pages: number }).pages });
+      const pages = (info as { pages: number }).pages;
+      if (pages > MAX_PDF_PAGES) {
+        problems.push(
+          `${file.name}: ${pages.toLocaleString()} pages is more than the ${MAX_PDF_PAGES.toLocaleString()} this tool can handle at once. Split it first.`,
+        );
+        continue;
+      }
+      ok.push({ id: nextId('pdf'), name: file.name, bytes, pages });
     } catch (err) {
       problems.push(`${file.name}: ${err instanceof PdfError ? err.message : 'couldn’t be read.'}`);
     }

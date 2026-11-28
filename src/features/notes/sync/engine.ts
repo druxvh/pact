@@ -13,7 +13,7 @@
  * data on this device (`isAccountCurrent`). If another tab signed in as someone else, the engine stops dead — it never
  * uploads one account's notes into another's.
  */
-import type { RealtimeChannel } from '@supabase/supabase-js';
+
 import { create } from 'zustand';
 import { useNotesStore } from '@/features/notes/store';
 import {
@@ -31,14 +31,24 @@ import {
   trackChanges,
 } from '@/features/notes/sync/model';
 import { AccountChanged, classifyError, uploadPending } from '@/features/notes/sync/uploader';
+import { createCoalescer } from '@/lib/coalesce';
+import { isOffline } from '@/lib/offline';
 import { persistenceFrozen } from '@/lib/persist';
+import { failureKind, retryDelay } from '@/lib/retry';
 import { supabase } from '@/lib/supabase/client';
 import { isAccountCurrent } from '@/lib/supabase/owner';
+import { realtimeHub } from '@/lib/supabase/realtimeGate';
 import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
 
 const PAGE = 1000;
+/**
+ * Edits are uploaded this long after the last keystroke, but never more than FLUSH_MAX_MS after the first unsent one — one request
+ * per burst of editing instead of one per pause, and a long stretch of typing is still saved regularly. Local data is written at once.
+ */
+const FLUSH_WAIT_MS = 2500;
+const FLUSH_MAX_MS = 15_000;
 const NOTEBOOK_COLS = 'id, name, next_number, created_at, modified_at, deleted_at';
 const NOTE_COLS = 'id, notebook_id, number, title, body, pinned, created_at, updated_at, modified_at, deleted_at';
 
@@ -105,10 +115,11 @@ let userId: string | null = null;
 let applying = false;
 let halted = false;
 let flushing: Promise<void> | null = null;
-let flushTimer: number | undefined;
 let retryTimer: number | undefined;
-let retryMs = 5000;
-let channel: RealtimeChannel | null = null;
+/** Failed attempts in a row (0 after a success): how long to wait before the next try, and for what kind of failure, is `retryDelay`'s call. */
+let failStreak = 0;
+let unlisten: Array<() => void> = [];
+let running: Promise<void> | null = null;
 let lastPull = 0;
 let leader = false;
 /** What this device has sent (see `ownKey`), so Realtime echoes of our own writes aren't mistaken for another device's edit. */
@@ -165,11 +176,16 @@ function onOffline(err: unknown) {
     stopForAccountChange();
     return;
   }
-  console.warn('[pact] notes sync:', err);
-  setStatus(navigator.onLine ? 'error' : 'offline');
+  // a network failure is expected whenever the person is offline: a quiet debug line, not a warning three times a run
+  if (failureKind(err) === 'network') console.debug('[pact] notes sync:', err);
+  else console.warn('[pact] notes sync:', err);
+  setStatus(isOffline() ? 'offline' : 'error');
   window.clearTimeout(retryTimer);
-  retryTimer = window.setTimeout(() => void run(), retryMs);
-  retryMs = Math.min(retryMs * 2, 60_000);
+  failStreak++;
+  // Offline → the usual short back-off (the `online` event also brings it back at once). A refused session or a missing table is not
+  // fixed by asking again in five seconds: wait minutes (with jitter, so several devices don't retry in step).
+  const kind = isOffline() ? 'network' : failureKind(err);
+  retryTimer = window.setTimeout(() => void run(), retryDelay(kind, failStreak));
 }
 
 // ── telling the person ───────────────────────────────────────────────────────
@@ -255,7 +271,7 @@ function flush(): Promise<void> {
   flushing = (async () => {
     try {
       await upload();
-      retryMs = 5000;
+      failStreak = 0;
       setStatus('synced');
     } catch (err) {
       onOffline(err);
@@ -268,9 +284,9 @@ function flush(): Promise<void> {
   return flushing;
 }
 
-function scheduleFlush(ms = 800) {
-  window.clearTimeout(flushTimer);
-  flushTimer = window.setTimeout(() => void flush(), ms);
+const flushSoon = createCoalescer(() => void flush(), { wait: FLUSH_WAIT_MS, maxWait: FLUSH_MAX_MS });
+function scheduleFlush(ms = FLUSH_WAIT_MS) {
+  flushSoon.schedule(ms);
 }
 
 // ── download ─────────────────────────────────────────────────────────────────
@@ -325,15 +341,27 @@ function onRealtime(table: 'notebooks' | 'notes', row: unknown) {
   }
 }
 
-/** Pull then push. `full` on sign-in / start; incremental otherwise. */
-async function run(full = false): Promise<void> {
+/** Pull then push. `full` on sign-in / start; incremental otherwise (and an incremental run asked for while one is under way joins it). */
+function run(full = false): Promise<void> {
+  if (!full && running) return running;
+  const p = runOnce(full).finally(() => {
+    if (running === p) running = null;
+  });
+  running = p;
+  return p;
+}
+
+async function runOnce(full: boolean): Promise<void> {
   if (halted || !supabase || !userId) return;
   try {
     guard();
     setStatus('syncing');
     await pull(full || state.cursor === null);
     await flush();
-    if (pendingCount(state) === 0) setStatus('synced');
+    if (pendingCount(state) === 0) {
+      failStreak = 0; // (a pull that worked with nothing to send: the last failure is over)
+      setStatus('synced');
+    }
   } catch (err) {
     onOffline(err);
   }
@@ -348,20 +376,23 @@ function connect(id: string) {
   persist();
   void run(true);
   if (!supabase) return;
-  channel = supabase
-    .channel(`notes:${id}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'notebooks', filter: `owner_id=eq.${id}` }, (p) => onRealtime('notebooks', p.new))
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'notes', filter: `owner_id=eq.${id}` }, (p) => onRealtime('notes', p.new))
-    .subscribe((s) => {
-      if (s === 'SUBSCRIBED' && Date.now() - lastPull > 5000) void run(false); // catch up on anything missed while connecting
-    });
+  // Optional stream (shared "core" channel, closed while the page is hidden for a minute): coming back — or going live after the
+  // first pull — catches up with one incremental pull, which is a no-op when nothing changed.
+  const catchUp = () => {
+    if (Date.now() - lastPull > 5000) void run(false);
+  };
+  const opts = { onOpen: catchUp, onResume: () => void run(false) };
+  unlisten = [
+    realtimeHub.listen<{ new: unknown }>('core', { event: '*', table: 'notebooks', filter: `owner_id=eq.${id}` }, (p) => onRealtime('notebooks', p.new), opts),
+    realtimeHub.listen<{ new: unknown }>('core', { event: '*', table: 'notes', filter: `owner_id=eq.${id}` }, (p) => onRealtime('notes', p.new), opts),
+  ];
 }
 
 function disconnect() {
-  window.clearTimeout(flushTimer);
+  flushSoon.cancel();
   window.clearTimeout(retryTimer);
-  if (channel && supabase) void supabase.removeChannel(channel);
-  channel = null;
+  for (const off of unlisten) off();
+  unlisten = [];
   userId = null;
   setStatus('idle');
 }
@@ -374,7 +405,7 @@ export function haltNotesSync(): void {
 
 /** Upload everything pending now (used before signing out). Resolves when done or failed. */
 export async function flushNotesNow(): Promise<void> {
-  window.clearTimeout(flushTimer);
+  flushSoon.cancel();
   if (leader) await flush();
 }
 
@@ -410,7 +441,7 @@ function runEngine() {
 
   window.addEventListener('online', () => void run(false));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && userId && Date.now() - lastPull > 30_000) void run(false);
+    if (document.visibilityState === 'visible' && userId && Date.now() - lastPull > 120_000) void run(false);
   });
 }
 

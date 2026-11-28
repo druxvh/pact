@@ -20,6 +20,8 @@ const loaders: Record<Section, () => Promise<{ default: ComponentType }>> = {
   chat: () => import('@/features/chat/ChatView').then((m) => ({ default: m.ChatView })),
   party: () => import('@/features/party/PartyView').then((m) => ({ default: m.PartyView })),
   settings: () => import('@/features/settings/SettingsView').then((m) => ({ default: m.SettingsView })),
+  // the owner's dashboard: not prefetched below (nobody else ever needs it); it checks for itself that the account may see it
+  admin: () => import('@/features/admin/AdminView').then((m) => ({ default: m.AdminView })),
 };
 
 const views = Object.fromEntries((Object.keys(loaders) as Section[]).map((id) => [id, lazy(loaders[id])])) as Record<
@@ -36,11 +38,14 @@ export default function App() {
   const section = useNavStore((s) => s.section);
   const View = views[section];
   const status = useAuthStore((s) => s.status);
-  const locked = needsAccount(section) && status !== 'signedIn';
+  // (the admin page decides for itself — it never shows a sign-in prompt: to anyone it isn't for, it is simply not there)
+  const locked = needsAccount(section) && status !== 'signedIn' && section !== 'admin';
 
   useEffect(() => {
     const idle = (window as Window & { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback;
-    const prefetch = () => Object.values(loaders).forEach((load) => void load());
+    const prefetch = () => {
+      for (const [id, load] of Object.entries(loaders)) if (id !== 'admin') void load();
+    };
     if (idle) idle(prefetch);
     else window.setTimeout(prefetch, 1500);
   }, []);

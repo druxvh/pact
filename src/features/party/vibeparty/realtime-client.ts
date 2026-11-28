@@ -8,6 +8,12 @@
  * and everyone else behaves exactly as they did towards the relay. The controller (controller.ts) can't tell the difference:
  * it hands this class `ClientMessage`s and receives `ServerMessage`s.
  *
+ * ── Realtime budget ────────────────────────────────────────────────────────────────────────────────────────────────────
+ * This channel is deliberately NOT parked when the page is hidden (see lib/supabase/realtimeGate.ts, which closes the app's other
+ * optional channels after a minute in the background): a member that drops out of Presence loses the hub role and stalls the room
+ * for everyone. It exists only while the person is in a party (a `Link` per room, removed when they leave), so a tab that isn't in a
+ * party holds none; one party costs exactly one channel.
+ *
  * ── The hub ────────────────────────────────────────────────────────────────────────────────────────────────────────────
  * A member claims the role by tracking `hub: true` in its Presence entry, seeding the hub from its own copy of the room (so a
  * replacement hub *continues* the room rather than resetting it). Rules, all computed from Presence so every member agrees:
@@ -32,6 +38,7 @@
 import { type Outgoing, RoomHub, type RosterEntry } from './hub.ts';
 import {
   type ClientMessage,
+  type Identity,
   LIMITS,
   type LinkReason,
   type LinkStatus,
@@ -42,7 +49,7 @@ import {
   topicFor,
   WIRE,
 } from './protocol.ts';
-import { cleanId, jsonBytes, parseClientEnvelope, parsePresenceMeta, parseServerEnvelope } from './sanitize.ts';
+import { cleanId, jsonBytes, makeIdentity, parseClientEnvelope, parsePresenceMeta, parseServerEnvelope } from './sanitize.ts';
 
 // ── what the controller sees ─────────────────────────────────────────────────
 
@@ -165,8 +172,8 @@ type Entry = PresenceMeta & { clientId: string };
 
 type Link = {
   room: string;
-  /** Local peers (one per YouTube tab in this browser) → display name. */
-  peers: Map<string, string>;
+  /** Local peers (one per YouTube tab in this browser) → how they appear (the signed-in account's name, @username and picture). */
+  peers: Map<string, Identity>;
   channel: ChannelLike | null;
   /** Bumped whenever the channel is replaced, so callbacks of an old one are ignored. */
   gen: number;
@@ -314,7 +321,7 @@ export class RealtimeTransport implements Transport {
 
   send(msg: ClientMessage): boolean {
     if (msg.t === 'join') {
-      this.joinPeer(msg.room, msg.peerId, msg.name);
+      this.joinPeer(msg.room, msg.peerId, makeIdentity(msg.name, msg.username, msg.avatar));
       return true;
     }
     if (msg.t === 'leave') {
@@ -342,19 +349,20 @@ export class RealtimeTransport implements Transport {
 
   // ── membership ─────────────────────────────────────────────────────────────
 
-  private joinPeer(room: string, peerId: string, name: string): void {
+  private joinPeer(room: string, peerId: string, who: Identity): void {
     let link = this.links.get(room);
     if (!link) {
       link = this.newLink(room);
       this.links.set(room, link);
-      link.peers.set(peerId, name);
+      link.peers.set(peerId, who);
       if (!this.client) return;
       if (this.session === 'out') this.setStatus(link, this.localStatus());
       else if (this.session === 'in') this.open(link);
       return;
     }
-    const changed = link.peers.get(peerId) !== name;
-    link.peers.set(peerId, name);
+    const before = link.peers.get(peerId);
+    const changed = before?.name !== who.name || before?.username !== who.username || before?.avatar !== who.avatar;
+    link.peers.set(peerId, who);
     if (changed && link.tracked) {
       void this.announce(link);
       this.deliverRoster(link);
@@ -563,7 +571,7 @@ export class RealtimeTransport implements Transport {
 
   private meta(link: Link): PresenceMeta {
     link.seq = Math.max(link.seq + 1, this.now());
-    return { v: 1, seq: link.seq, hub: link.myClaim, peers: [...link.peers].map(([id, name]) => ({ id, name })) };
+    return { v: 1, seq: link.seq, hub: link.myClaim, peers: this.ownPeers(link) };
   }
 
   /** (Re)publish our Presence entry. Resolves false if the server didn't take it. */
@@ -588,9 +596,14 @@ export class RealtimeTransport implements Transport {
     if (link.entries.some((e) => e.clientId === this.me)) this.evaluate(link);
   }
 
+  /** This browser's peers as members see them. */
+  private ownPeers(link: Link): PeerInfo[] {
+    return [...link.peers].map(([id, who]) => ({ id, ...who }));
+  }
+
   /** Entries for the hub: what Presence says, with our own peers always current. */
   private rosterEntries(link: Link): RosterEntry[] {
-    const own: RosterEntry = { clientId: this.me, peers: [...link.peers].map(([id, name]) => ({ id, name })) };
+    const own: RosterEntry = { clientId: this.me, peers: this.ownPeers(link) };
     return [...link.entries.filter((e) => e.clientId !== this.me).map((e) => ({ clientId: e.clientId, peers: e.peers })), own].sort((a, b) =>
       a.clientId < b.clientId ? -1 : a.clientId > b.clientId ? 1 : 0,
     );
@@ -697,7 +710,7 @@ export class RealtimeTransport implements Transport {
     }
     // Ask the hub for the room as it sees it, so we end up with the hub's version rather than our own.
     const first = link.peers.entries().next().value;
-    if (first) this.publishClient(link, { t: 'join', room: link.room, peerId: first[0], name: first[1] });
+    if (first) this.publishClient(link, { t: 'join', room: link.room, peerId: first[0], ...first[1] });
     this.flushOutbox(link);
     this.tickPing(link);
   }

@@ -9,6 +9,7 @@
 
 import { clearCaptures } from '@/features/camera/gallery';
 import { botReply, typingDuration } from '@/features/chat/bots';
+import { gifUrl, snippet } from '@/features/chat/gif';
 import { clearBlobs } from '@/features/chat/idb';
 import { useChatStore } from '@/features/chat/store';
 import type { Attachment, Message } from '@/features/chat/types';
@@ -64,7 +65,7 @@ function deliver(conversationId: string, personId: string, body: string) {
   const conv = chat.conversations.find((c) => c.id === conversationId);
   useNotificationStore.getState().add({
     title: conv?.kind === 'group' ? `${p?.displayName ?? 'Someone'} in ${conv.name}` : (p?.displayName ?? 'New message'),
-    body,
+    body: snippet(body),
     kind: 'chat',
     link: { section: 'chat', sub: conversationId },
   });
@@ -94,7 +95,7 @@ function scheduleReplies(msg: Message) {
 
   const responders = conv.kind === 'dm' ? online : [...online].sort(() => Math.random() - 0.5).slice(0, Math.random() < 0.4 ? 2 : 1);
   responders.forEach((p, i) => {
-    const reply = botReply(p.id, msg.body, { hasAttachment: Boolean(msg.attachments?.length) });
+    const reply = botReply(p.id, msg.body, { hasAttachment: Boolean(msg.attachments?.length) || gifUrl(msg.body) !== null });
     typeThenDeliver(conv.id, p.id, reply, wait(500, 700) + i * 1500);
   });
 
@@ -366,12 +367,28 @@ export function importBackup(backup: Backup) {
   }
 }
 
+/**
+ * Persisted keys that are in no backup but still belong to "Erase everything" (the sign-in, device owner and analytics id are handled elsewhere).
+ * 'pact-flags' (the owner's remote feature switches) is deliberately not here: it is server configuration, and wiping it would switch a paused feature
+ * back on until the next read.
+ */
+export const ERASE_EXTRA_KEYS = [
+  'pact-camera',
+  'pact-discover-cache',
+  'pact-nowplaying', // detecting music is a choice of this device: an erase must switch it off (the page re-mirrors it to the service worker)
+  'pact-activity-seen',
+  'pact-community-prefs',
+  'pact-community-last',
+  'pact-chat-tab',
+  'pact-party-client',
+] as const;
+
 /** Wipe all pact data on this device (the caller reloads afterwards). */
 export async function resetAllData() {
   for (const key of STORAGE_KEYS) localStorage.removeItem(key);
   localStorage.removeItem(SYNC_STATE_KEY);
   localStorage.removeItem(BOOT_KEY);
-  // not part of a backup, but not something to leave behind either
-  for (const key of ['pact-camera', 'pact-discover-cache']) localStorage.removeItem(key);
+  // not part of a backup, but not something to leave behind either (a test — storageLifecycle.test.ts — keeps this list complete)
+  for (const key of ERASE_EXTRA_KEYS) localStorage.removeItem(key);
   await Promise.all([clearBlobs().catch(() => {}), clearAssets().catch(() => {}), clearCaptures().catch(() => {})]);
 }

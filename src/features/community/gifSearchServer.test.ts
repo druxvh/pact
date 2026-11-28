@@ -59,9 +59,9 @@ describe('gif-search: request building', () => {
 });
 
 describe('gif-search: response parsing', () => {
-  it('maps an item: animated WebP to post, a small WebP as the preview, the slug as id', () => {
+  it('maps an item: animated WebP (medium rendition) to post, a small WebP as the preview, the slug as id', () => {
     const p = parseKlipy(page([item('cat-1')]), 1);
-    expect(p.gifs).toEqual([{ id: 'cat-1', title: 'Title cat-1', url: `${H}/cat-1-hd.webp`, preview: `${H}/cat-1-sm.webp`, width: 200, height: 208 }]);
+    expect(p.gifs).toEqual([{ id: 'cat-1', title: 'Title cat-1', url: `${H}/cat-1-md.webp`, preview: `${H}/cat-1-sm.webp`, width: 200, height: 208 }]);
     expect(p.next).toBe('2');
   });
 

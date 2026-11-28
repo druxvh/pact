@@ -1,7 +1,9 @@
 import { Pencil, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, Segmented } from '@/components/ui';
+import { BlockedPeopleRow } from '@/features/blocks/BlockedPeople';
 import { SettingsRow } from '@/features/settings/ui';
+import { FeatureOffNote, useFlag } from '@/lib/flags';
 import { notify } from '@/lib/toast';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { explainError, snippet, timeLeft } from './describe';
@@ -18,10 +20,26 @@ const NOTES_NOTE: Record<Visibility, string> = {
 };
 
 /**
- * The "Notes" controls, as two rows of the Profile section (right under Now playing): who may see your notes, and your current note
- * (with a button to add or change it). When the database update behind notes hasn't been applied, they say so instead of failing.
+ * The "Notes" controls, as three rows of the Profile section (right under Now playing): who may see your notes, your current note
+ * (with a button to add or change it), and the people you muted or blocked. When the database update behind them hasn't been applied,
+ * they say so instead of failing.
  */
 export function ActivitySettings() {
+  const on = useFlag('activity');
+  // Switched off by the owner (lib/flags): one row says so, and nothing is loaded. Muting and blocking people is not part of Activity, so it stays.
+  if (!on)
+    return (
+      <>
+        <SettingsRow label="Notes" description="Share a short note — and a song — for 24 hours.">
+          <FeatureOffNote flag="activity" className="max-w-56 text-right" />
+        </SettingsRow>
+        <BlockedPeopleRow />
+      </>
+    );
+  return <ActivitySettingsRows />;
+}
+
+function ActivitySettingsRows() {
   const signedIn = useAuthStore(selectSignedIn);
   const mine = useActivityStore((s) => s.mine);
   const now = useNow(60_000);
@@ -79,6 +97,7 @@ export function ActivitySettings() {
           {mine.note ? 'Edit note' : 'Add note'}
         </Button>
       </SettingsRow>
+      <BlockedPeopleRow />
     </>
   );
 }

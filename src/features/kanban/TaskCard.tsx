@@ -49,6 +49,7 @@ export function SortableTaskCard({ task, index, assignee, dragDisabled, onOpen, 
     <div
       ref={ref}
       data-dragging={isDragging || undefined}
+      data-overdue={due?.tone === 'overdue' || undefined}
       onClick={() => Date.now() - draggedAt.current > 200 && onOpen(task.id)}
       className={cn(
         'group relative cursor-grab select-none rounded-lg border bg-card p-3 shadow-xs active:cursor-grabbing',

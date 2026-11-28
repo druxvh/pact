@@ -1,0 +1,45 @@
+{
+  "_readme": "The audited permission surface of each build target. `bun run release:check` and scripts/release/permissionAudit.test.ts compare the BUILT manifest with this file, so a new permission, host or content-script match can never slip in unnoticed: to add one, audit it (BUILD.md -> Permissions: where it is used and why nothing narrower works), then change this file in the same commit. Lists are compared as sets.",
+  "chrome-mv3": {
+    "permissions": ["alarms", "favicon", "identity", "notifications", "offscreen", "scripting", "search", "storage", "topSites"],
+    "host_permissions": ["https://www.youtube.com/*"],
+    "optional_permissions": [],
+    "optional_host_permissions": [
+      "https://music.apple.com/*",
+      "https://music.youtube.com/*",
+      "https://open.spotify.com/*",
+      "https://soundcloud.com/*",
+      "https://tidal.com/*",
+      "https://www.deezer.com/*"
+    ],
+    "content_script_matches": ["https://www.youtube.com/*"]
+  },
+  "edge-mv3": {
+    "permissions": ["alarms", "favicon", "identity", "notifications", "offscreen", "scripting", "search", "storage", "topSites"],
+    "host_permissions": ["https://www.youtube.com/*"],
+    "optional_permissions": [],
+    "optional_host_permissions": [
+      "https://music.apple.com/*",
+      "https://music.youtube.com/*",
+      "https://open.spotify.com/*",
+      "https://soundcloud.com/*",
+      "https://tidal.com/*",
+      "https://www.deezer.com/*"
+    ],
+    "content_script_matches": ["https://www.youtube.com/*"]
+  },
+  "firefox-mv2": {
+    "permissions": ["alarms", "https://www.youtube.com/*", "identity", "notifications", "search", "storage", "topSites"],
+    "host_permissions": [],
+    "optional_permissions": [
+      "https://music.apple.com/*",
+      "https://music.youtube.com/*",
+      "https://open.spotify.com/*",
+      "https://soundcloud.com/*",
+      "https://tidal.com/*",
+      "https://www.deezer.com/*"
+    ],
+    "optional_host_permissions": [],
+    "content_script_matches": ["https://www.youtube.com/*"]
+  }
+}

@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AnalogClock } from '@/features/home/AnalogClock';
+import { ClockFrame } from '@/features/home/ClockFrame';
+import { DotWallClock } from '@/features/home/DotWallClock';
+import { clockRoom } from '@/features/home/dotClock';
+import { GrindDigits } from '@/features/home/GrindDigits';
 import { useHomeLayoutStore } from '@/features/home/layout';
 import { TimeGlyph } from '@/features/home/TimeGlyph';
 import { useAppearanceStore } from '@/store/useAppearanceStore';
@@ -76,6 +80,9 @@ export function Clock() {
   const wantSeconds = useHomeLayoutStore((s) => s.layout.showSeconds);
   const showSeconds = wantSeconds && (style === 'digital' || style === 'analog');
   const now = useNow(showSeconds);
+  // Dot Matrix draws its own clock: a wall clock of dots (see DotWallClock). It stands in for both the digital and the analog Home clock.
+  const dotMatrix = useAppearanceStore((s) => s.style === 'dotmatrix');
+  const room = useHomeLayoutStore((s) => clockRoom({ widgets: s.layout.widgets.length, search: s.layout.showSearch, shortcuts: s.layout.showShortcuts }));
 
   const hour12 = clock === 'auto' ? undefined : clock === '12h';
   const parts = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', hour12 }).formatToParts(now);
@@ -85,48 +92,73 @@ export function Clock() {
   const seconds = String(now.getSeconds()).padStart(2, '0');
   const spoken = `${hour}:${minute}${period ? ` ${period}` : ''}`;
 
-  if (style === 'none') return <DateLine now={now} className="text-center text-xl font-light tracking-tight text-muted-foreground sm:text-2xl" />;
+  if (style === 'none') {
+    return (
+      <ClockFrame>
+        <DateLine now={now} className="text-center text-xl font-light tracking-tight text-muted-foreground sm:text-2xl" />
+      </ClockFrame>
+    );
+  }
+
+  if (dotMatrix && (style === 'digital' || style === 'analog')) {
+    const digital = style === 'digital';
+    return (
+      <ClockFrame>
+        <div className="flex flex-col items-center gap-4 text-center">
+          {/* the digital clock is the page's heading; its dial and digits are pictures of it */}
+          {digital && <h1 className="sr-only">{spoken}</h1>}
+          <DotWallClock now={now} showSeconds={showSeconds} hour12={period !== undefined} readout={digital} label={spoken} room={room} />
+          <DateLine now={now} className="text-[15px] text-muted-foreground" />
+        </div>
+      </ClockFrame>
+    );
+  }
 
   if (style === 'analog') {
     return (
-      <div className="flex flex-col items-center gap-4 text-center">
-        <AnalogClock now={now} showSeconds={showSeconds} label={spoken} />
-        <DateLine now={now} className="text-[15px] text-muted-foreground" />
-      </div>
+      <ClockFrame>
+        <div className="flex flex-col items-center gap-4 text-center">
+          <AnalogClock now={now} showSeconds={showSeconds} label={spoken} />
+          <DateLine now={now} className="text-[15px] text-muted-foreground" />
+        </div>
+      </ClockFrame>
     );
   }
 
   const compact = style === 'compact';
   return (
-    <div className="text-center">
-      <h1 data-display className="tabular flex items-baseline justify-center gap-2 font-light leading-none tracking-tighter">
-        <span className={compact ? 'text-[clamp(44px,7vw,64px)]' : 'text-[clamp(64px,11vw,112px)]'}>
-          <span className="sr-only">{spoken}</span>
-          <span aria-hidden="true">
-            {hour}
-            <span className="mx-[0.04em] animate-pulse text-brand-text/80 [animation-duration:2s]">:</span>
-            {minute}
-            {showSeconds && !compact && (
-              <span className="ml-[0.12em] align-baseline text-[0.36em] font-normal text-muted-foreground">
-                <span className="mr-[0.04em] opacity-60">:</span>
-                {seconds}
-              </span>
-            )}
+    <ClockFrame>
+      <div className="text-center">
+        <h1 data-display className="tabular flex items-baseline justify-center gap-2 font-light leading-none tracking-tighter">
+          <span className={compact ? 'text-[clamp(44px,7vw,64px)]' : 'text-[clamp(64px,11vw,112px)]'}>
+            <span className="sr-only">{spoken}</span>
+            <span aria-hidden="true">
+              <GrindDigits text={hour} />
+              <span className="mx-[0.04em] animate-pulse text-brand-text/80 [animation-duration:2s]">:</span>
+              <GrindDigits text={minute} />
+              {showSeconds && !compact && (
+                <span className="ml-[0.12em] align-baseline text-[0.36em] font-normal text-muted-foreground">
+                  <span className="mr-[0.04em] opacity-60">:</span>
+                  <GrindDigits text={seconds} />
+                </span>
+              )}
+            </span>
           </span>
-        </span>
-        {period && (
-          <span
-            className={
-              compact
-                ? 'text-[13px] font-normal uppercase tracking-widest text-muted-foreground'
-                : 'text-[clamp(16px,2vw,24px)] font-normal uppercase tracking-widest text-muted-foreground'
-            }
-          >
-            {period}
-          </span>
-        )}
-      </h1>
-      <DateLine now={now} className={compact ? 'mt-2 text-sm text-muted-foreground' : 'mt-3 text-[15px] text-muted-foreground'} />
-    </div>
+          {period && (
+            <span
+              className={
+                compact
+                  ? // 13px on the screen at Small too (--clock-z is how much the clock frame scales)
+                    'text-[max(13px,calc(11px/var(--clock-z,1)))] font-normal uppercase tracking-widest text-muted-foreground'
+                  : 'text-[clamp(16px,2vw,24px)] font-normal uppercase tracking-widest text-muted-foreground'
+              }
+            >
+              {period}
+            </span>
+          )}
+        </h1>
+        <DateLine now={now} className={compact ? 'mt-2 text-sm text-muted-foreground' : 'mt-3 text-[15px] text-muted-foreground'} />
+      </div>
+    </ClockFrame>
   );
 }

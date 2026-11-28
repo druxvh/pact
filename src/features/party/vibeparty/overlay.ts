@@ -9,28 +9,37 @@
  * polite `log` for chat, `status`/`alert` for notices, visible focus rings, text for every state (not colour
  * alone), and `prefers-reduced-motion` support in the CSS.
  *
+ * People: everyone is shown as their pact account — name, @username and profile picture. A picture is only ever an `<img>` of an
+ * address WE built from a validated path (identity.ts `avatarSrc`), with the coloured initials underneath as the fallback while it
+ * loads and if it fails.
+ *
  * Typing safety: YouTube binds single-key shortcuts (space, k, j, l, f, m, arrows…) on the document. Because of
  * shadow-DOM event retargeting those handlers can't tell our inputs are inputs, so keystrokes typed here would
  * pause and seek the video. We stop key events at the shadow root instead.
  */
 import { generateRoomCode } from '../roomCode.ts';
+import { avatarSrc, handleOf } from './identity.ts';
 import { inviteText, lenientRoomCode } from './invite.ts';
 import overlayCss from './overlay.css?inline';
-import { type ChatMessage, LIMITS, type LinkStatus, type PeerInfo, type QueueItem, type ReactionEvent, thumbnailUrlFor } from './protocol.ts';
+import { type ChatMessage, type Identity, LIMITS, type LinkStatus, type PeerInfo, type QueueItem, type ReactionEvent, thumbnailUrlFor } from './protocol.ts';
 
 export type OverlayPrefs = { collapsed: boolean; autoFollow: boolean };
 
 export type Notice = { kind: 'ad' } | { kind: 'blocked' } | { kind: 'mismatch'; videoId: string } | { kind: 'invite'; room: string };
 
 export type OverlayCallbacks = {
-  onJoin(room: string, name: string): void;
-  /** "Watch together" on the current video: the host creates the room. */
-  onStart(name: string): void;
+  /** Join a room as the signed-in account (who that is comes from the host, not from the panel). */
+  onJoin(room: string): void;
+  /** "Watch together" on the current video: a room is made and joined. */
+  onStart(): void;
   onLeave(): void;
   /** The panel's Retry button (the connection is down and not recovering by itself). */
   onRetry(): void;
-  /** Open pact itself (to sign in) — content scripts can't open extension pages. */
-  onOpenPact(): void;
+  /**
+   * Open pact itself — content scripts can't open extension pages. Plain: to sign in. With a room: to VibeParty with that room's
+   * code filled in, where an invite can be sent to a friend.
+   */
+  onOpenPact(room?: string): void;
   onChat(text: string): void;
   onReaction(emoji: string, messageId: string | null): void;
   /** Resolves with an error message to show, or null on success. */
@@ -90,6 +99,7 @@ const ICONS = {
   retry: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
   signin: '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="m10 17 5-5-5-5"/><path d="M15 12H3"/>',
   sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
 } as const;
 
 const iconPrototypes = new Map<string, SVGSVGElement>();
@@ -113,12 +123,26 @@ function hueOf(name: string): number {
   return hash;
 }
 
-function avatar(peer: PeerInfo, you: boolean): HTMLElement {
-  const initial = Array.from(peer.name.trim())[0]?.toUpperCase() ?? '?';
-  const node = h('span', { class: `vp-avatar${you ? ' vp-avatar--you' : ''}`, title: you ? `${peer.name} (you)` : peer.name }, initial);
-  node.style.setProperty('--hue', String(hueOf(peer.name)));
+/**
+ * A person's picture: their coloured initial, with their profile picture laid over it when there is a valid one. The picture is an
+ * ordinary `<img>` of an address we built ourselves — so it can never point anywhere but our own project's `avatars` bucket — and it
+ * removes itself if it can't be loaded, which leaves the initial showing.
+ */
+function avatarEl(who: Identity, className: string, title?: string): HTMLElement {
+  const initial = Array.from(who.name.trim())[0]?.toUpperCase() ?? '?';
+  const node = h('span', { class: className, title }, initial);
+  node.style.setProperty('--hue', String(hueOf(who.name)));
+  const src = avatarSrc(who.avatar);
+  if (src) {
+    const img = h('img', { src, alt: '', loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer', draggable: 'false' });
+    img.addEventListener('error', () => img.remove());
+    node.append(img);
+  }
   return node;
 }
+
+/** "Alex (@alex)" — a name with its @username where there is one. */
+const labelOf = (p: { name: string; username?: string }): string => (p.username ? `${p.name} (${handleOf(p)})` : p.name);
 
 // ── the overlay ──────────────────────────────────────────────────────────────
 
@@ -133,18 +157,24 @@ export class VibePartyOverlay {
 
   // join view
   private roomInput!: HTMLInputElement;
-  private nameInput!: HTMLInputElement;
   private joinError!: HTMLElement;
   private startBtn!: HTMLButtonElement;
   private inviteBanner!: HTMLElement;
-  private inviteText!: HTMLElement;
+  private whoRow!: HTMLElement;
+  private signInCard!: HTMLElement;
+  private signInBtn!: HTMLButtonElement;
+  private signInWhy!: HTMLElement;
+  private joinForm!: HTMLElement;
 
   // party view
   private roomChip!: HTMLElement;
   private copyBtn!: HTMLButtonElement;
   private modeChip!: HTMLElement;
   private modeText!: HTMLElement;
-  private people!: HTMLElement;
+  private people!: HTMLButtonElement;
+  private roster!: HTMLElement;
+  private share!: HTMLElement;
+  private shareCode!: HTMLElement;
   private notice!: HTMLElement;
   private linkNotice!: HTMLElement;
   private tabs: Array<{ id: 'chat' | 'queue'; tab: HTMLButtonElement; panel: HTMLElement }> = [];
@@ -164,6 +194,11 @@ export class VibePartyOverlay {
   private toast!: HTMLElement;
 
   private selfId = '';
+  /** The signed-in account (null = signed out, or not known yet): who the panel says you'll be, or the way to sign in instead. */
+  private identity: Identity | null = null;
+  private peers: PeerInfo[] = [];
+  private rosterOpen = false;
+  private shareDismissed = false;
   private room: string | null = null;
   /** Not in a party: is the start / join panel open? (It isn't unless the person asked — pages without a party stay clean.) */
   private joinOpen = false;
@@ -194,6 +229,7 @@ export class VibePartyOverlay {
 
     (document.documentElement ?? document.body).append(this.host);
     this.applyPrefs();
+    this.renderIdentity();
     this.setRoom(null);
     this.resizeObserver = new ResizeObserver(() => this.positionIndicator());
     this.resizeObserver.observe(this.panel);
@@ -214,8 +250,18 @@ export class VibePartyOverlay {
     this.applyPrefs();
   }
 
-  setSavedName(name: string): void {
-    if (name && !this.nameInput.value) this.nameInput.value = name;
+  /** Who is signed in (`null` = nobody). The start / join panel then shows who you'll appear as — or the way to sign in. */
+  setIdentity(identity: Identity | null): void {
+    this.identity = identity;
+    if (identity) this.setSignInReason(null);
+    this.renderIdentity();
+    this.renderInvite();
+  }
+
+  /** Why the panel is asking you to sign in (e.g. "You signed out of pact, so the party ended."), in the sign-in card. */
+  setSignInReason(text: string | null): void {
+    this.signInWhy.textContent = text ?? '';
+    this.signInWhy.hidden = !text;
   }
 
   setSelf(selfId: string): void {
@@ -228,6 +274,11 @@ export class VibePartyOverlay {
     this.room = room;
     this.roomChip.textContent = room ?? '';
     this.roomChip.title = room ?? '';
+    if (changed) {
+      this.shareDismissed = false;
+      this.rosterOpen = false;
+    }
+    this.renderShare();
     if (!joined) {
       this.clearNotice();
       this.unread = 0;
@@ -247,7 +298,7 @@ export class VibePartyOverlay {
     if (this.room !== null) return;
     this.joinOpen = true;
     this.renderView();
-    requestAnimationFrame(() => (this.startBtn.disabled ? this.roomInput : this.startBtn).focus());
+    requestAnimationFrame(() => (this.identity === null ? this.signInBtn : this.startBtn.disabled ? this.roomInput : this.startBtn).focus());
   }
 
   /** Hide the start / join panel again. */
@@ -304,12 +355,21 @@ export class VibePartyOverlay {
   }
 
   setPresence(peers: PeerInfo[]): void {
+    this.peers = peers;
     const max = 5;
-    const nodes: Node[] = peers.slice(0, max).map((p) => avatar(p, p.id === this.selfId));
+    const you = (p: PeerInfo) => p.id === this.selfId;
+    const nodes: Node[] = peers
+      .slice(0, max)
+      .map((p) => avatarEl(p, `vp-avatar${you(p) ? ' vp-avatar--you' : ''}`, you(p) ? `${labelOf(p)} (you)` : labelOf(p)));
     if (peers.length > max) nodes.push(h('span', { class: 'vp-avatar vp-avatar--more' }, `+${peers.length - max}`));
-    nodes.push(h('span', { class: 'vp-people-label' }, peers.length === 1 ? 'Just you here' : `${peers.length} here`));
+    nodes.push(
+      h('span', { class: 'vp-people-label' }, peers.length === 0 ? 'Nobody here yet' : peers.length === 1 ? 'Just you here' : `${peers.length} here`),
+      icon('chevron'),
+    );
     this.people.replaceChildren(...nodes);
-    this.people.setAttribute('aria-label', `In this party: ${peers.map((p) => (p.id === this.selfId ? `${p.name} (you)` : p.name)).join(', ')}`);
+    this.people.setAttribute('aria-label', `In this party: ${peers.map((p) => (you(p) ? `${labelOf(p)} (you)` : labelOf(p))).join(', ')}. Show who is here`);
+    this.renderRoster();
+    this.renderShare();
     if (this.fab) this.fab.title = `VibeParty · ${peers.length} here`;
   }
 
@@ -361,11 +421,7 @@ export class VibePartyOverlay {
         h(
           'div',
           { class: 'vp-notice-actions' },
-          h(
-            'button',
-            { class: 'vp-btn vp-btn--primary vp-btn--sm', type: 'button', onclick: () => this.cb.onJoin(notice.room, this.nameInput.value.trim() || 'guest') },
-            'Switch party',
-          ),
+          h('button', { class: 'vp-btn vp-btn--primary vp-btn--sm', type: 'button', onclick: () => this.cb.onJoin(notice.room) }, 'Switch party'),
           h('button', { class: 'vp-btn vp-btn--ghost vp-btn--sm', type: 'button', onclick: () => this.clearNotice('invite') }, 'Stay here'),
         ),
       );
@@ -492,7 +548,7 @@ export class VibePartyOverlay {
     const actions = h('div', { class: 'vp-notice-actions' });
     let text: string | null = null;
     if (link.mode === 'local' && reason === 'signed-out') {
-      text = 'Only this browser is in the party. Sign in to pact to invite friends on other computers.';
+      text = 'You’re signed out of pact, so only this browser is in the party. Sign in to bring friends in from other computers.';
       actions.append(
         h('button', { class: 'vp-btn vp-btn--primary vp-btn--sm', type: 'button', onclick: () => this.cb.onOpenPact() }, icon('signin'), 'Sign in to pact'),
       );
@@ -538,49 +594,21 @@ export class VibePartyOverlay {
         this.joinError.textContent = '';
       },
     });
-    this.nameInput = h('input', {
-      class: 'vp-input',
-      id: 'vp-name',
-      type: 'text',
-      placeholder: 'How should friends see you?',
-      maxlength: LIMITS.name,
-      autocomplete: 'nickname',
-    });
     this.joinError = h('p', { class: 'vp-error', role: 'alert' });
 
-    const name = () => this.nameInput.value.trim() || 'guest';
-    const submit = () => {
-      const code = lenientRoomCode(this.roomInput.value);
-      if (!code) {
-        this.roomInput.setAttribute('aria-invalid', 'true');
-        this.joinError.textContent = 'Room codes are 4–32 letters, numbers and dashes.';
-        this.roomInput.focus();
-        return;
-      }
-      this.cb.onJoin(code, name());
-    };
-    const onEnter = (e: Event) => {
+    this.roomInput.addEventListener('keydown', (e) => {
       const ke = e as KeyboardEvent;
-      if (ke.key === 'Enter' && !ke.isComposing) submit();
-    };
-    this.roomInput.addEventListener('keydown', onEnter);
-    this.nameInput.addEventListener('keydown', onEnter);
+      if (ke.key === 'Enter' && !ke.isComposing) this.submitJoin();
+    });
 
     this.startBtn = h(
       'button',
-      { class: 'vp-btn vp-btn--primary vp-btn--block vp-start', type: 'button', onclick: () => this.cb.onStart(name()) },
+      { class: 'vp-btn vp-btn--primary vp-btn--block vp-start', type: 'button', onclick: () => this.cb.onStart() },
       icon('disc'),
       'Start a party for this video',
     );
 
-    this.inviteText = h('span', {});
-    this.inviteBanner = h(
-      'div',
-      { class: 'vp-invite', hidden: true, role: 'status' },
-      icon('sparkles'),
-      this.inviteText,
-      h('button', { class: 'vp-btn vp-btn--primary vp-btn--sm', type: 'button', onclick: submit }, 'Join party'),
-    );
+    this.inviteBanner = h('div', { class: 'vp-invite', hidden: true, role: 'status' });
 
     const create = h(
       'button',
@@ -598,6 +626,39 @@ export class VibePartyOverlay {
       'New',
     );
 
+    // Who you'll be: the account, never a name typed here.
+    this.whoRow = h('div', { class: 'vp-who', hidden: true });
+
+    this.joinForm = h(
+      'div',
+      { class: 'vp-join-form', hidden: true },
+      this.whoRow,
+      this.startBtn,
+      h('p', { class: 'vp-hint' }, 'You get a link to send. Friends need pact and an account to join from their own computer.'),
+      h('div', { class: 'vp-or', role: 'presentation' }, h('span', {}, 'or join one')),
+      h('label', { class: 'vp-label vp-label--first', for: 'vp-room' }, 'Room code or invite link'),
+      h('div', { class: 'vp-row' }, this.roomInput, create),
+      this.joinError,
+      h('button', { class: 'vp-btn vp-btn--block vp-submit', type: 'button', onclick: () => this.submitJoin() }, 'Join party'),
+    );
+
+    // Signed out: a party needs an account (it is who your friends see), so offer the way in rather than the form.
+    this.signInBtn = h(
+      'button',
+      { class: 'vp-btn vp-btn--primary vp-btn--block', type: 'button', onclick: () => this.cb.onOpenPact() },
+      icon('signin'),
+      'Open pact to sign in',
+    );
+    this.signInWhy = h('p', { class: 'vp-signin-why', role: 'status', hidden: true });
+    this.signInCard = h(
+      'div',
+      { class: 'vp-signin' },
+      h('p', { class: 'vp-signin-title' }, 'Sign in to use VibeParty'),
+      this.signInWhy,
+      h('p', { class: 'vp-hint vp-signin-text' }, 'Parties use your pact account, so friends see your name and picture. Sign in, then come back to this page.'),
+      this.signInBtn,
+    );
+
     return h(
       'section',
       { class: 'vp-join', 'aria-label': 'Start or join a party' },
@@ -608,20 +669,79 @@ export class VibePartyOverlay {
         h('div', {}, h('h2', { class: 'vp-h' }, 'Watch together'), h('p', { class: 'vp-sub' }, 'Synced playback, chat and a shared queue.')),
       ),
       this.inviteBanner,
-      this.startBtn,
-      h('p', { class: 'vp-hint' }, 'You get a link to send. Friends need pact and an account to join from their own computer.'),
-      h('div', { class: 'vp-or', role: 'presentation' }, h('span', {}, 'or join one')),
-      h('label', { class: 'vp-label vp-label--first', for: 'vp-room' }, 'Room code or invite link'),
-      h('div', { class: 'vp-row' }, this.roomInput, create),
-      h('label', { class: 'vp-label', for: 'vp-name' }, 'Your name'),
-      this.nameInput,
-      this.joinError,
-      h('button', { class: 'vp-btn vp-btn--block vp-submit', type: 'button', onclick: submit }, 'Join party'),
+      this.signInCard,
+      this.joinForm,
     );
   }
 
+  /** The room field's content, validated, then handed to the host. Signed out, it sends the person to sign in instead. */
+  private submitJoin(): void {
+    if (this.identity === null) {
+      this.cb.onOpenPact();
+      return;
+    }
+    const code = lenientRoomCode(this.roomInput.value);
+    if (!code) {
+      this.roomInput.setAttribute('aria-invalid', 'true');
+      this.joinError.textContent = 'Room codes are 4–32 letters, numbers and dashes.';
+      this.roomInput.focus();
+      return;
+    }
+    this.cb.onJoin(code);
+  }
+
   private buildParty(): HTMLElement {
-    this.people = h('div', { class: 'vp-people', role: 'group' });
+    this.people = h('button', {
+      class: 'vp-people',
+      type: 'button',
+      'aria-label': 'Who is here',
+      'aria-expanded': 'false',
+      'aria-controls': 'vp-roster',
+      onclick: () => {
+        this.rosterOpen = !this.rosterOpen;
+        this.renderRoster();
+      },
+    });
+    this.roster = h('ul', { class: 'vp-roster', id: 'vp-roster', 'aria-label': 'People in this party', hidden: true });
+
+    // "Invite a friend" — while you are the only one here: the code, a copy button, and the way to send it from pact.
+    this.shareCode = h('code', { class: 'vp-share-code vp-mono' });
+    this.share = h(
+      'div',
+      { class: 'vp-share', hidden: true },
+      h('p', { class: 'vp-share-title' }, 'Invite a friend to watch with you'),
+      this.shareCode,
+      h(
+        'div',
+        { class: 'vp-share-row' },
+        h('button', { class: 'vp-btn vp-btn--primary vp-btn--sm', type: 'button', onclick: () => void this.copyInvite() }, icon('link'), 'Copy invite'),
+        h(
+          'button',
+          {
+            class: 'vp-btn vp-btn--sm',
+            type: 'button',
+            title: 'Opens pact, where you can send it to a friend',
+            onclick: () => this.cb.onOpenPact(this.room ?? undefined),
+          },
+          icon('send'),
+          'Send in pact',
+        ),
+      ),
+      h(
+        'button',
+        {
+          class: 'vp-icon-btn vp-share-x',
+          type: 'button',
+          'aria-label': 'Hide this',
+          title: 'Hide',
+          onclick: () => {
+            this.shareDismissed = true;
+            this.renderShare();
+          },
+        },
+        icon('x'),
+      ),
+    );
 
     // tabs
     this.chatDot = h('span', { class: 'vp-dot vp-dot--inline', hidden: true });
@@ -669,7 +789,7 @@ export class VibePartyOverlay {
     });
     const footer = h('footer', { class: 'vp-footer' }, h('span', {}, 'Follow the party’s video automatically'), this.followSwitch);
 
-    return h('section', { class: 'vp-party', 'aria-label': 'Party' }, this.people, tablist, chatPane, queuePane, footer);
+    return h('section', { class: 'vp-party', 'aria-label': 'Party' }, this.people, this.roster, this.share, tablist, chatPane, queuePane, footer);
   }
 
   private buildChat(): HTMLElement {
@@ -876,7 +996,65 @@ export class VibePartyOverlay {
   private renderInvite(): void {
     const room = this.inviteRoom;
     this.inviteBanner.hidden = room === null;
-    this.inviteText.textContent = room === null ? '' : `You’re invited to a party (${room}).`;
+    if (room === null) {
+      this.inviteBanner.replaceChildren();
+      return;
+    }
+    // Signed out there is no button here: the sign-in card right below this banner is the one place to act.
+    this.inviteBanner.replaceChildren(
+      icon('sparkles'),
+      h('span', {}, this.identity ? `You’re invited to a party (${room}).` : `You’re invited to a party (${room}). Sign in to join it.`),
+      ...(this.identity ? [h('button', { class: 'vp-btn vp-btn--primary vp-btn--sm', type: 'button', onclick: () => this.submitJoin() }, 'Join party')] : []),
+    );
+  }
+
+  /** Signed in: who you'll appear as and the form. Signed out: the way to sign in. */
+  private renderIdentity(): void {
+    const who = this.identity;
+    this.signInCard.hidden = who !== null;
+    this.joinForm.hidden = who === null;
+    this.whoRow.hidden = who === null;
+    this.whoRow.replaceChildren(
+      ...(who
+        ? [
+            avatarEl(who, 'vp-avatar vp-avatar--row'),
+            h(
+              'div',
+              { class: 'vp-who-text' },
+              h('span', { class: 'vp-who-label' }, 'You’ll appear as'),
+              h('span', { class: 'vp-who-name' }, who.name, who.username ? h('span', { class: 'vp-who-handle' }, handleOf(who)) : null),
+            ),
+          ]
+        : []),
+    );
+  }
+
+  private renderRoster(): void {
+    this.roster.replaceChildren(
+      ...this.peers.map((p) =>
+        h(
+          'li',
+          { class: 'vp-member' },
+          avatarEl(p, 'vp-avatar vp-avatar--row'),
+          h(
+            'div',
+            { class: 'vp-member-text' },
+            h('span', { class: 'vp-member-name' }, p.name, p.id === this.selfId ? h('span', { class: 'vp-you' }, 'you') : null),
+            p.username ? h('span', { class: 'vp-member-handle' }, handleOf(p)) : null,
+          ),
+        ),
+      ),
+    );
+    const open = this.rosterOpen && this.peers.length > 0;
+    this.roster.hidden = !open;
+    this.people.setAttribute('aria-expanded', String(open));
+    this.people.dataset.open = String(open);
+  }
+
+  /** The invite card shows while you are the only one in the room (and until you hide it). */
+  private renderShare(): void {
+    this.shareCode.textContent = this.room ?? '';
+    this.share.hidden = !(this.room !== null && this.peers.length <= 1 && !this.shareDismissed);
   }
 
   // ── chat ───────────────────────────────────────────────────────────────────
@@ -887,18 +1065,26 @@ export class VibePartyOverlay {
     const grouped = this.lastMsg !== null && this.lastMsg.peerId === m.peerId && m.at - this.lastMsg.at < GROUP_GAP_MS;
     this.lastMsg = m;
 
+    // A group of messages from one person shows their picture once, beside the first; the rest line up under it.
+    const picture = grouped ? h('span', { class: 'vp-msg-pic', 'aria-hidden': 'true' }) : avatarEl(m, 'vp-avatar vp-avatar--chat vp-msg-pic', labelOf(m));
     const el = h(
       'div',
       { class: `vp-msg${mine ? ' vp-msg--mine' : ''}${grouped ? ' vp-msg--grouped' : ''}${animate ? ' vp-msg--new' : ''}`, 'data-message-id': m.id },
-      grouped
-        ? null
-        : h(
-            'div',
-            { class: 'vp-msg-head' },
-            h('span', { class: 'vp-msg-name' }, mine ? 'You' : m.name),
-            h('time', { datetime: new Date(m.at).toISOString() }, clock(m.at)),
-          ),
-      h('div', { class: 'vp-msg-text' }, m.text),
+      picture,
+      h(
+        'div',
+        { class: 'vp-msg-body' },
+        grouped
+          ? null
+          : h(
+              'div',
+              { class: 'vp-msg-head' },
+              h('span', { class: 'vp-msg-name' }, mine ? 'You' : m.name),
+              !mine && m.username ? h('span', { class: 'vp-msg-handle' }, handleOf(m)) : null,
+              h('time', { datetime: new Date(m.at).toISOString() }, clock(m.at)),
+            ),
+        h('div', { class: 'vp-msg-text' }, m.text),
+      ),
     );
     el.addEventListener('dblclick', () => this.sendReaction('❤️', m.id, el));
     this.log.append(el);

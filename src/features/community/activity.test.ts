@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { gifUrl } from './links';
 import { MemoryServer } from './memoryApi';
 import { attachmentPaths, listAllFiles, removeInBatches, type StorageEntry } from './storageCleanup';
 import { communityUnread, createCommunityStore } from './store';
-import { activeTypers, TYPING_TTL_MS, typingLabel } from './typing';
+import { activeTypers, TYPING_ANNOUNCE_MS, TYPING_TTL_MS, typingLabel } from './typing';
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -130,18 +130,33 @@ describe('unread counts, typing, GIFs and storage cleanup', () => {
       expect(A.getState().typing[general]?.[carol]).toBeUndefined();
     });
 
-    it('announcing is rate-limited, but the first keystroke after sending announces again', async () => {
-      C.getState().announceTyping();
-      await flush();
-      const first = A.getState().typing[general]?.[carol];
-      await new Promise((r) => setTimeout(r, 5));
-      C.getState().announceTyping(); // within 3 s: swallowed
-      await flush();
-      expect(A.getState().typing[general]?.[carol]).toBe(first);
-      await C.getState().send('hi', []);
-      C.getState().announceTyping();
-      await flush();
-      expect(A.getState().typing[general]?.[carol]).toBeGreaterThan(first as number);
+    it('announcing is rate-limited to one signal per channel per 3 s — sending does not reset it — and nothing is sent from a hidden page', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        C.getState().announceTyping();
+        await flush();
+        const first = A.getState().typing[general]?.[carol];
+        expect(first).toBeGreaterThan(0);
+        vi.setSystemTime(Date.now() + 1000);
+        C.getState().announceTyping(); // within 3 s: swallowed
+        await flush();
+        expect(A.getState().typing[general]?.[carol]).toBe(first);
+        await C.getState().send('hi', []);
+        C.getState().announceTyping(); // sending doesn't earn another signal
+        await flush();
+        expect(A.getState().typing[general]).toEqual({}); // (the message itself cleared Carol's "typing"; no new signal was sent)
+        vi.setSystemTime(Date.now() + TYPING_ANNOUNCE_MS);
+        const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        C.getState().announceTyping();
+        await flush();
+        expect(A.getState().typing[general]?.[carol]).toBeUndefined();
+        hidden.mockRestore();
+        C.getState().announceTyping();
+        await flush();
+        expect(A.getState().typing[general]?.[carol]).toBeGreaterThan(first as number);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('only people in the community can show up as typing', async () => {

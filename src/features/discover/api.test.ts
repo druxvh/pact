@@ -5,21 +5,25 @@ import { toFeedsResponse } from './logic';
 import { memoryDiscoverApi } from './memoryApi';
 
 describe('which backend Discover talks to', () => {
-  it('uses the fixtures for ?mock=1 and the failure-state modes, or in a dev build with no backend', () => {
-    expect(wantsMock('?mock=1', true, false)).toBe('ok');
-    expect(wantsMock('?x=1&mock=offline', true, false)).toBe('offline');
-    expect(wantsMock('?mock=error', true, false)).toBe('error');
-    expect(wantsMock('?mock=empty', true, false)).toBe('empty');
-    expect(wantsMock('?mock=slow', true, false)).toBe('slow');
+  it('uses the fixtures for ?mock=1 and the failure-state modes, or with no backend — in a development build', () => {
+    expect(wantsMock('?mock=1', true, true)).toBe('ok');
+    expect(wantsMock('?x=1&mock=offline', true, true)).toBe('offline');
+    expect(wantsMock('?mock=error', true, true)).toBe('error');
+    expect(wantsMock('?mock=empty', true, true)).toBe('empty');
+    expect(wantsMock('?mock=slow', true, true)).toBe('slow');
+    expect(wantsMock('?mock=partial', true, true)).toBe('partial');
     expect(wantsMock('', false, true)).toBe('ok');
+  });
+
+  it('never uses them in a production build, whatever the address or the configuration says', () => {
+    for (const search of ['?mock=1', '?mock=offline', '?mock=error', '?mock=empty', '?mock=slow', '?mock=partial', '', '?a=1&mock=1'])
+      for (const backend of [true, false]) expect(wantsMock(search, backend, false), `${search} backend=${backend}`).toBeNull();
   });
 
   it('uses the real function otherwise — including in a build with no backend (accounts, and so this page, aren’t available there)', () => {
     expect(wantsMock('', true, true)).toBeNull();
-    expect(wantsMock('', true, false)).toBeNull();
-    expect(wantsMock('', false, false)).toBeNull();
     expect(wantsMock('?mock=0', true, true)).toBeNull();
-    expect(wantsMock('?mock=<script>', true, false)).toBeNull();
+    expect(wantsMock('?mock=<script>', true, true)).toBeNull();
   });
 
   afterEach(() => setDiscoverApi(null));

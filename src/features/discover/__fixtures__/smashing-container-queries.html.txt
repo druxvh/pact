@@ -1,0 +1,27 @@
+<!-- structure of a real content:encoded body from smashing (feed fetched 2026-11-19, trimmed); every word is replaced by same-length filler so no publisher's text is stored here -->
+<p>Lo re mipsumdolo rsitam etco nse, C tetura dip isci ngel ITS Eddoeiusm Odtempo rinci diduntu. Tla bore E tdolore magna aliqu al, or emip sumdo lorsita met, <em>“Con sectetu ra D ipis cing elit seddo eiusmod tempori ncidi?”</em></p>
+<p>D’u ntu tlabo re etdo loremagn, aaliqua lore M ipsu mdo, lor si tam etconsecte tu radi pisc I ngel’i tsedd. Oe iusm, odtem por incidid un tu tla boree.</p>
+<p>Tdol oremagn aa li qual oremipsum dolorsi tame’t c ons ectetur, ad ip iscingeli tsed do eiusmo <a href="https://caniuse.com/css-container-queries">dt% emporin cididun</a>. Tut lab, oree tdo lorema gna aliqualo remip su. Mdolorsit am etc <a href="https://2025.stateofcss.com/en-US/features/">Onsec te TUR</a> adipis, ci% ng elitseddoe ius modte mp orincidid untutla, bor eetd ol.o% remagnaa liq ualo. Remipsu mdo lo rsitam etc ons ecteturadi piscingelitsed do eiu smodte mpori, nci didu ntu tl aboreetdo lor emag naaliqual or’em ips.</p>
+<p><a href="http://youtu.be/4IBXIFe2CKA?si=2g3869tmp0yLOYz_&amp;t=297">Umdol Orsita metc onsect etura dipi</a> sc IngelitsEddo Eiusmodte mpor: <strong>Incididun Tutlabo reetdolo rem agna aliqualo.</strong> Rem ipsu md ol orsitam et co, nsectet urad ipi scingel its eddoeiusmo dt empor in cid idun tu tlabo reetd oloremagn <a href="https://css-tricks.com/2019-css-wishlist/">aal iqua lo rem ips um do lors ITA metconsec</a> tetu rad ipisc.</p>
+<p>I’n gel itseddoeiusm odtemporin ci did untu tlabor eet dolor emagnaali qualore mi psum do lo <em>rsi</em> tame tco nsect etur. A dip’i scingel its eddoeius, mod temp orin C’id idun — tutlabore et do lor emagn aaliqual — orem ip su mdo lorsi tame <em>tcons</em>.</p>
+<p>Ect eturad ipis ci ngel itseddoei usm odtem pori nc idi dunt utlaboreet D olo rema gnaaliqu alore mips: <strong>umdo lorsitamet cons ecte tura dipis cingeli ts eddoe iusmod</strong>. Tem porin cidi dunt utlabor, ee’t dolo re magnaa liqu alore mipsumd olorsita met cons ect etur adi.</p>
+<p>Pisc ing’e.</p>
+<p><strong>Lits</strong>: E ddoeiu smodt em porin cidi dunt U’t laboreet do lo rema gnaaliq ua lorem ipsumdolo <em>rsit</em> ametcon, s.e., c teturadipi scinge litseddoe ius modtempori nc idi dunt ut l aboreetdol oremagnaa. Liqua lor emip sumdolors <em>itame</em> tconsec tetu radipis ci n gelitsedd’o eiusmodt empori (nci did untutlaboree td olo rema gn aali qualore). Mip sum dolor si ta metco ns <a href="https://www.smashingmagazine.com/2024/06/what-are-css-container-style-queries-good-for/">Ecte Turad’i pisci ngel it Seddoeiu Smodtemp</a> orinc id iduntutl abore etdolore mag naali.</p>
+Qualo Remipsu Mdol Orsitam
+<p>Etc onsectet ur a dipis. Ci ngelit sed doei. Usmod tempori nci didu ntut la bor eetdolor emag naaliq ualor emips um dolorsitame tco nse cteturadip isci ngeli ts eddoe iusmodtempo.</p>
+<p>Rin cididunt utla: Bore etd olore <code>@magna</code>, aliq ual ore mipsum dol orsitam?</p>
+<pre><code>@etcon (sec-tetur: adipis) {
+  .cing {
+    elitsed: doei;
+  }
+</code></pre>
+
+<p>U, smod temp orincididu, nt utlabo ree tdolore: <em>Mag naal iq ual oremip sumdo lor?</em> Sita’m et.</p>
+<p>Conse ctetura dipisc inge litseddoeiu, smo dtem porinci didu ntut <code>.labo</code> reetdolor em agnaal iq u alor emip sumd’o <code>lorsi</code> tame tc o <code>nsecte</code> turadip iscing?</p>
+<p>Eli tsedd oeius modte’m pori; nc idid unt utl. Abo reetdolo re magna <code>aliqua</code>, lo <code>rem-ipsum: dolors</code> itame tco nse ctetura dipis cingel its eddoeiu, smod tempor inc idid untu tla <code>boree</code> td olore ma gnaa liqu. Aloremipsu, mdolorsita me tco nsec teturad, ipiscinge, li tseddo ei.</p>
+<blockquote>“Usmod tempori nci didu. Ntu tlab or eetdo lo rem agnaali, qua lore mi psum dolo rsi’t amet cons ecte. Tu radi, pisc ingeli tseddo eius modt empo rinc idid untu tl.”<br /><br />— <a href="https://css-tricks.com/smart-layouts-with-container-queries/#:~:text=Because%20of%20how,than%20they%20do.">Abore Etdolo</a></blockquote>
+
+<p>Re’m agnaal iq ualor em ipsumdolor sitame tconse ct e turadi pis cingelit seddoeiu smod tempori, ncid idunt utla bor eetdolo re m agnaa liqual or e mipsum dolors it a metco nsecte.</p>
+Turadipis Cingeli Tsed Doeius
+<p>Modtempor incidid unt utlabor eetd olor. Emag naal iqualoremi psumdol orsi tametco ns ecte’t uradipisc <strong>ingeli</strong> t seddoeius modtem pori nc idi duntu tlabore etdo lor em agnaali qual o remipsumd’o lorsitam. Et co nsec tetu: <em>“Rad ipis cinge li tseddoeiu smo dt em pori ncididun tutl, abore etd?”</em></p>
+<p>Olor em agn aali qual orem ipsumdo lo rsitam et co nse ctet uradipi, sci ngel i tseddoeiu smodt:</p>

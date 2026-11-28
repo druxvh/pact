@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button, IconButton, Segmented, Select, Slider, Spinner, Switch } from '@/components/ui';
 import { type CompressResult, compressImage, extensionFor, type OutputFormat } from '@/features/tools/lib/image';
+import { checkImageSize } from '@/features/tools/limits';
 import { Field } from '@/features/tools/ui';
 import { cn } from '@/lib/cn';
 import { formatBytes } from '@/lib/format';
@@ -35,6 +36,13 @@ export function ImageTool() {
   const [underFive, setUnderFive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const run = useRef(0);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   const load = useCallback(async (file: File | undefined) => {
     if (!file) return;
@@ -53,9 +61,19 @@ export function ImageTool() {
       notify.error('That image is too large', `Please pick one under ${formatBytes(MAX_INPUT)}.`);
       return;
     }
+    // the header says how many pixels it holds: refuse a 20,000 × 20,000 picture before the browser tries to decode 1.6 GB of it
+    const tooBig = await checkImageSize(file).catch(() => null);
+    if (tooBig) {
+      notify.error('That image is too large', tooBig);
+      return;
+    }
     const url = URL.createObjectURL(file);
     try {
       const dims = await readDims(url);
+      if (!alive.current) {
+        URL.revokeObjectURL(url); // the tool was closed while the picture was being read
+        return;
+      }
       setLoaded((prev) => {
         if (prev) URL.revokeObjectURL(prev.url);
         return { file, url, ...dims };
@@ -82,7 +100,10 @@ export function ImageTool() {
 
   // Recompress (debounced, latest-wins) whenever the image or options change.
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded) {
+      setBusy(false);
+      return;
+    }
     const id = ++run.current;
     setBusy(true);
     const t = window.setTimeout(async () => {
@@ -105,7 +126,10 @@ export function ImageTool() {
         if (id === run.current) setBusy(false);
       }
     }, 220);
-    return () => window.clearTimeout(t);
+    return () => {
+      window.clearTimeout(t);
+      run.current++; // an encode that is still running when the options change or the tool closes must not publish a result nobody will free
+    };
   }, [loaded, format, quality, maxDim, underFive]);
 
   // Free both object URLs when the tool unmounts.

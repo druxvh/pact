@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 
-export const SECTION_IDS = ['home', 'notes', 'kanban', 'timer', 'tools', 'discover', 'chat', 'party', 'settings'] as const;
+// 'admin' is the owner's usage dashboard: a route like the others (history, titles, `go('admin')`), but not in the sidebar, the shortcuts or the
+// page list — see `SECTIONS` in app/routes.ts — and only for the account in `app_admins` (features/admin).
+export const SECTION_IDS = ['home', 'notes', 'kanban', 'timer', 'tools', 'discover', 'chat', 'party', 'settings', 'admin'] as const;
 export type Section = (typeof SECTION_IDS)[number];
 
 type Route = { section: Section; sub: string | null };

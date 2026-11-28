@@ -168,15 +168,35 @@ const summarize = (spec: AreaSpec, state: Rec | null): string => {
 
 const envelope = (state: Rec, version: number) => JSON.stringify({ state, version });
 
-/** Wallpaper handling that goes with replacing the Appearance area. */
+/**
+ * Wallpaper handling that goes with replacing the Appearance area.
+ * A video wallpaper is never in a backup (40 MB, a device preference, never uploaded), so a backup that had one carries only its description:
+ * if this device has a video wallpaper of its own (`hereVideo`) that one stays, otherwise the wallpaper becomes none and the preview says why.
+ * The video on this device is never deleted by a restore: it can't be brought back from a backup.
+ */
 function wallpaperPlan(
   area: PreparedArea | undefined,
   media: WallpaperMedia | null,
   hereHasImage: boolean,
+  hereVideo: Rec | null,
   warnings: string[],
 ): { state: Rec | null; wallpaper: Plan['wallpaper'] } {
   if (!area) return { state: null, wallpaper: { action: 'keep' } };
   const wp = area.state.wallpaper;
+  if (isRecord(wp) && wp.kind === 'video') {
+    const picture: Plan['wallpaper'] = hereHasImage ? { action: 'remove' } : { action: 'keep' };
+    if (hereVideo) {
+      warnings.push(
+        'This backup’s wallpaper was a video. Videos stay on the device they were added on and are never part of a backup, so the video already on this device stays.',
+      );
+      return { state: { ...area.state, wallpaper: hereVideo }, wallpaper: picture };
+    }
+    warnings.push(
+      'This backup’s wallpaper was a video. Videos stay on the device they were added on and are never part of a backup, so the wallpaper is set to none.',
+    );
+    // (no dim either: the video's dim would darken the style's own wallpaper, if there is one)
+    return { state: { ...area.state, wallpaper: { kind: 'none' }, ...(isRecord(area.state.dim) ? { dim: { light: 0, dark: 0 } } : {}) }, wallpaper: picture };
+  }
   if (isRecord(wp) && wp.kind === 'image') {
     if (media) return { state: area.state, wallpaper: { action: 'set', media } };
     warnings.push('This backup’s wallpaper was a picture, but the picture isn’t in the file — the wallpaper is set to none.');
@@ -246,7 +266,8 @@ export function planImport(
     // Replace
     let state = area.state;
     if (spec.id === 'appearance') {
-      const wp = wallpaperPlan(area, prepared.wallpaper, ctx.hereHasWallpaperImage, warnings);
+      const hereWp = localState?.wallpaper;
+      const wp = wallpaperPlan(area, prepared.wallpaper, ctx.hereHasWallpaperImage, isRecord(hereWp) && hereWp.kind === 'video' ? hereWp : null, warnings);
       state = wp.state ?? state;
       wallpaper = wp.wallpaper;
     }

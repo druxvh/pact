@@ -1,4 +1,6 @@
 import { useEffect } from 'react';
+import { useHiddenIds } from '@/features/blocks/hooks';
+import { useFlag } from '@/lib/flags';
 import { useAuthStore } from '@/store/useAuthStore';
 import { type NowPlayingApi, NowPlayingError } from './api';
 import { createNowPlayingStore } from './store';
@@ -34,6 +36,12 @@ export const useNowPlayingStore = createNowPlayingStore(getNowPlayingApi);
  */
 export function useListening(userId: string | null | undefined): Track | null {
   const row = useNowPlayingStore((s) => (userId ? s.rows[userId] : undefined));
-  useEffect(() => (userId ? useNowPlayingStore.getState().watch(userId) : undefined), [userId]);
+  const hidden = useHiddenIds();
+  // Switched off by the owner (lib/flags): nobody's track is shown, and nobody is looked up
+  const on = useFlag('nowPlaying');
+  useEffect(() => (userId && on ? useNowPlayingStore.getState().watch(userId) : undefined), [userId, on]);
+  if (!on) return null;
+  // someone muted or blocked is not shown, even for the couple of minutes the row would still be fresh (the database hides it on every read too)
+  if (userId && hidden.has(userId)) return null;
   return row && row.expiresAt > Date.now() ? row.track : null;
 }

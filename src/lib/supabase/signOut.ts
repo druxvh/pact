@@ -6,6 +6,7 @@ import { createSnapshot } from '@/lib/backup/snapshots';
 import { freezePersistence } from '@/lib/persist';
 import { signOut } from '@/lib/supabase/auth';
 import { notify } from '@/lib/toast';
+import { useNotificationStore } from '@/store/useNotificationStore';
 
 /**
  * Sign out without losing work: first let any pending note changes upload; if some can't (offline), say so and let the
@@ -45,6 +46,9 @@ export async function requestSignOut(): Promise<void> {
     notify.error('Couldn’t sign out', 'Your session is still active, and your notes were left as they are. Try again.');
     return;
   }
+
+  // What other people wrote to this account (bell entries for private replies, comments, mentions) must not be left on a signed-out screen.
+  useNotificationStore.getState().clearAccountEntries();
 
   // Stop the engine and every store from writing, then clear this account's notes and bookkeeping.
   haltNotesSync();

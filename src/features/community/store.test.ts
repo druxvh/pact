@@ -207,4 +207,21 @@ describe('communities (store + the rules the database enforces)', () => {
     expect(C.getState().communities).toEqual([]);
     await expect(server.api(alice).leaveCommunity(cid)).rejects.toBeInstanceOf(CommunityError);
   });
+
+  it('a stream that was closed while the page was hidden re-syncs with one re-read of the open channel — what was missed appears, nothing doubles', async () => {
+    const mine = [...server.subs].find((x) => x.userId === carol);
+    if (!mine) throw new Error('carol should be subscribed');
+    server.subs.delete(mine); // her live stream is closed: she misses what follows
+    await A.getState().send('one', []);
+    await A.getState().send('two', []);
+    await flush();
+    expect(C.getState().messages[channelId] ?? []).toHaveLength(0);
+    server.subs.add(mine); // the stream is back, and says so
+    mine.cb({ type: 'resync' });
+    await flush();
+    expect(C.getState().messages[channelId]?.map((m) => m.body)).toEqual(['one', 'two']);
+    mine.cb({ type: 'resync' });
+    await flush();
+    expect(C.getState().messages[channelId]).toHaveLength(2);
+  });
 });

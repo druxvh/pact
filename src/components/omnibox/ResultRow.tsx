@@ -1,4 +1,4 @@
-import { ChevronRight, CornerDownLeft, Lock, X } from 'lucide-react';
+import { Check, ChevronRight, CornerDownLeft, Lock, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Highlight } from '@/components/omnibox/Highlight';
 import { HIGHLIGHT_SPRING, TILE } from '@/components/omnibox/tone';
@@ -80,6 +80,13 @@ export function ResultRow({ result, id, selected, layoutId, enter, onHover, onAc
               className="max-w-24 truncate rounded-sm border bg-background/60 px-1.5 py-px font-mono text-[11px] leading-4 text-muted-foreground"
             >
               {result.hint}
+            </span>
+          )}
+          {result.current && (
+            // the option that is on right now (the theme, style or effect in use), as the checkmark in Settings → Appearance says it
+            <span className="flex items-center gap-1 text-[11px] font-medium text-brand-text">
+              <Check aria-hidden="true" className="size-3" />
+              Current
             </span>
           )}
           {!selected && result.kbd?.map((k) => <Kbd key={k}>{k}</Kbd>)}

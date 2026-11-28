@@ -196,6 +196,44 @@ describe('planImport — the wallpaper picture', () => {
   });
 });
 
+describe('planImport — a video wallpaper (never in a backup)', () => {
+  const tint = `data:image/jpeg;base64,${'/9j/4AAQSkZJRgABAQAAAQABAAD'.repeat(4)}`;
+  const theirs = { kind: 'video', name: 'their.mp4', v: 1, luminance: 0.3, tint };
+  const mine = { kind: 'video', name: 'mine.mp4', v: 9, luminance: 0.6 };
+  const appearance = (wallpaper: unknown, dim: unknown = { light: 45, dark: 55 }) => env({ wallpaper, dim, styleWallpaper: true }, 4);
+  const written = (p: ReturnType<typeof plan>) => JSON.parse(p.writes['pact-appearance'] as string).state;
+
+  it('a device with no video of its own gets wallpaper none, no dim left over, and is told why in the preview', () => {
+    const p = plan({ 'pact-appearance': appearance(theirs) }, {}, 'replace');
+    expect(written(p).wallpaper).toEqual({ kind: 'none' });
+    expect(written(p).dim).toEqual({ light: 0, dark: 0 });
+    expect(p.warnings.join(' ')).toMatch(/video.*never part of a backup.*set to none/);
+    expect(p.wallpaper).toEqual({ action: 'keep' }); // nothing stored to touch
+  });
+
+  it('a device that already has a video keeps it as the wallpaper (a snapshot of this device restores to itself), and the video is never deleted', () => {
+    const p = plan({ 'pact-appearance': appearance(theirs) }, { 'pact-appearance': appearance(mine, { light: 20, dark: 20 }) }, 'replace');
+    expect(written(p).wallpaper).toEqual(mine);
+    expect(written(p).dim).toEqual({ light: 45, dark: 55 }); // the rest of the backup applies as usual
+    expect(p.warnings.join(' ')).toMatch(/video already on this device stays/);
+    expect(p.wallpaper).toEqual({ action: 'keep' });
+  });
+
+  it('a picture wallpaper here is freed when the backup says video, as it is for a colour', () => {
+    expect(plan({ 'pact-appearance': appearance(theirs) }, {}, 'replace', null, true).wallpaper).toEqual({ action: 'remove' });
+  });
+
+  it('restoring a colour over a video keeps the stored video (it can’t be brought back from a backup), and Merge leaves the wallpaper alone', () => {
+    const solid = appearance({ kind: 'solid', color: '#112233' });
+    const p = plan({ 'pact-appearance': solid }, { 'pact-appearance': appearance(mine) }, 'replace');
+    expect(p.wallpaper).toEqual({ action: 'keep' });
+    expect(written(p).wallpaper).toEqual({ kind: 'solid', color: '#112233' });
+    const m = plan({ 'pact-appearance': appearance(theirs) }, { 'pact-appearance': appearance(mine) }, 'merge');
+    expect(m.writes).toEqual({});
+    expect(m.wallpaper).toEqual({ action: 'keep' });
+  });
+});
+
 describe('planChangesAnything', () => {
   it('a Merge of identical data is a no-op, so the dialog can say so instead of reloading for nothing', () => {
     const data = { 'pact-notes': notesEnv([N('n1', 5)]) };

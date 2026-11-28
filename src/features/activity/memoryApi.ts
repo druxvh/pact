@@ -42,6 +42,12 @@ export class MemoryActivityServer {
   shares: (viewer: string, owner: string) => boolean = () => true;
   /** May `viewer` see what `owner` is listening to? (Live songs follow the Now playing rules, which the memory server doesn't model.) */
   hearing: (viewer: string, owner: string) => boolean = () => true;
+  /**
+   * Is there a mute or block between `viewer` and `other` that hides `other` from `viewer`? (The database's `act_hidden`: a mute counts for
+   * the one who made it, a block for both — see features/blocks/memoryApi.) Hidden people's notes, songs, hearts, comments and messages
+   * never reach `viewer`; writing across a block is refused. Default: nobody is hidden.
+   */
+  hides: (viewer: string, other: string) => boolean = () => false;
   /** When set, the next write rejects with this (to exercise rollbacks). */
   failNext: ActivityError | null = null;
 
@@ -77,6 +83,7 @@ export class MemoryActivityServer {
   /** May `viewer` see `owner`'s notes (and what hangs off them)? */
   canSee(viewer: string, owner: string): boolean {
     if (viewer === owner) return true;
+    if (this.hides(viewer, owner)) return false;
     const v = this.notesVisibility(owner);
     return v === 'everyone' || (v === 'communities' && this.shares(viewer, owner));
   }
@@ -87,7 +94,7 @@ export class MemoryActivityServer {
       const n = this.notes.get(ref.ownerId);
       return this.live(n) && n.id === ref.key && this.canSee(viewer, ref.ownerId);
     }
-    return viewer === ref.ownerId || this.hearing(viewer, ref.ownerId);
+    return viewer === ref.ownerId || (this.hearing(viewer, ref.ownerId) && !this.hides(viewer, ref.ownerId));
   }
 
   private emit(e: ActivityEvent, to?: (viewer: string) => boolean) {
@@ -98,13 +105,19 @@ export class MemoryActivityServer {
     if (!this.reachable(viewer, ref)) return NO_ENGAGEMENT;
     const k = refKey(ref);
     const likes = this.likes.get(k);
-    return { likes: likes?.size ?? 0, likedByMe: likes?.has(viewer) ?? false, comments: this.comments.filter((c) => refKey(c.ref) === k).length };
+    // what the viewer sees leaves out the hearts and comments of people hidden from them
+    const likers = likes ? [...likes].filter((by) => !this.hides(viewer, by)).length : 0;
+    return {
+      likes: likers,
+      likedByMe: likes?.has(viewer) ?? false,
+      comments: this.comments.filter((c) => refKey(c.ref) === k && !this.hides(viewer, c.authorId)).length,
+    };
   }
 
   private pushMessage(m: Omit<ActivityMessage, 'id' | 'createdAt' | 'readAt'>): ActivityMessage {
     const msg: ActivityMessage = { ...m, id: this.id('msg'), createdAt: this.iso(), readAt: null };
     this.messages.push(msg);
-    this.emit({ type: 'message', message: msg }, (v) => v === msg.recipientId);
+    this.emit({ type: 'message', message: msg }, (v) => v === msg.recipientId && !this.hides(v, msg.senderId));
     return msg;
   }
 
@@ -144,6 +157,16 @@ export class MemoryActivityServer {
     set.add(by);
     this.likes.set(k, set);
     this.notified.add(`${by}|${k}`);
+  }
+
+  /** A block between `a` and `b`: the comments and hearts each left on the other's notes and songs are removed (as in the database). */
+  dropTies(a: string, b: string): void {
+    this.comments = this.comments.filter((c) => !((c.ref.ownerId === a && c.authorId === b) || (c.ref.ownerId === b && c.authorId === a)));
+    for (const [k, likers] of this.likes) {
+      const owner = k.split('|')[0];
+      if (owner === a) likers.delete(b);
+      else if (owner === b) likers.delete(a);
+    }
   }
 
   seedComment(ref: SubjectRef, by: string, body: string, ageMs = 0): Comment {
@@ -265,7 +288,7 @@ export class MemoryActivityServer {
         const limit = Math.min(Math.max(1, opts.limit ?? 50), 100);
         const k = refKey(ref);
         return this.comments
-          .filter((c) => refKey(c.ref) === k && (!opts.before || c.createdAt < opts.before))
+          .filter((c) => refKey(c.ref) === k && !this.hides(me, c.authorId) && (!opts.before || c.createdAt < opts.before))
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
           .slice(0, limit);
       },
@@ -297,7 +320,7 @@ export class MemoryActivityServer {
         return this.messages
           .filter((m) => {
             const mine = m.senderId === me || m.recipientId === me;
-            if (!mine || (opts.before && m.createdAt >= opts.before)) return false;
+            if (!mine || this.hides(me, m.senderId === me ? m.recipientId : m.senderId) || (opts.before && m.createdAt >= opts.before)) return false;
             return !opts.with || m.senderId === opts.with || m.recipientId === opts.with;
           })
           .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
@@ -309,7 +332,7 @@ export class MemoryActivityServer {
         const clean = cleanText(body, 2000);
         if (!clean || clean.length > MESSAGE_MAX || to === me) throw new ActivityError('invalid');
         const wroteToMe = this.messages.some((m) => m.senderId === to && m.recipientId === me);
-        if (!this.canSee(me, to) && !wroteToMe) throw new ActivityError('not_allowed');
+        if (this.hides(me, to) || (!this.canSee(me, to) && !wroteToMe)) throw new ActivityError('not_allowed');
         const kind: ActivityMessageKind = 'reply';
         return this.pushMessage({ senderId: me, recipientId: to, kind, body: clean, context: this.cleanContext(context) });
       },

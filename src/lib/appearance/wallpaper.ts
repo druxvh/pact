@@ -1,5 +1,5 @@
 /**
- * Wallpapers: solid colours, gradients, mesh gradients and the user's own image.
+ * Wallpapers: solid colours, gradients, mesh gradients and the user's own image or video.
  *
  * Legibility is the hard part of a wallpaper feature, so it is designed in rather than hoped for:
  *  • a theme-aware "dim" layer (the page background colour at N % opacity) sits over every wallpaper, so dark text
@@ -14,12 +14,32 @@ export type Wallpaper =
   | { kind: 'solid'; color: string }
   | { kind: 'gradient'; from: string; to: string; angle: number }
   | { kind: 'mesh'; id: string }
-  | { kind: 'image'; id: string; name: string };
+  | { kind: 'image'; id: string; name: string }
+  | VideoWallpaper;
+
+/**
+ * A live wallpaper. The video itself (never in a backup, never uploaded) and its poster frame sit in IndexedDB under fixed ids, so there is
+ * at most one on a device. What the settings keep is only this small description:
+ *  • `v` — when it was saved; changes whenever a new video replaces the old one, so a page that is already open reloads it;
+ *  • `luminance` — how bright the picture is (0–1, from several frames), for the "is text readable" hint;
+ *  • `tint` — a 32 px blurred JPEG of the poster, painted by CSS before any script runs so the first paint already has its colours.
+ */
+export type VideoWallpaper = { kind: 'video'; name: string; v: number; luminance: number; tint?: string };
 
 export type WallpaperKind = Wallpaper['kind'];
 
 export const NO_WALLPAPER: Wallpaper = { kind: 'none' };
 export const IMAGE_ASSET_ID = 'wallpaper-image';
+export const VIDEO_ASSET_ID = 'wallpaper-video';
+export const VIDEO_POSTER_ASSET_ID = 'wallpaper-video-poster';
+export const VIDEO_META_ASSET_ID = 'wallpaper-video-meta';
+
+/** Everything the video wallpaper keeps in IndexedDB (deleted together). */
+export const VIDEO_ASSET_IDS = [VIDEO_ASSET_ID, VIDEO_POSTER_ASSET_ID, VIDEO_META_ASSET_ID] as const;
+
+/** The only shape a tint may have. It goes inside a generated stylesheet (and may come from a backup file), so it is base64 and nothing else. */
+const TINT_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/]{16,3000}={0,2}$/;
+export const isTint = (v: unknown): v is string => typeof v === 'string' && TINT_RE.test(v);
 
 export const SOLIDS: ReadonlyArray<{ id: string; label: string; color: string }> = [
   { id: 'ink', label: 'Ink', color: '#0c0c10' },
@@ -145,9 +165,14 @@ export const meshById = (id: string) => MESHES.find((m) => m.id === id);
 
 const meshCss = (m: Mesh) => `${m.blobs.map(([x, y, col]) => `radial-gradient(at ${x}% ${y}%, ${col} 0px, transparent 55%)`).join(',')},${m.base}`;
 
-/** The CSS `background` value for colour-type wallpapers; null for none / image (those have no static CSS). */
+/**
+ * The CSS `background` value that <body> paints instantly: a colour, gradient or mesh, or a video's blurred tint (what shows before its
+ * poster is read from storage). Null for none / image, which have no static CSS.
+ */
 export function wallpaperBackground(wp: Wallpaper): string | null {
   switch (wp.kind) {
+    case 'video':
+      return isTint(wp.tint) ? `url("${wp.tint}") center / cover no-repeat` : null;
     case 'solid':
       return wp.color;
     case 'gradient':
@@ -182,6 +207,8 @@ export function wallpaperLuminance(wp: Wallpaper, imageLuminance: number | null)
     }
     case 'image':
       return imageLuminance;
+    case 'video':
+      return Number.isFinite(wp.luminance) ? Math.min(1, Math.max(0, wp.luminance)) : null;
     default:
       return null;
   }
@@ -221,7 +248,7 @@ export const suggestDims = (luminance: number): Dim => ({ light: suggestDim(lumi
 
 /** Sensible default dim when switching to a kind of wallpaper. */
 export function defaultDim(kind: WallpaperKind): number {
-  return kind === 'image' ? 35 : kind === 'mesh' ? 20 : 0;
+  return kind === 'video' ? 40 : kind === 'image' ? 35 : kind === 'mesh' ? 20 : 0;
 }
 
 // ── image import ─────────────────────────────────────────────────────────────
@@ -230,6 +257,23 @@ export const MAX_WALLPAPER_INPUT_BYTES = 30 * 1024 * 1024;
 const MAX_SIDE = 2560;
 
 export type ProcessedImage = { blob: Blob; luminance: number; width: number; height: number };
+
+/** Average relative luminance (0–1) of whatever is on a canvas, read from a 24×24 thumbnail of it; 0.5 when the browser won't let us read it. */
+export function averageLuminance(source: CanvasImageSource): number {
+  const probe = document.createElement('canvas');
+  probe.width = probe.height = 24;
+  const ctx = probe.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return 0.5;
+  ctx.drawImage(source, 0, 0, 24, 24);
+  const px = ctx.getImageData(0, 0, 24, 24).data;
+  const lin = (v: number) => {
+    const x = v / 255;
+    return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+  };
+  let sum = 0;
+  for (let i = 0; i < px.length; i += 4) sum += 0.2126 * lin(px[i] as number) + 0.7152 * lin(px[i + 1] as number) + 0.0722 * lin(px[i + 2] as number);
+  return sum / (px.length / 4);
+}
 
 /** Validate, downscale (≤ 2560 px) and re-encode (WebP) a user image so it's light to store and quick to paint. */
 export async function processWallpaperImage(file: File): Promise<ProcessedImage> {
@@ -249,24 +293,7 @@ export async function processWallpaperImage(file: File): Promise<ProcessedImage>
     if (!ctx) throw new Error('Your browser couldn’t process the image.');
     ctx.drawImage(bitmap, 0, 0, width, height);
 
-    // average luminance from a 24×24 thumbnail
-    const probe = document.createElement('canvas');
-    probe.width = probe.height = 24;
-    const pctx = probe.getContext('2d', { willReadFrequently: true });
-    let luminance = 0.5;
-    if (pctx) {
-      pctx.drawImage(canvas, 0, 0, 24, 24);
-      const px = pctx.getImageData(0, 0, 24, 24).data;
-      let sum = 0;
-      for (let i = 0; i < px.length; i += 4) {
-        const lin = (v: number) => {
-          const x = v / 255;
-          return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
-        };
-        sum += 0.2126 * lin(px[i] as number) + 0.7152 * lin(px[i + 1] as number) + 0.0722 * lin(px[i + 2] as number);
-      }
-      luminance = sum / (px.length / 4);
-    }
+    const luminance = averageLuminance(canvas);
 
     const blob = await new Promise<Blob>((resolve, reject) =>
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Couldn’t encode the image.'))), 'image/webp', 0.86),

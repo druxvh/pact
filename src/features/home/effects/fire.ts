@@ -231,7 +231,8 @@ export function createFire(env: FxEnv): Fx {
       // heat shimmer: the buffer is laid down in thin strips, each nudged sideways by a travelling ripple
       ctx.globalCompositeOperation = 'source-over';
       ctx.globalAlpha = 1;
-      const strip = Math.max(2, 3 * s);
+      // whole pixels: strips of a fractional height (the box is drawn at 0.75× or 1.25× on Home) sample between pixels and leave faint seams
+      const strip = Math.max(2, Math.round(3 * s));
       const amp = (0.55 + 0.7 * inp.energy) * s;
       for (let y = 0; y < geo.h; y += strip) {
         const dx = Math.sin(y * 0.33 + t * 8.7) * amp + Math.sin(y * 0.11 - t * 3.3) * amp * 0.6;

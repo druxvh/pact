@@ -23,6 +23,8 @@ export {
   DropdownTrigger,
 } from './DropdownMenu';
 export { EmptyState } from './EmptyState';
+export { HoverCard, type HoverCardProps } from './HoverCard';
+export { HOVER_TIMING } from './hoverIntent';
 export { IconButton } from './IconButton';
 export { GroupLabel, Input, InputGroup, Label, Textarea } from './Input';
 export { Kbd } from './Kbd';
