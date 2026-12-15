@@ -115,7 +115,7 @@ await t('replies must stay in the same channel', async () => {
 await t('attachments must live under this community’s folder', async () => {
   await as(db, carol, `insert into public.messages (community_id, channel_id, attachments) values ('${cid}', '${memes}', '[{"path":"${cid}/${carol}/a.png","name":"a.png","type":"image/png","size":5}]')`);
   await denied(as(db, carol, `insert into public.messages (community_id, channel_id, attachments) values ('${cid}', '${memes}', '[{"path":"${crypto.randomUUID()}/x/a.png"}]')`), /bad_attachment/);
-  await denied(as(db, carol, `insert into public.messages (community_id, channel_id, body, attachments) values ('${cid}', '${memes}', 'x', '[{"path":"${cid}/a"},{"path":"${cid}/a"},{"path":"${cid}/a"},{"path":"${cid}/a"},{"path":"${cid}/a"},{"path":"${cid}/a"},{"path":"${cid}/a"}]')`), /messages_attachments_shape/);
+  await denied(as(db, carol, `insert into public.messages (community_id, channel_id, body, attachments) values ('${cid}', '${memes}', 'x', '[{"path":"${cid}/${carol}/a"},{"path":"${cid}/${carol}/a"},{"path":"${cid}/${carol}/a"},{"path":"${cid}/${carol}/a"},{"path":"${cid}/${carol}/a"},{"path":"${cid}/${carol}/a"},{"path":"${cid}/${carol}/a"}]')`), /messages_attachments_shape/);
 });
 await t('a client cannot post a pre-hidden/deleted message', async () => {
   const id = (await as(db, carol, `insert into public.messages (community_id, channel_id, body, hidden_at, deleted_at, hidden_reason) values ('${cid}', '${general}', 'sneaky', now(), now(), 'x') returning id`))[0].id;
@@ -304,6 +304,7 @@ await t('lifting a ban: the admin can; a moderator only their own; never the per
   eq((await as(db, victim, `delete from public.community_bans where user_id='${victim}' returning 1`)).length, 0); // not your own
   eq((await as(db, mod3, `delete from public.community_bans where user_id='${victim}' returning 1`)).length, 0); // not the admin's decision
   eq((await as(db, alice, `delete from public.community_bans where user_id='${victim}' returning 1`)).length, 1);
+  await db.query(`insert into public.community_members (community_id, user_id) values ('${cid}', '${victim}')`); // (a ban removes the membership; the victim is back, as a member, to be banned by a mod)
   await as(db, mod3, `insert into public.community_bans (community_id, user_id, banned_by) values ('${cid}', '${victim}', '${mod3}')`);
   eq((await as(db, mod3, `delete from public.community_bans where user_id='${victim}' returning 1`)).length, 1); // one a mod issued, they can lift
 });

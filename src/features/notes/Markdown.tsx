@@ -21,6 +21,11 @@ function SafeLink({ href, children }: ComponentProps<'a'>) {
   );
 }
 
+// A picture in a note is fetched from whatever host the note names (a pasted backup or Markdown can carry a tracking pixel): never send a Referer.
+function NoteImage({ src, alt, title }: ComponentProps<'img'>) {
+  return <img src={src} alt={alt ?? ''} title={title} referrerPolicy="no-referrer" loading="lazy" decoding="async" />;
+}
+
 // Static, so React never remounts checkboxes between renders.
 const components: Components = {
   li({ node, className, children }) {
@@ -32,6 +37,7 @@ const components: Components = {
   },
   input: TaskInput,
   a: SafeLink,
+  img: NoteImage,
 };
 
 export default function Markdown({ source, onToggleLine }: { source: string; onToggleLine: (line: number) => void }) {

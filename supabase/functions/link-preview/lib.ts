@@ -72,7 +72,9 @@ export function checkUrl(raw: string): UrlCheck {
   } catch {
     return { ok: false, reason: 'not a URL' };
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { ok: false, reason: 'only http(s)' };
+  // https only (as the feeds function already is): a plain-http fetch has no certificate to check, so a name that resolves to a public address at
+  // the DNS check and to an internal one at fetch time (DNS rebinding) could reach an internal service. With TLS the answer must hold a valid certificate for that name.
+  if (url.protocol !== 'https:') return { ok: false, reason: 'only https' };
   if (url.username || url.password) return { ok: false, reason: 'credentials in URL' };
   if (url.port && url.port !== '80' && url.port !== '443') return { ok: false, reason: 'unusual port' };
   const host = url.hostname;

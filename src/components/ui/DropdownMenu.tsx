@@ -4,6 +4,12 @@ import { cn } from '@/lib/cn';
 
 export const DropdownMenu = M.Root;
 export const DropdownTrigger = M.Trigger;
+/**
+ * One menu shared by many triggers. A list that gives every row its own `DropdownMenu` builds a full menu (floating tree, store, portal) per
+ * row before anyone has opened one; with a handle the rows hold only a trigger and a single `<DropdownMenu handle={…}>` renders the open menu,
+ * for whichever row's `payload` opened it.
+ */
+export const createDropdownHandle = M.createHandle;
 
 export function DropdownContent({
   className,

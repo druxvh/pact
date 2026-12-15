@@ -15,24 +15,31 @@ function useNow(everySecond: boolean): Date {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const step = everySecond ? 1000 : 60_000;
-    let timer: number;
+    let timer: number | undefined;
     const schedule = () => {
-      timer = window.setTimeout(
-        () => {
-          setNow(new Date());
-          schedule();
-        },
-        step - (Date.now() % step) + 20,
-      );
+      window.clearTimeout(timer);
+      // A hidden tab keeps no timer: nobody can see the clock, and with seconds on it was a React render a second in every background tab.
+      timer = document.hidden
+        ? undefined
+        : window.setTimeout(
+            () => {
+              setNow(new Date());
+              schedule();
+            },
+            step - (Date.now() % step) + 20,
+          );
     };
     setNow(new Date());
     schedule();
-    // Waking from sleep / tab restored: resync immediately.
-    const onVisible = () => document.visibilityState === 'visible' && setNow(new Date());
-    document.addEventListener('visibilitychange', onVisible);
+    // Tab shown again / waking from sleep: resync immediately, then carry on.
+    const onVisibility = () => {
+      if (!document.hidden) setNow(new Date());
+      schedule();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onVisible);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [everySecond]);
   return now;

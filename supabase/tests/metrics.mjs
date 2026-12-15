@@ -258,7 +258,8 @@ await t('one install may send 600 events an hour; after that events are dropped,
 });
 await t('the hour counter restarts with the next hour, the day counter keeps counting', async () => {
   const i = uuid();
-  await call(null, [ev(i, 'app_open', {}, { n: 600 })]);
+  await call(null, [ev(i, 'app_open')]);
+  await db.query(`update private.metrics_rate set n = 600 where k in ('i:${i}:h', 'i:${i}:d')`); // (one event can no longer claim to be 600)
   eq(await call(null, [ev(i, 'app_open')]), 0);
   await db.query(`update private.metrics_rate set b = b - 1 where k = 'i:${i}:h'`);
   eq(await call(null, [ev(i, 'app_open')]), 1);
@@ -283,7 +284,7 @@ await t('an account has its own allowance across all its installs (1 500 an hour
 });
 await t('the whole project has a daily allowance too: once it is used up nobody is stored — a flood of fresh install ids included', async () => {
   const bucket = (await one(`select private.metrics_bucket('d') b`)).b;
-  for (let s = 0; s < 8; s++) await db.query(`insert into private.metrics_rate (k, b, n) values ('g:${s}:d', ${bucket}, 12500) on conflict (k) do update set n = 12500, b = ${bucket}`);
+  for (let s = 0; s < 8; s++) await db.query(`insert into private.metrics_rate (k, b, n) values ('g:${s}:d', ${bucket}, 125000) on conflict (k) do update set n = 125000, b = ${bucket}`);
   const before = await events();
   const installsBefore = await n('select count(*)::int n from private.metrics_installs');
   let stored = 0;
@@ -293,11 +294,11 @@ await t('the whole project has a daily allowance too: once it is used up nobody 
   eq(await n('select count(*)::int n from private.metrics_installs'), installsBefore, 'no install rows for dropped events');
   await db.query(`delete from private.metrics_rate where k like 'g:%'`);
 });
-await t('brand-new installs have a daily allowance (5 000): an unseen install is refused, a known one still works', async () => {
+await t('brand-new installs have a daily allowance (20 000): an unseen install is refused, a known one still works', async () => {
   const known = uuid();
   await call(null, [ev(known, 'app_open')]);
   const bucket = (await one(`select private.metrics_bucket('d') b`)).b;
-  await db.query(`insert into private.metrics_rate (k, b, n) values ('ni:d', ${bucket}, 5000) on conflict (k) do update set n = 5000, b = ${bucket}`);
+  await db.query(`insert into private.metrics_rate (k, b, n) values ('ni:d', ${bucket}, 20000) on conflict (k) do update set n = 20000, b = ${bucket}`);
   const fresh = uuid();
   eq(await call(null, [ev(fresh, 'app_open')]), 0);
   eq(await n(`select count(*)::int n from private.metrics_installs where install_id = '${fresh}'`), 0);

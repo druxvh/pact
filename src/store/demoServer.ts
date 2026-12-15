@@ -332,40 +332,8 @@ export function loadSampleWorkspace() {
   });
 }
 
-// ── backup / reset ───────────────────────────────────────────────────────────
-
-export type Backup = { app: 'pact'; version: 1; exportedAt: string; data: Record<string, string> };
-
-/** Everything pact stores on this device, as a downloadable JSON-able object. (Attachment bytes are not included.) */
-export function exportBackup(): Backup {
-  const data: Record<string, string> = {};
-  for (const key of STORAGE_KEYS) {
-    const v = localStorage.getItem(key);
-    if (v !== null) data[key] = v;
-  }
-  return { app: 'pact', version: 1, exportedAt: new Date().toISOString(), data };
-}
-
-export function parseBackup(text: string): { ok: true; backup: Backup } | { ok: false; error: string } {
-  try {
-    const b = JSON.parse(text) as Partial<Backup>;
-    if (b.app !== 'pact' || typeof b.data !== 'object' || b.data === null) return { ok: false, error: 'This doesn’t look like a pact backup file.' };
-    const known = Object.keys(b.data).filter((k) => (STORAGE_KEYS as readonly string[]).includes(k));
-    if (known.length === 0) return { ok: false, error: 'The backup is empty.' };
-    return { ok: true, backup: b as Backup };
-  } catch {
-    return { ok: false, error: 'That file isn’t valid JSON.' };
-  }
-}
-
-export function importBackup(backup: Backup) {
-  // Imported notes are treated as new local edits: the next sync reconciles them with the account from scratch.
-  localStorage.removeItem(SYNC_STATE_KEY);
-  for (const key of STORAGE_KEYS) {
-    const v = backup.data[key];
-    if (typeof v === 'string') localStorage.setItem(key, v);
-  }
-}
+// ── reset ───────────────────────────────────────────────────────────────────
+// (Backup and restore live in src/lib/backup: every key is parsed by a schema there. This file used to hold an unvalidated copy.)
 
 /**
  * Persisted keys that are in no backup but still belong to "Erase everything" (the sign-in, device owner and analytics id are handled elsewhere).

@@ -26,7 +26,10 @@ export default function PdfPagesTool() {
   const docs = useDocs(files);
 
   const add = async (picked: File[]) => {
-    const { ok, problems: p } = await readPdfs(picked);
+    const { ok, problems: p } = await readPdfs(
+      picked,
+      files.reduce((n, f) => n + f.bytes.length, 0),
+    );
     setProblems(p);
     if (!ok.length) return;
     setFiles((cur) => [...cur, ...ok]);

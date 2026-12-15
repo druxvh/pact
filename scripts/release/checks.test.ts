@@ -73,7 +73,7 @@ describe('checkKey (store vs manual builds)', () => {
 });
 
 describe('checkFirefoxManifest', () => {
-  const ok: Manifest = { manifest_version: 2, browser_specific_settings: geckoSettings('pact@example.com'), permissions: ['storage'] };
+  const ok: Manifest = { manifest_version: 2, browser_specific_settings: geckoSettings('pact@pact-newtab.dev'), permissions: ['storage'] };
 
   it('accepts a complete Firefox manifest', () => {
     expect(checkFirefoxManifest(ok)).toEqual([]);
@@ -86,7 +86,7 @@ describe('checkFirefoxManifest', () => {
   });
 
   it('fails without data_collection_permissions, or with "none" mixed with categories', () => {
-    const noDcp = { gecko: { id: 'pact@example.com', strict_min_version: '140.0' } };
+    const noDcp = { gecko: { id: 'pact@pact-newtab.dev', strict_min_version: '140.0' } };
     expect(codes(checkFirefoxManifest({ ...ok, browser_specific_settings: noDcp }))).toEqual(['gecko-data-collection']);
     const mixed = { gecko: { ...geckoSettings('a@b.c').gecko, data_collection_permissions: { required: ['none', 'browsingActivity'], optional: [] } } };
     expect(codes(checkFirefoxManifest({ ...ok, browser_specific_settings: mixed }))).toEqual(['gecko-data-collection']);

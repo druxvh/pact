@@ -78,7 +78,10 @@ describe('SSRF guard: addresses', () => {
 
 describe('SSRF guard: URLs', () => {
   it('accepts normal public pages', () => {
-    for (const u of ['https://example.com/a?b=1#c', 'http://example.com', 'https://sub.example.co.uk:443/x']) expect(checkUrl(u).ok, u).toBe(true);
+    for (const u of ['https://example.com/a?b=1#c', 'https://sub.example.co.uk:443/x']) expect(checkUrl(u).ok, u).toBe(true);
+  });
+  it('is https only: a plain-http fetch has no certificate to check, so a rebinding name could reach an internal service', () => {
+    for (const u of ['http://example.com', 'http://example.com:80/x']) expect(checkUrl(u), u).toEqual({ ok: false, reason: 'only https' });
   });
   it('refuses other schemes, credentials, odd ports and internal names', () => {
     const bad = [

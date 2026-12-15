@@ -221,7 +221,8 @@ export class VibePartyOverlay {
     document.getElementById(OVERLAY_HOST_ID)?.remove(); // an orphan from a previous content-script instance
     this.host = h('div', { id: OVERLAY_HOST_ID });
     this.host.style.cssText = 'all:initial;position:fixed;top:72px;right:16px;z-index:2147483646;display:block;';
-    this.shadow = this.host.attachShadow({ mode: 'open' });
+    // closed: a script on the YouTube page itself (its own, an ad's, another extension's) can't reach in via `host.shadowRoot` to read the room code or click Join
+    this.shadow = this.host.attachShadow({ mode: 'closed' });
     this.shadow.append(h('style', {}, overlayCss), this.build());
 
     // Keep keystrokes typed in our inputs away from YouTube's global hotkeys (see file header).

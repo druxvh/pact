@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { budgetFrom, eagerSize, normalize, overBudget } from './bundleBudget';
 
@@ -47,5 +49,17 @@ describe('overBudget / budgetFrom', () => {
 describe('normalize', () => {
   it('resolves . and ..', () => {
     expect(normalize('chunks/../shared/./c.js')).toBe('shared/c.js');
+  });
+});
+
+describe('scripts/bundle-budget.json', () => {
+  // The budget once held `{}` for every page, so `bun run bundle:budget` passed whatever was built. Every page needs real limits.
+  it('gives every page a limit for chunks, bytes, entry bytes and css bytes', () => {
+    const file = JSON.parse(readFileSync(join(process.cwd(), 'scripts/bundle-budget.json'), 'utf8')) as { pages: Record<string, Record<string, unknown>> };
+    expect(Object.keys(file.pages).sort()).toEqual(['capture.html', 'newtab.html', 'party-host.html', 'privacy.html']);
+    for (const [page, b] of Object.entries(file.pages)) {
+      for (const key of ['chunks', 'bytes', 'entryBytes', 'cssBytes']) expect(typeof b[key], `${page}.${key}`).toBe('number');
+      expect(b.bytes as number, `${page}.bytes`).toBeGreaterThan(0);
+    }
   });
 });

@@ -72,9 +72,9 @@ export function imageSize(bytes: Uint8Array): { width: number; height: number } 
   return null;
 }
 
-/** Null when the picture is fine to open, else the sentence to show. Looks only at the first bytes of the file. */
+/** Null when the picture is fine to open, else the sentence to show. Looks only at the first 512 KB of the file (a JPEG with a big embedded profile keeps its size marker well past the first 64 KB). */
 export async function checkImageSize(file: Blob): Promise<string | null> {
-  const head = new Uint8Array(await file.slice(0, 65_536).arrayBuffer());
+  const head = new Uint8Array(await file.slice(0, 524_288).arrayBuffer());
   const size = imageSize(head);
   if (!size) return null;
   if (size.width * size.height > MAX_IMAGE_PIXELS) return imageTooBigMessage(size.width, size.height);

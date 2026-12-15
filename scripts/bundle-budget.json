@@ -1,1 +1,8 @@
-{"pages":{"newtab.html":{},"capture.html":{},"party-host.html":{},"privacy.html":{}}}
+{
+  "pages": {
+    "newtab.html": { "chunks": 77, "bytes": 1685000, "entryBytes": 88000, "cssBytes": 339000 },
+    "capture.html": { "chunks": 36, "bytes": 919000, "entryBytes": 13000, "cssBytes": 339000 },
+    "party-host.html": { "chunks": 14, "bytes": 313000, "entryBytes": 46000, "cssBytes": 0 },
+    "privacy.html": { "chunks": 15, "bytes": 1067000, "entryBytes": 52000, "cssBytes": 339000 }
+  }
+}

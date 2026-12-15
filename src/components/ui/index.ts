@@ -15,6 +15,7 @@ export {
   DialogTrigger,
 } from './Dialog';
 export {
+  createDropdownHandle,
   DropdownContent,
   DropdownItem,
   DropdownLabel,

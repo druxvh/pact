@@ -4,6 +4,9 @@ import type { ImageInput } from '@/features/tools/lib/pdf/types';
 import { checkImageSize } from '@/features/tools/limits';
 
 export const MAX_IMAGE_BYTES = 40 * 1024 * 1024;
+/** Pictures open in Images → PDF at once: each is held as bytes, a decoded copy while being read, and a preview blob. */
+export const MAX_IMAGES = 100;
+export const MAX_IMAGES_TOTAL_BYTES = 300 * 1024 * 1024;
 
 export type PreparedImage = { name: string; input: ImageInput; width: number; height: number; url: string };
 

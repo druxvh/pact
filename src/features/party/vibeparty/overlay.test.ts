@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shadowOf } from '@/test/setup';
 import { OVERLAY_HOST_ID, type OverlayCallbacks, VibePartyOverlay } from './overlay';
 import type { ChatMessage, Identity, QueueItem } from './protocol';
 import { watchUrlFor } from './protocol';
@@ -49,8 +50,8 @@ function mount(cb: OverlayCallbacks = callbacks(), identity: Identity | null = A
   overlay = new VibePartyOverlay(cb);
   overlay.mount();
   const host = document.getElementById(OVERLAY_HOST_ID);
-  if (!host?.shadowRoot) throw new Error('overlay did not mount');
-  root = host.shadowRoot;
+  if (!shadowOf(host)) throw new Error('overlay did not mount');
+  root = shadowOf(host) as ShadowRoot;
   overlay.setIdentity(identity);
 }
 
@@ -342,7 +343,7 @@ describe('starting, joining and being invited', () => {
     const onJoin = vi.fn();
     mount(callbacks({ onJoin }));
     q<HTMLInputElement>('#vp-room').value =
-      `🍿 Join my VibeParty — room code: amber-lofi-k7q2x9dm\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ&pact=amber-lofi-k7q2x9dm`;
+      `🍿 Join my VibeParty — room code: amber-lofi-k7q2x9dm\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ#pact=amber-lofi-k7q2x9dm`;
     q('.vp-submit').click();
     expect(onJoin).toHaveBeenCalledWith('amber-lofi-k7q2x9dm');
 
@@ -388,7 +389,7 @@ describe('starting, joining and being invited', () => {
     overlay.setCurrentVideo('dQw4w9WgXcQ');
     expect(await overlay.copyInvite('amber-lofi-k7q2x9dm')).toBe(true); // before the room is set: the start flow
     expect(writeText).toHaveBeenCalledWith(
-      '🍿 Join my VibeParty — room code: amber-lofi-k7q2x9dm\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ&pact=amber-lofi-k7q2x9dm',
+      '🍿 Join my VibeParty — room code: amber-lofi-k7q2x9dm\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ#pact=amber-lofi-k7q2x9dm',
     );
     overlay.setRoom('friday-vibes');
     q('.vp-header .vp-icon-btn[aria-label="Copy invite link"]').click();

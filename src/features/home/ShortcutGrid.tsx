@@ -1,7 +1,7 @@
 import { EyeOff, MoreHorizontal, Pencil, Pin, Plus, Trash2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useEffect, useMemo, useState } from 'react';
-import { confirm, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger, Skeleton } from '@/components/ui';
+import { confirm, createDropdownHandle, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger, Skeleton } from '@/components/ui';
 import type { SearchableLink } from '@/features/home/OmniSearch';
 import { ShortcutDialog } from '@/features/home/ShortcutDialog';
 import { SiteIcon } from '@/features/home/SiteIcon';
@@ -16,6 +16,9 @@ import { useSettingsStore } from '@/store/useSettingsStore';
 const MAX_TILES = 10;
 
 type Tile = { id: string; title: string; url: string; kind: 'pinned' | 'top' };
+
+/** The grid's one ⋯ menu: every tile's trigger opens it with its own tile as the payload. */
+const tileMenu = createDropdownHandle<Tile>();
 
 /** Plain clicks navigate this tab; modifier/middle clicks open a new one (chrome:// needs the tabs API). */
 function onTileClick(e: React.MouseEvent, url: string) {
@@ -145,58 +148,15 @@ export function ShortcutGrid({ tiles, top, ready = true }: { tiles: Tile[]; top:
               </span>
             </a>
 
-            <DropdownMenu>
-              <DropdownTrigger
-                aria-label={`Options for ${t.title}`}
-                className="absolute right-0.5 top-0.5 grid size-6 place-items-center rounded-md bg-card/80 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[popup-open]:opacity-100"
-              >
-                <MoreHorizontal className="size-3.5" />
-              </DropdownTrigger>
-              <DropdownContent align="end" side="bottom" className="min-w-40">
-                {t.kind === 'pinned' ? (
-                  <>
-                    <DropdownItem
-                      icon={<Pencil />}
-                      onClick={() => {
-                        setEditing(pinned.find((p) => p.id === t.id) ?? null);
-                        setDialogOpen(true);
-                      }}
-                    >
-                      Edit
-                    </DropdownItem>
-                    <DropdownSeparator />
-                    <DropdownItem destructive icon={<Trash2 />} onClick={() => void remove(t)}>
-                      Remove
-                    </DropdownItem>
-                  </>
-                ) : (
-                  <>
-                    <DropdownItem
-                      icon={<Pin />}
-                      onClick={() => {
-                        addShortcut(t.title, t.url);
-                        notify.success(`Pinned ${t.title}`);
-                      }}
-                    >
-                      Pin to shortcuts
-                    </DropdownItem>
-                    <DropdownItem
-                      icon={<EyeOff />}
-                      onClick={async () => {
-                        const ok = await confirm({
-                          title: `Hide ${t.title}?`,
-                          description: 'It will no longer appear in your most visited. You can reset hidden sites in Settings.',
-                          confirmLabel: 'Hide',
-                        });
-                        if (ok) hideTopSite(t.url);
-                      }}
-                    >
-                      Hide
-                    </DropdownItem>
-                  </>
-                )}
-              </DropdownContent>
-            </DropdownMenu>
+            {/* Only a trigger per tile: the one menu below is built when a tile's ⋯ is used (see createDropdownHandle). */}
+            <DropdownTrigger
+              handle={tileMenu}
+              payload={t}
+              aria-label={`Options for ${t.title}`}
+              className="absolute right-0.5 top-0.5 grid size-6 place-items-center rounded-md bg-card/80 text-muted-foreground opacity-0 shadow-xs transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 data-[popup-open]:opacity-100"
+            >
+              <MoreHorizontal className="size-3.5" />
+            </DropdownTrigger>
           </motion.li>
         ))}
 
@@ -216,6 +176,57 @@ export function ShortcutGrid({ tiles, top, ready = true }: { tiles: Tile[]; top:
           </motion.button>
         </li>
       </ul>
+
+      <DropdownMenu handle={tileMenu}>
+        {({ payload: t }) =>
+          t && (
+            <DropdownContent align="end" side="bottom" className="min-w-40">
+              {t.kind === 'pinned' ? (
+                <>
+                  <DropdownItem
+                    icon={<Pencil />}
+                    onClick={() => {
+                      setEditing(pinned.find((p) => p.id === t.id) ?? null);
+                      setDialogOpen(true);
+                    }}
+                  >
+                    Edit
+                  </DropdownItem>
+                  <DropdownSeparator />
+                  <DropdownItem destructive icon={<Trash2 />} onClick={() => void remove(t)}>
+                    Remove
+                  </DropdownItem>
+                </>
+              ) : (
+                <>
+                  <DropdownItem
+                    icon={<Pin />}
+                    onClick={() => {
+                      addShortcut(t.title, t.url);
+                      notify.success(`Pinned ${t.title}`);
+                    }}
+                  >
+                    Pin to shortcuts
+                  </DropdownItem>
+                  <DropdownItem
+                    icon={<EyeOff />}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Hide ${t.title}?`,
+                        description: 'It will no longer appear in your most visited. You can reset hidden sites in Settings.',
+                        confirmLabel: 'Hide',
+                      });
+                      if (ok) hideTopSite(t.url);
+                    }}
+                  >
+                    Hide
+                  </DropdownItem>
+                </>
+              )}
+            </DropdownContent>
+          )
+        }
+      </DropdownMenu>
 
       <ShortcutDialog open={dialogOpen} onOpenChange={setDialogOpen} editing={editing} suggestions={suggestions} />
     </>

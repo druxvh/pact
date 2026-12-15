@@ -188,8 +188,10 @@ describe('the database and this module hold the same lists', () => {
   const sql = readFileSync(resolve(root, 'supabase/migrations/20261119100000_now_playing.sql'), 'utf8');
 
   it('np_hosts has exactly the track and artwork hosts of every source', () => {
+    // the newest definition wins: the audit migration narrowed the Google image hosts
+    const hostsSql = readFileSync(resolve(root, 'supabase/migrations/20261201000000_audit_hardening.sql'), 'utf8');
     const fromSql: Record<string, string[]> = {};
-    for (const m of sql.matchAll(/when '(track|artwork):([a-z-]+)' then array\[([^\]]*)\]/g)) {
+    for (const m of hostsSql.matchAll(/when '(track|artwork):([a-z-]+)' then array\[([^\]]*)\]/g)) {
       fromSql[`${m[1]}:${m[2]}`] = [...(m[3] ?? '').matchAll(/'([^']+)'/g)].map((x) => x[1] as string);
     }
     const fromCode: Record<string, string[]> = {};

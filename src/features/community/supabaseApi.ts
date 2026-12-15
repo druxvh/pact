@@ -339,7 +339,12 @@ export function createSupabaseApi(me: string): CommunityApi {
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .limit(opts.limit);
-      if (opts.before) q = q.or(`created_at.lt.${opts.before.createdAt},and(created_at.eq.${opts.before.createdAt},id.lt.${opts.before.id})`);
+      if (opts.before) {
+        // These two values go into a PostgREST filter string: they come from server rows today, but refuse anything that isn't a timestamp and a uuid.
+        if (!/^[0-9T:.+\-Z ]{10,40}$/.test(opts.before.createdAt) || !/^[0-9a-fA-F-]{36}$/.test(opts.before.id))
+          throw new CommunityError('unknown', 'Bad page marker.');
+        q = q.or(`created_at.lt.${opts.before.createdAt},and(created_at.eq.${opts.before.createdAt},id.lt.${opts.before.id})`);
+      }
       return (await ok(q)).map(toMessage);
     },
     async sendMessage(input) {

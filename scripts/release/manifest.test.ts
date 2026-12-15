@@ -37,8 +37,10 @@ describe('geckoSettings', () => {
   });
 
   it('takes the real id from the environment', () => {
-    expect(geckoSettings(' pact@example.com ').gecko.id).toBe('pact@example.com');
-    expect(isPlaceholderGeckoId('pact@example.com')).toBe(false);
+    expect(geckoSettings(' pact@pact-newtab.dev ').gecko.id).toBe('pact@pact-newtab.dev');
+    expect(isPlaceholderGeckoId('pact@pact-newtab.dev')).toBe(false);
+    // a throwaway id from a test build must not reach the store either (it is permanent once listed)
+    for (const id of ['pact-test@example.com', 'x@EXAMPLE.org', 'x@example.net']) expect(isPlaceholderGeckoId(id), id).toBe(true);
   });
 
   it('recognises every placeholder shape, and a missing id', () => {
@@ -49,7 +51,7 @@ describe('geckoSettings', () => {
   });
 
   it('declares nothing required and every outgoing kind of data optional, at the Firefox versions that have the consent system', () => {
-    const s = geckoSettings('pact@example.com');
+    const s = geckoSettings('pact@pact-newtab.dev');
     expect(s.gecko.data_collection_permissions.required).toEqual(['none']);
     expect(s.gecko.data_collection_permissions.optional).toEqual([...DATA_COLLECTION.optional]);
     expect(s.gecko.data_collection_permissions.optional).toContain('technicalAndInteraction');

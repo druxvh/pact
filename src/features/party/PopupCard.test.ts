@@ -291,7 +291,7 @@ describe('the live card (what the popup runs)', () => {
     expect(String(open?.room)).toMatch(/^[a-z]+-[a-z]+-[a-z2-9]{8}$/);
     expect(copied).toHaveLength(1);
     expect(copied[0]).toContain(`room code: ${open?.room}`);
-    expect(copied[0]).toContain(`https://www.youtube.com/watch?v=dQw4w9WgXcQ&pact=${open?.room}`);
+    expect(copied[0]).toContain(`https://www.youtube.com/watch?v=dQw4w9WgXcQ#pact=${open?.room}`);
     expect(closed).toBe(1);
   });
 
@@ -348,7 +348,7 @@ describe('the live card (what the popup runs)', () => {
     await mountLive({ ...ready, party });
     await click(host.querySelector('button[aria-label="Copy invite"]'));
     await flush();
-    expect(copied).toEqual([`🍿 Join my VibeParty — room code: ${party.room}\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ&pact=${party.room}`]);
+    expect(copied).toEqual([`🍿 Join my VibeParty — room code: ${party.room}\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ#pact=${party.room}`]);
     expect(host.querySelector('button[aria-label="Invite copied"]')).not.toBeNull();
   });
 

@@ -1,19 +1,21 @@
 import { ArrowLeft, Search, Wrench, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { type ComponentType, type LazyExoticComponent, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Card, EmptyState, IconButton, InputGroup, PageHeader, Skeleton } from '@/components/ui';
 import { isToolId, TOOL_BY_ID, TOOLS, type ToolDef, type ToolId } from '@/features/tools/registry';
 import { ToolBoundary } from '@/features/tools/ToolBoundary';
 import { cn } from '@/lib/cn';
 import { bestScore } from '@/lib/fuzzy';
+import { type LazyComponent, lazyComponent } from '@/lib/lazyComponent';
 import { fadeUp, spring, stagger } from '@/lib/motion';
 import { useNavStore } from '@/store/useNavStore';
 
-const lazyCache = new Map<ToolId, LazyExoticComponent<ComponentType>>();
+// `lazyComponent`, not `React.lazy`: a tool's chunk is small, and a suspended lazy would keep the loading skeleton up for 300 ms regardless.
+const lazyCache = new Map<ToolId, LazyComponent<object>>();
 function toolComponent(def: ToolDef) {
   let c = lazyCache.get(def.id);
   if (!c) {
-    c = lazy(def.load);
+    c = lazyComponent(def.load, <ToolFallback />);
     lazyCache.set(def.id, c);
   }
   return c;
@@ -78,7 +80,22 @@ function Gallery() {
             const Icon = t.icon;
             return (
               <motion.li key={t.id} variants={fadeUp}>
-                <button type="button" onClick={() => go('tools', t.id)} className="group block h-full w-full text-left outline-offset-2">
+                <button
+                  type="button"
+                  onClick={() => go('tools', t.id)}
+                  // the chunk starts arriving as the pointer or focus gets there, so the tool is usually on screen the moment it is chosen
+                  onPointerEnter={() =>
+                    void toolComponent(t)
+                      .preload()
+                      .catch(() => {})
+                  }
+                  onFocus={() =>
+                    void toolComponent(t)
+                      .preload()
+                      .catch(() => {})
+                  }
+                  className="group block h-full w-full text-left outline-offset-2"
+                >
                   <Card interactive spotlight className="h-full gap-3 transition-shadow">
                     <span className="grid size-10 place-items-center rounded-lg bg-brand-soft text-brand-text transition-transform duration-300 ease-out-expo group-hover:scale-110 group-hover:-rotate-3">
                       <Icon className="size-5" />
@@ -167,9 +184,7 @@ function ToolPage({ def }: { def: ToolDef }) {
                 setAttempt((n) => n + 1);
               }}
             >
-              <Suspense fallback={<ToolFallback />}>
-                <Tool />
-              </Suspense>
+              <Tool />
             </ToolBoundary>
           </motion.div>
         </AnimatePresence>

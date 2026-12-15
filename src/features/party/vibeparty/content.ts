@@ -6,7 +6,7 @@
  *
  * Starting a party is one click on the button (or the panel): a room code is made here, the invite is copied
  * while the click's permission to use the clipboard is still valid, the tab joins, and the video's current position
- * is put into the room. Invites come back in through the address bar — `…&pact=<code>` — and are only ever
+ * is put into the room. Invites come back in through the address bar — `…#pact=<code>` — and are only ever
  * *offered*: a link is untrusted input, so nothing joins without a click.
  *
  * Who you are: the signed-in pact account. This script never says so — it only reads the account's published identity
@@ -289,7 +289,7 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
     pingTimer = undefined;
   };
 
-  /** An invite link (`…&pact=<code>`): take the code out of the address bar and offer it — never join on our own. */
+  /** An invite link (`…#pact=<code>`): take the code out of the address bar and offer it — never join on our own. */
   const checkInvite = () => {
     const code = readInviteCode(getHref());
     if (!code) return;

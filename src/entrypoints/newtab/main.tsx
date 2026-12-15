@@ -12,9 +12,12 @@ import { mirrorFlagsToExtension } from '@/lib/flags/mirror';
 import { installSpotlight } from '@/lib/spotlight';
 import { startAuth } from '@/lib/supabase/auth';
 import { startProfileSync } from '@/lib/supabase/profile';
-import App from './App';
+import { useNavStore } from '@/store/useNavStore';
+import App, { loadSection } from './App';
 
 installAsyncErrorGuard();
+// The page being opened is fetched while React builds the shell around it (a failure shows up where the page should be, with the retry).
+loadSection(useNavStore.getState().section).catch(() => {});
 installSpotlight();
 void startAppearance();
 startProfileSync();

@@ -1,6 +1,6 @@
 import { ArrowLeft, Bold, Check, Code, Copy, Heading2, Italic, List, ListChecks, Pin, PinOff, Trash2, UserRound } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Avatar,
   Badge,
@@ -18,11 +18,13 @@ import { useNotesStore } from '@/features/notes/store';
 import type { Note } from '@/features/notes/types';
 import { copyText } from '@/lib/clipboard';
 import { relativeTime } from '@/lib/format';
+import { lazyComponent } from '@/lib/lazyComponent';
 import { spring } from '@/lib/motion';
 import { notify } from '@/lib/toast';
 import type { Person } from '@/types/user';
 
-const Markdown = lazy(() => import('@/features/notes/Markdown'));
+// `lazyComponent`, not `React.lazy`: the preview's chunk is small, and a suspended lazy would keep the skeleton up for 300 ms regardless.
+const Markdown = lazyComponent(() => import('@/features/notes/Markdown'), <Skeleton className="h-24 w-full" />);
 
 const SAVE_DELAY_MS = 450;
 
@@ -310,16 +312,14 @@ export function NoteEditor({ note, members, onBack }: Props) {
         ) : (
           <div className="mt-3 flex-1">
             {body.trim() ? (
-              <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-                <Markdown
-                  source={body}
-                  onToggleLine={(line) => {
-                    const next = toggleTaskOnLine(body, line);
-                    setBody(next);
-                    updateNote(note.id, { body: next });
-                  }}
-                />
-              </Suspense>
+              <Markdown
+                source={body}
+                onToggleLine={(line) => {
+                  const next = toggleTaskOnLine(body, line);
+                  setBody(next);
+                  updateNote(note.id, { body: next });
+                }}
+              />
             ) : (
               <p className="text-sm text-muted-foreground">Nothing to preview yet.</p>
             )}

@@ -3,6 +3,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
+import { shadowOf } from '@/test/setup';
 import { initVibeParty } from './content';
 import { OVERLAY_HOST_ID } from './overlay';
 import type { BackgroundToContent, ContentToBackground, RoomState } from './protocol';
@@ -24,8 +25,8 @@ let teardown: (() => void) | null;
 let href: string;
 let clipboard: ReturnType<typeof vi.fn>;
 
-const overlayRoot = () => document.getElementById(OVERLAY_HOST_ID)?.shadowRoot as ShadowRoot;
-const buttonRoot = () => document.getElementById(WATCH_BUTTON_ID)?.shadowRoot as ShadowRoot;
+const overlayRoot = () => shadowOf(document.getElementById(OVERLAY_HOST_ID)) as ShadowRoot;
+const buttonRoot = () => shadowOf(document.getElementById(WATCH_BUTTON_ID)) as ShadowRoot;
 const click = (el: Element | null | undefined) => el?.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true }));
 const fromHost = (msg: BackgroundToContent) => listener?.(msg, {}, () => {});
 const last = <T extends ContentToBackground['type']>(type: T) =>
@@ -101,7 +102,7 @@ describe('Watch together', () => {
     expect(join).toEqual({ type: 'vibeparty:join', room: join?.room }); // who you are is the host's business, never sent from here
     expect(clipboard).toHaveBeenCalledTimes(1);
     expect(clipboard.mock.calls[0]?.[0]).toContain(`room code: ${join?.room}`);
-    expect(clipboard.mock.calls[0]?.[0]).toContain(`https://www.youtube.com/watch?v=${VID}&pact=${join?.room}`);
+    expect(clipboard.mock.calls[0]?.[0]).toContain(`https://www.youtube.com/watch?v=${VID}#pact=${join?.room}`);
 
     sent.length = 0;
     fromHost({ type: 'vibeparty:joined', selfId: 'me', mode: 'connecting', state: state({ room: join?.room ?? ROOM }) });

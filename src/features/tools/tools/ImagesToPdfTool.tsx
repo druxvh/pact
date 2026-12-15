@@ -5,7 +5,7 @@ import { inBand } from '@/features/tools/lib/pdf/job';
 import type { ImageInput, ImagePageSize } from '@/features/tools/lib/pdf/types';
 import { FileDrop, Problems } from '@/features/tools/pdf/FileDrop';
 import { nextId, pdfBlob } from '@/features/tools/pdf/files';
-import { type PreparedImage, prepareImage, turnImage } from '@/features/tools/pdf/images';
+import { MAX_IMAGES, MAX_IMAGES_TOTAL_BYTES, type PreparedImage, prepareImage, turnImage } from '@/features/tools/pdf/images';
 import { JobProgress } from '@/features/tools/pdf/JobProgress';
 import { moveItem } from '@/features/tools/pdf/order';
 import { usePdfJob } from '@/features/tools/pdf/usePdfJob';
@@ -39,8 +39,18 @@ export default function ImagesToPdfTool() {
   const add = async (files: File[]) => {
     const added: Item[] = [];
     const bad: string[] = [];
+    let held = items.reduce((n, i) => n + i.input.bytes.length, 0);
     for (const f of files) {
+      if (items.length + added.length >= MAX_IMAGES) {
+        bad.push(`${f.name}: a PDF can be built from up to ${MAX_IMAGES} pictures at a time.`);
+        continue;
+      }
+      if (held + f.size > MAX_IMAGES_TOTAL_BYTES) {
+        bad.push(`${f.name}: that would take this tool past ${formatBytes(MAX_IMAGES_TOTAL_BYTES)} of pictures. Make this PDF first, then start another.`);
+        continue;
+      }
       try {
+        held += f.size;
         added.push({ ...(await prepareImage(f)), id: nextId('img'), turn: 0 });
       } catch (err) {
         bad.push(`${f.name}: ${err instanceof Error ? err.message : 'couldn’t be used.'}`);

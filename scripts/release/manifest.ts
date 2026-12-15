@@ -78,7 +78,7 @@ export function geckoSettings(envId: string | undefined): BrowserSpecificSetting
   };
 }
 
-export const isPlaceholderGeckoId = (id: unknown): boolean => typeof id !== 'string' || id === '' || id === GECKO_ID_PLACEHOLDER || /\.invalid$/.test(id);
+export const isPlaceholderGeckoId = (id: unknown): boolean => typeof id !== 'string' || id === '' || id === GECKO_ID_PLACEHOLDER || /\.invalid$/.test(id) || /@example\.(com|org|net)$/i.test(id);
 
 /** The text printed by `build:firefox` / `zip:firefox` while the placeholder id is in use. */
 export function placeholderWarning(): string {
