@@ -12,6 +12,7 @@
  */
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { track } from '@/lib/analytics';
 import { syncAcrossTabs } from '@/lib/persist';
 import { NowPlayingError } from './api';
 import { canDetect, dropMusicAccess, requestMusicAccess } from './extension';
@@ -54,6 +55,7 @@ export const useNowPlayingPrefs = create<PrefsState>()(
         return asked.then((granted) => {
           if (granted) {
             set({ detect: true, note: null });
+            track('nowplaying_enabled'); // usage count — what is playing is never part of it
             return true;
           }
           set({
@@ -79,6 +81,7 @@ export const useNowPlayingPrefs = create<PrefsState>()(
         try {
           await requireNowPlayingApi().setVisibility(v); // the account decides; "off" also deletes the row there
           set({ share: v, note: null, ...(v === 'off' ? { paused: false } : null) });
+          if (v !== 'off') track('nowplaying_shared', { audience: v });
         } catch (err) {
           set({ note: explain(err) });
         }

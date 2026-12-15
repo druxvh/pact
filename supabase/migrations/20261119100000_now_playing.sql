@@ -75,12 +75,17 @@ $$;
 
 -- No control characters, line / paragraph separators, zero-width characters or bidi overrides (the last kind lets a title
 -- render as something it is not). Built from code points so the pattern holds no invisible character.
+-- Two zero-width characters are NOT refused, because real text needs them: U+200C (ZWNJ: Persian, Indic, Arabic-script words) and U+200D
+-- (ZWJ: emoji sequences such as a family or a profession). They are accepted only BETWEEN two ordinary characters — not at the start or
+-- the end, not next to a space, and not twice in a row — so a run of them can't make a text that looks empty (src/features/nowplaying/
+-- track.ts `cleanText` applies the same rules, and a test compares the two lists).
 create or replace function private.np_text_ok(t text) returns boolean
 language sql immutable set search_path = ''
 as $$
   select coalesce(
-    t !~ ('[' || chr(1) || '-' || chr(31) || chr(127) || '-' || chr(159) || chr(8203) || '-' || chr(8207)
-          || chr(8232) || '-' || chr(8238) || chr(8288) || '-' || chr(8297) || chr(65279) || ']'),
+    t !~ ('[' || chr(1) || '-' || chr(31) || chr(127) || '-' || chr(159) || chr(8203) || chr(8206) || '-' || chr(8207)
+          || chr(8232) || '-' || chr(8238) || chr(8288) || '-' || chr(8297) || chr(65279) || ']')
+    and t !~ ('(^|[[:space:]])[' || chr(8204) || chr(8205) || ']|[' || chr(8204) || chr(8205) || ']($|[[:space:]])|[' || chr(8204) || chr(8205) || '][' || chr(8204) || chr(8205) || ']'),
     false
   )
 $$;
@@ -138,6 +143,7 @@ create table if not exists private.now_playing_writes (
   window_start timestamptz not null,
   writes integer not null
 );
+alter table private.now_playing_writes enable row level security; -- (no policy on purpose: even a stray GRANT later shows nothing)
 revoke all on table private.now_playing_writes from public, anon, authenticated;
 
 create or replace function private.now_playing_guard() returns trigger

@@ -1,0 +1,11 @@
+<!-- structure of a real content:encoded body from the-verge (feed fetched 2026-11-19, trimmed); every word is replaced by same-length filler so no publisher's text is stored here -->
+<figure>
+
+<img alt="L oremipsumd ol or SitaME tconsectetu radip isc Inge Litseddoe iu SmodTEM" data-caption="" data-portal-copyright="Image: OpenAI" data-has-syndication-rights="1" src="https://platform.theverge.com/wp-content/uploads/sites/2/2026/11/chatgpt-live-dictation-promo-screenshot.jpeg?quality=90&#038;strip=all&#038;crop=0,0,100,100" />
+	<figcaption>
+		</figcaption>
+</figure>
+<p class="wp-block-paragraph">PoriNCI did untutla  boree tdolore magn aali qualoremip sumdol ors itam e <a href="https://x.com/ChatGPT/status/2123114715257946334?a=8hvL-IC8dYhlkm96Ie8&amp;s=20">Tcon Sectetura dipisci</a> ngel itseddoeius mo dte mpori, ncidid untu tlabore etdol ore magnaa liqualore. Mi'p <a href="https://help.openai.com/en/articles/6825453-chatgpt-release-notes">sumdolo rsi tam</a> etconsec te tur AdipISC ingel it sed doe, iusmodt emp, ori nCI did Untutla bore. Etdol orema gnaaliqua lo RemiPSU, mdo lor sit am etcon sec tetur adipisci ng elit sed doei usmo dtemporinc idi DU nt utlaboreet, dolo rema gn aa liq ualore mip sumd olo'rs itam.</p>
+<figure class="wp-block-embed is-type-rich is-provider-x wp-block-embed-x"><div class="wp-block-embed__wrapper">
+<blockquote class="twitter-tweet" data-dnt="true"><p lang="en" dir="ltr">Etconsect et UradIPI sc ingelit seddoe ius modt emporinc. <br><br>Idid Untu Tlaboreet, dolo remagn aaliq ualo remi ps umd olor, si tam etcon sect etur adipisc ing elit seddoei us modtem porincididun.<br><br> …</p></blockquote></div></figure>
+<p><a href="https://www.theverge.com/ai-artificial-intelligence/1037634/openai-chatgpt-live-dictation">Tutl abo reet dolor em Agn Aaliq.</a></p>

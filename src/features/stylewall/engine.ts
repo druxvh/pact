@@ -11,6 +11,8 @@ export type MountArgs = {
   dark: boolean;
   accent: string;
   plate: string;
+  /** The style's colour treatment ('' or absent = its own look). */
+  tone?: string;
   /** Reduced motion → one frame at the scene's `stillTime`, then nothing runs. */
   still: boolean;
   seed?: number;
@@ -22,6 +24,7 @@ export type Mounted = {
   setDark: (dark: boolean) => void;
   setAccent: (accent: string) => void;
   setPlate: (plate: string) => void;
+  setTone: (tone: string) => void;
   setStill: (still: boolean) => void;
   dispose: () => void;
 };
@@ -44,12 +47,13 @@ export const sizeKey = (vw: number, vh: number, dpr: number): string => `${vw}|$
 
 export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement, args: MountArgs): Mounted {
   const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) return { setDark() {}, setAccent() {}, setPlate() {}, setStill() {}, dispose() {} };
+  if (!ctx) return { setDark() {}, setAccent() {}, setPlate() {}, setTone() {}, setStill() {}, dispose() {} };
 
   const options: SceneOptions = {
     dark: args.dark ? 1 : 0,
     accent: args.accent,
     plate: args.plate,
+    tone: args.tone ?? '',
     still: args.still,
     px: 0,
     py: 0,
@@ -67,6 +71,7 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
   let firstDone = false;
   let disposed = false;
   let frozen = false;
+  let stillTimer = 0;
 
   const draw = (dt: number) => {
     scene.frame(time, dt);
@@ -117,6 +122,21 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
     draw(dt);
   };
 
+  /** A still frame that shows the time of day (Day Grid) is drawn again every `stillRefresh` ms, and when the tab comes back; no other scene has a timer. */
+  const onShown = () => {
+    if (!disposed && options.still && !document.hidden) drawStill();
+  };
+  const startStillClock = () => {
+    if (!scene.stillRefresh || stillTimer) return;
+    stillTimer = window.setInterval(onShown, scene.stillRefresh);
+    document.addEventListener('visibilitychange', onShown);
+  };
+  const stopStillClock = () => {
+    if (stillTimer) window.clearInterval(stillTimer);
+    stillTimer = 0;
+    document.removeEventListener('visibilitychange', onShown);
+  };
+
   const onPointer = (e: PointerEvent) => {
     if (e.pointerType === 'touch') return;
     pxTarget = Math.max(-1, Math.min(1, (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1));
@@ -143,6 +163,7 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
 
   layout(); // draws the first frame itself (a still frame when motion is reduced)
   if (!options.still) run();
+  else startStillClock();
   // a plate that was still decoding when the still frame was drawn: draw it again with the real thing
   void scene.ready?.then(() => {
     if (!disposed && options.still) drawStill();
@@ -153,6 +174,12 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
     layout();
   });
   ro.observe(host);
+  // a window dragged to a screen with another pixel density (or a zoom change) can leave the CSS size as it was: `resize` still fires, and
+  // `layout` does nothing unless the size key (which includes the density) changed
+  const onWindowResize = () => {
+    if (!disposed) layout();
+  };
+  window.addEventListener('resize', onWindowResize);
 
   if (import.meta.env.DEV) {
     // Dev/test-only (compiled out of production builds): step the simulation by hand and freeze the live loop, for steady screenshots.
@@ -199,6 +226,10 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
       options.plate = plate;
       if (options.still) drawStill();
     },
+    setTone: (tone) => {
+      options.tone = tone;
+      if (options.still) drawStill();
+    },
     setStill: (still) => {
       if (still === options.still || disposed) return;
       options.still = still;
@@ -206,7 +237,9 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
         halt();
         pxTarget = pyTarget = 0;
         drawStill();
+        startStillClock();
       } else {
+        stopStillClock();
         run();
       }
     },
@@ -214,7 +247,9 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
       if (disposed) return;
       disposed = true;
       halt();
+      stopStillClock();
       ro.disconnect();
+      window.removeEventListener('resize', onWindowResize);
       scene.dispose();
       canvas.width = canvas.height = 1;
     },

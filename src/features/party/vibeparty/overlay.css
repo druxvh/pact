@@ -440,7 +440,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.vp-start {
+.vp .vp-start {
   margin-top: 14px;
   height: 40px;
 }
@@ -471,7 +471,7 @@
 .vp-label--first {
   margin-top: 0;
 }
-.vp-submit {
+.vp .vp-submit {
   margin-top: 12px;
   height: 36px;
 }
@@ -494,6 +494,66 @@
 .vp-invite > span {
   flex: 1;
   min-width: 0;
+}
+.vp-who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-sunken);
+}
+.vp-who + .vp-start {
+  margin-top: 10px;
+}
+.vp-who-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.3;
+}
+.vp-who-label {
+  color: var(--subtle);
+  font-size: 11px;
+}
+.vp-who-name {
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-who-handle {
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.vp-signin {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-raised);
+}
+.vp-signin-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+.vp-signin-why {
+  margin: 6px 0 0;
+  padding: 6px 8px;
+  border: 1px solid oklch(0.82 0.15 85 / 40%);
+  border-radius: 8px;
+  background: oklch(0.82 0.15 85 / 10%);
+  color: var(--fg);
+  font-size: 12px;
+}
+.vp-signin-text {
+  margin: 4px 0 10px;
+  font-size: 12px;
 }
 
 /* ── notice & toast ────────────────────────────────────────────────────── */
@@ -576,14 +636,35 @@
 .vp-people {
   display: flex;
   align-items: center;
+  width: 100%;
   padding: 10px 14px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
 }
+.vp-people:hover .vp-people-label {
+  color: var(--fg);
+}
+.vp-people > svg {
+  margin-left: 4px;
+  width: 14px;
+  height: 14px;
+  color: var(--subtle);
+  transition: transform 0.2s var(--ease);
+}
+.vp-people[data-open='true'] > svg {
+  transform: rotate(180deg);
+}
+/* A person: their coloured initial, with their profile picture over it when there is one (it removes itself if it can't load). */
 .vp-avatar {
+  position: relative;
   display: grid;
   place-items: center;
   width: 26px;
   height: 26px;
   margin-left: -6px;
+  overflow: hidden;
   border: 2px solid var(--bg);
   border-radius: var(--r-sm);
   background: oklch(0.74 0.12 var(--hue, 50));
@@ -591,6 +672,15 @@
   font-size: 11px;
   font-weight: 700;
   animation: vp-avatar 0.35s var(--ease) both;
+}
+.vp-avatar img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
 }
 .vp-avatar:first-child {
   margin-left: 0;
@@ -602,10 +692,125 @@
   background: var(--bg-raised);
   color: var(--muted);
 }
+/* the same avatar standing alone (a list row, a chat message, "you'll appear as") */
+.vp-avatar--row,
+.vp-avatar--chat {
+  flex-shrink: 0;
+  margin-left: 0;
+  border: 0;
+  animation: none;
+}
+.vp-avatar--row {
+  width: 30px;
+  height: 30px;
+  font-size: 12px;
+}
+.vp-avatar--chat {
+  width: 28px;
+  height: 28px;
+}
 .vp-people-label {
   margin-left: 10px;
   color: var(--muted);
   font-size: 12px;
+}
+
+/* who is here */
+.vp-roster {
+  max-height: 136px;
+  margin: 4px 12px 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-raised);
+  scrollbar-width: thin;
+  scrollbar-color: oklch(1 0 0 / 18%) transparent;
+  animation: vp-in 0.2s var(--ease);
+}
+.vp-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 6px;
+  border-radius: 8px;
+}
+.vp-member:hover {
+  background: var(--bg-hover);
+}
+.vp-member-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+.vp-member-name {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-member-handle {
+  overflow: hidden;
+  color: var(--subtle);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-you {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+/* "Invite a friend": while you are the only one here */
+.vp-share {
+  position: relative;
+  margin: 8px 12px 0;
+  padding: 10px 12px 12px;
+  border: 1px solid oklch(0.705 0.213 47.6 / 40%);
+  border-radius: var(--r);
+  background: var(--brand-soft);
+  animation: vp-in 0.25s var(--ease);
+}
+.vp-share-title {
+  margin: 0 0 7px;
+  padding-right: 26px;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.vp-share-code {
+  display: block;
+  margin-bottom: 8px;
+  padding: 6px 9px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  user-select: all;
+  white-space: nowrap;
+}
+.vp-share-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.vp-share-x {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 24px;
+  height: 24px;
 }
 
 .vp-tabs {
@@ -676,6 +881,9 @@
 /* chat */
 .vp-chat-wrap {
   position: relative;
+  /* the chat gives way (down to a few lines) when the panel is full — an open member list, a notice — instead of pushing the composer out */
+  flex: 1 1 auto;
+  min-height: 110px;
   height: clamp(140px, 36vh, 300px);
 }
 .vp-log {
@@ -688,8 +896,8 @@
 }
 .vp-msg {
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
+  gap: 8px;
   margin-top: 10px;
   user-select: text;
 }
@@ -697,13 +905,31 @@
   margin-top: 2px;
 }
 .vp-msg--mine {
-  align-items: flex-end;
+  flex-direction: row-reverse;
 }
 .vp-msg--new {
   animation: vp-in 0.28s var(--ease);
 }
+/* the column of a group's picture: filled on its first message, kept as a gap on the rest so the bubbles line up */
+.vp-msg-pic {
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+}
+.vp-msg-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: calc(100% - 36px);
+}
+.vp-msg--mine .vp-msg-body {
+  align-items: flex-end;
+}
 .vp-msg-head {
   display: flex;
+  max-width: 100%;
   gap: 6px;
   align-items: baseline;
   margin: 0 4px 2px;
@@ -711,11 +937,19 @@
   font-size: 11px;
 }
 .vp-msg-name {
+  overflow: hidden;
   color: var(--muted);
   font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vp-msg-handle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .vp-msg-text {
-  max-width: 88%;
+  max-width: 100%;
   padding: 6px 10px;
   border: 1px solid var(--border);
   border-radius: var(--r) var(--r) var(--r) 3px;

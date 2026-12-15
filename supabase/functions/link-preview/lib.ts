@@ -8,7 +8,7 @@
 export function isPrivateIPv4(ip: string): boolean {
   const p = ip.split('.').map(Number);
   if (p.length !== 4 || p.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return true; // not a clean address → refuse
-  const [a, b] = p as [number, number, number, number];
+  const [a, b, c] = p as [number, number, number, number];
   return (
     a === 0 || // "this" network
     a === 10 ||
@@ -16,7 +16,11 @@ export function isPrivateIPv4(ip: string): boolean {
     (a === 100 && b >= 64 && b <= 127) || // carrier-grade NAT
     (a === 169 && b === 254) || // link-local, includes the cloud metadata address 169.254.169.254
     (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 0) || // IETF protocol assignments / documentation
+    // 192.0.0.0/24 (IETF protocol assignments) and 192.0.2.0/24 (documentation) only — the rest of 192.0.0.0/16 is public (192.0.64.0/18 is WordPress.com)
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+    (a === 192 && b === 88 && c === 99) || // 6to4 relay anycast (deprecated)
+    (a === 198 && b === 51 && c === 100) || // documentation
+    (a === 203 && b === 0 && c === 113) || // documentation
     (a === 192 && b === 168) ||
     (a === 198 && (b === 18 || b === 19)) || // benchmarking
     a >= 224 // multicast, reserved, broadcast
@@ -68,7 +72,9 @@ export function checkUrl(raw: string): UrlCheck {
   } catch {
     return { ok: false, reason: 'not a URL' };
   }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return { ok: false, reason: 'only http(s)' };
+  // https only (as the feeds function already is): a plain-http fetch has no certificate to check, so a name that resolves to a public address at
+  // the DNS check and to an internal one at fetch time (DNS rebinding) could reach an internal service. With TLS the answer must hold a valid certificate for that name.
+  if (url.protocol !== 'https:') return { ok: false, reason: 'only https' };
   if (url.username || url.password) return { ok: false, reason: 'credentials in URL' };
   if (url.port && url.port !== '80' && url.port !== '443') return { ok: false, reason: 'unusual port' };
   const host = url.hostname;
@@ -81,6 +87,17 @@ export function checkUrl(raw: string): UrlCheck {
 /** After DNS: every address the name resolves to must be public (one private answer is enough to refuse). */
 export const addressesArePublic = (addrs: string[]): boolean =>
   addrs.length > 0 && addrs.every((a) => (isIPv4Literal(a) ? !isPrivateIPv4(a) : !isPrivateIPv6(a)));
+
+/**
+ * A DNS lookup that can't be done in this runtime at all (not implemented, not permitted) — as opposed to a name that doesn't exist, which Deno
+ * reports as `NotFound`. Without a lookup nothing can be said about where a name points; the caller then fetches only `https` addresses (an
+ * internal service would need a certificate valid for the public name asked for) instead of refusing every link for ever.
+ */
+export function dnsLookupUnavailable(err: unknown): boolean {
+  if (err instanceof TypeError) return true;
+  const e = err as { name?: string; message?: string } | null;
+  return e?.name === 'PermissionDenied' || e?.name === 'NotCapable' || /not (?:implemented|supported|allowed)|unsupported|permission|capab/i.test(e?.message ?? '');
+}
 
 // ── reading the page ─────────────────────────────────────────────────────────
 
@@ -146,4 +163,20 @@ export function normalizeUrl(raw: string): string {
   u.hash = '';
   u.hostname = u.hostname.toLowerCase();
   return u.toString();
+}
+
+// ── a polite limit per person ────────────────────────────────────────────────
+
+/**
+ * Sliding-window limit for the work that costs something here (fetching a page and copying its picture into storage — a cached answer
+ * is free): `true` when `key` has already used `max` turns in the last `windowMs`; otherwise this call is counted. Per function instance,
+ * so it stops a runaway loop or one account filling the thumbnail bucket, not a determined attacker with many accounts. `hits` is pruned.
+ */
+export function overLimit(hits: Map<string, number[]>, key: string, now: number, max: number, windowMs: number): boolean {
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+  const over = recent.length >= max;
+  if (!over) recent.push(now);
+  hits.set(key, recent);
+  if (hits.size > 2000) for (const [k, v] of hits) if (!v.some((t) => now - t < windowMs)) hits.delete(k);
+  return over;
 }

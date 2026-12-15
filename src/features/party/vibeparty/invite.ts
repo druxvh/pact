@@ -19,11 +19,15 @@ import { cleanRoom } from './sanitize.ts';
 
 export const INVITE_PARAM = 'pact';
 
-/** `https://www.youtube.com/watch?v=<id>&pact=<room>` (or the YouTube home page when no video is known). */
+/**
+ * `https://www.youtube.com/watch?v=<id>#pact=<room>` (or the YouTube home page when no video is known). The code rides in the FRAGMENT: a
+ * fragment is never sent in a request, so YouTube's servers, its telemetry and any Referer never see the room code (a query string would
+ * be, before the content script gets to remove it). `readInviteCode` still accepts the older `&pact=` links.
+ */
 export function inviteLink(room: string, videoId: string | null): string {
   const url = new URL(videoId ? 'https://www.youtube.com/watch' : 'https://www.youtube.com/');
   if (videoId) url.searchParams.set('v', videoId);
-  url.searchParams.set(INVITE_PARAM, room);
+  url.hash = `${INVITE_PARAM}=${encodeURIComponent(room)}`;
   return url.toString();
 }
 

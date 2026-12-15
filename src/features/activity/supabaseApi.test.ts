@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NO_ENGAGEMENT, refKey, type SubjectRef } from './types';
 
 /**
@@ -38,7 +38,7 @@ type FakeChannel = {
   handlers: Handler[];
   subscribed: boolean;
   on: (type: string, filter: Handler['filter'], cb: Handler['cb']) => FakeChannel;
-  subscribe: () => FakeChannel;
+  subscribe: (cb?: (status: string) => void) => FakeChannel;
 };
 const channels: FakeChannel[] = [];
 const removed: FakeChannel[] = [];
@@ -63,8 +63,9 @@ const fake = {
         ch.handlers.push({ type, filter, cb });
         return ch;
       },
-      subscribe() {
+      subscribe(cb) {
         ch.subscribed = true;
+        cb?.('SUBSCRIBED');
         return ch;
       },
     };
@@ -772,24 +773,36 @@ describe('without a configured backend', () => {
 
 describe('Realtime', () => {
   const handlerFor = (ch: FakeChannel | undefined, table: string) => ch?.handlers.find((h) => h.filter.table === table);
+  /** The hub merges and coalesces listeners: let its rebuild timer run. */
+  const settle = () => vi.advanceTimersByTimeAsync(100);
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
 
-  it('subscribes once, to my messages, to notes, and to hearts on my things — filtered by my id', async () => {
+  it('follows only the inbox live — messages written to me, filtered by my id — on the shared "social" channel', async () => {
     const api = await load();
     api.subscribe(() => {});
+    await settle();
     expect(channels).toHaveLength(1);
     const ch = channels[0];
+    expect(ch?.name).toMatch(/^social:/);
     expect(ch?.subscribed).toBe(true);
     expect(ch?.handlers.map((h) => [h.type, h.filter.event, h.filter.table, h.filter.filter])).toEqual([
       ['postgres_changes', 'INSERT', 'activity_messages', `recipient_id=eq.${ME}`],
-      ['postgres_changes', '*', 'status_notes', undefined],
-      ['postgres_changes', 'INSERT', 'activity_likes', `owner_id=eq.${ME}`],
     ]);
     expect(ch?.handlers.every((h) => h.filter.schema === 'public')).toBe(true);
+  });
+
+  it('notes and hearts are not pushed (the store polls them), so no stream is held for them', async () => {
+    (await load()).subscribe(() => {});
+    await settle();
+    expect(handlerFor(channels[0], 'status_notes')).toBeUndefined();
+    expect(handlerFor(channels[0], 'activity_likes')).toBeUndefined();
   });
 
   it('a new message for me becomes a `message` event, cleaned', async () => {
     const events: unknown[] = [];
     (await load()).subscribe((e) => events.push(e));
+    await settle();
     const cb = handlerFor(channels[0], 'activity_messages')?.cb;
     cb?.({
       eventType: 'INSERT',
@@ -805,6 +818,7 @@ describe('Realtime', () => {
   it('hostile message events are dropped: someone else’s, malformed, empty', async () => {
     const events: unknown[] = [];
     (await load()).subscribe((e) => events.push(e));
+    await settle();
     const cb = handlerFor(channels[0], 'activity_messages')?.cb;
     cb?.({ eventType: 'INSERT', new: messageRow({ sender_id: ME, recipient_id: ALICE }) }); // my own reply (another device): not "new for me"
     cb?.({ eventType: 'INSERT', new: messageRow({ sender_id: BOB, recipient_id: ALICE }) });
@@ -814,57 +828,29 @@ describe('Realtime', () => {
     expect(events).toEqual([]);
   });
 
-  it('note changes tell the UI whose note moved — inserts, updates and the removal that carries only an id', async () => {
-    const events: unknown[] = [];
-    (await load()).subscribe((e) => events.push(e));
-    const cb = handlerFor(channels[0], 'status_notes')?.cb;
-    cb?.({ eventType: 'INSERT', new: noteRow() });
-    cb?.({ eventType: 'UPDATE', new: noteRow({ user_id: BOB }) });
-    cb?.({ eventType: 'DELETE', old: { user_id: ALICE } });
-    cb?.({ eventType: 'DELETE', old: {} });
-    cb?.({ eventType: 'INSERT', new: { user_id: '<script>' } });
-    expect(events).toEqual([
-      { type: 'note', ownerId: ALICE },
-      { type: 'note', ownerId: BOB },
-      { type: 'note', ownerId: ALICE },
-    ]);
-  });
-
-  it('a heart on one of my things becomes an `engagement` event for that subject', async () => {
-    const events: unknown[] = [];
-    (await load()).subscribe((e) => events.push(e));
-    const cb = handlerFor(channels[0], 'activity_likes')?.cb;
-    cb?.({ eventType: 'INSERT', new: { owner_id: ME, kind: 'note', subject_key: NOTE, actor_id: BOB } });
-    cb?.({ eventType: 'INSERT', new: { owner_id: ME, kind: 'listening', subject_key: 'spotify|a|b' } });
-    cb?.({ eventType: 'INSERT', new: { owner_id: ALICE, kind: 'note', subject_key: NOTE } }); // not on mine
-    cb?.({ eventType: 'INSERT', new: { owner_id: ME, kind: 'note', subject_key: 'not-a-uuid' } });
-    cb?.({ eventType: 'INSERT', new: null });
-    expect(events).toEqual([
-      { type: 'engagement', ref: { ownerId: ME, kind: 'note', key: NOTE } },
-      { type: 'engagement', ref: { ownerId: ME, kind: 'listening', key: 'spotify|a|b' } },
-    ]);
-  });
-
   it('unsubscribing removes the channel once, and nothing is delivered afterwards', async () => {
     const events: unknown[] = [];
     const off = (await load()).subscribe((e) => events.push(e));
-    const cb = handlerFor(channels[0], 'status_notes')?.cb;
+    await settle();
+    const cb = handlerFor(channels[0], 'activity_messages')?.cb;
     off();
     off();
+    await settle();
     expect(removed).toEqual([channels[0]]);
-    cb?.({ eventType: 'INSERT', new: noteRow() });
+    cb?.({ eventType: 'INSERT', new: messageRow() });
     expect(events).toEqual([]);
   });
 
-  it('each subscription is its own channel; one listener throwing does not break the others', async () => {
+  it('subscriptions share one channel; one listener throwing does not break the others', async () => {
     const api = await load();
     const seen: unknown[] = [];
     api.subscribe(() => {
       throw new Error('a listener bug');
     });
     api.subscribe((e) => seen.push(e));
-    expect(new Set(channels.map((c) => c.name)).size).toBe(2);
-    for (const ch of channels) handlerFor(ch, 'status_notes')?.cb({ eventType: 'INSERT', new: noteRow() });
+    await settle();
+    expect(channels).toHaveLength(1);
+    handlerFor(channels[0], 'activity_messages')?.cb({ eventType: 'INSERT', new: messageRow() });
     expect(seen).toHaveLength(1);
   });
 
@@ -872,6 +858,7 @@ describe('Realtime', () => {
     const api = await load('me');
     const off = api.subscribe(() => {});
     off();
+    await settle();
     expect(channels).toHaveLength(0);
   });
 });

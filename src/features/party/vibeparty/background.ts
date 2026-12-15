@@ -13,9 +13,13 @@
  */
 import { browser } from 'wxt/browser';
 import type { NowPlayingHostCommand } from '@/features/nowplaying/protocol.ts';
+import { hostsInBackgroundPage } from '@/lib/browserSupport.ts';
+import { CONSENT, CONSENT_DECLINED_MESSAGE, hasDataConsent } from '@/lib/dataConsent.ts';
+import type { JoinResult } from './controller.ts';
 import type { PartyHost } from './host.ts';
-import type { AppStatus, BackgroundToContent, HostCommand, OpenResult } from './protocol.ts';
-import { cleanName, cleanRoom, parseAppMessage, parseContentMessage } from './sanitize.ts';
+import type { AppStatus, BackgroundToContent, HostCommand, Identity, JoinIntent, JoinRefusal, OpenResult, TabStatus } from './protocol.ts';
+import { VIBEPARTY_HANDOFF_KEY } from './protocol.ts';
+import { cleanRoom, parseAppMessage, parseContentMessage } from './sanitize.ts';
 
 const HOST_PATH = '/party-host.html';
 /** storage.session: is a party (or one about to start) expected? Lets a content script's `hello` be ignored when there is nothing to restore. */
@@ -151,50 +155,116 @@ const deliverToTab = (tabId: number, msg: BackgroundToContent) => {
   void browser.tabs.sendMessage(tabId, msg).catch(() => {});
 };
 
+const YOUTUBE_ORIGIN = 'https://www.youtube.com/';
+const isYouTubeUrl = (url: string | undefined): boolean => url?.startsWith(YOUTUBE_ORIGIN) === true;
+/** A video's own page — the only place the panel's sync can run. */
+const isWatchUrl = (url: string | undefined): boolean => {
+  try {
+    const u = new URL(url ?? '');
+    return u.origin === 'https://www.youtube.com' && u.pathname === '/watch' && u.searchParams.has('v');
+  } catch {
+    return false;
+  }
+};
+
+const REFUSALS: Record<JoinRefusal, string> = {
+  'signed-out': 'Sign in to pact to start or join a party.',
+  'invalid-room': 'That room code isn’t valid.',
+  full: 'This room is full.',
+};
+const refused = (reason: JoinRefusal): OpenResult => ({ ok: false, reason, error: REFUSALS[reason] });
+const HOST_TROUBLE: OpenResult = { ok: false, reason: 'unavailable', error: 'Couldn’t start the party. Try again in a moment.' };
+
+type OpenArgs = { room: string; tabId?: number; intent?: JoinIntent };
+
 /**
- * Reuse an open YouTube tab if there is one (preferring a watch page), otherwise open a new one.
- * Either way the tab is joined to the room — no hand-off through storage, no race between two tabs.
+ * Put a YouTube tab into a party — as the signed-in account. The host is the one that knows who that is (it holds the session), so
+ * it is asked first: a person who is signed out never causes a tab to be opened, focused or reloaded.
+ *
+ * Which tab: the one named by `tabId` (the toolbar popup is showing it), else an open YouTube tab (preferring a watch page), else
+ * a new one. Either way the tab is joined to the room — no hand-off through storage, no race between two tabs.
  */
-async function openParty(bridge: HostBridge, rawRoom: string, rawName: string): Promise<OpenResult> {
-  const room = cleanRoom(rawRoom);
-  if (!room) return { ok: false, error: 'That room code isn’t valid.' };
-  const name = cleanName(rawName);
+async function openParty(bridge: HostBridge, args: OpenArgs): Promise<OpenResult> {
+  const room = cleanRoom(args.room);
+  if (!room) return refused('invalid-room');
+  const intent = args.intent ?? 'join';
+  // Firefox: a person can decline, at install, to share what they watch. Nothing opens or joins then.
+  if (!(await hasDataConsent(CONSENT.party))) return { ok: false, reason: 'unavailable', error: CONSENT_DECLINED_MESSAGE };
 
-  const open = await browser.tabs.query({ url: 'https://www.youtube.com/*' }).catch(() => []);
-  const target = open.find((t) => t.url?.includes('/watch')) ?? open[0];
+  const who = await bridge.send<{ identity: Identity | null }>({ type: 'vibeparty-host:identity' });
+  if (!who) return HOST_TROUBLE;
+  if (!who.identity) return refused('signed-out');
 
-  if (target?.id !== undefined) {
-    const id = target.id;
-    await browser.tabs.update(id, { active: true }).catch(() => {});
-    if (target.windowId !== undefined) await browser.windows.update(target.windowId, { focused: true }).catch(() => {});
+  let target: { id: number; windowId?: number; focus: boolean } | null = null;
+  if (args.tabId === undefined) {
+    // Already in this party in one of the tabs here? Then "go to it" means that tab — not moving some other YouTube tab into the room.
+    const status = await bridge.send<AppStatus>({ type: 'vibeparty-host:status' }, { create: false });
+    for (const id of status?.rooms.find((r) => r.room === room)?.tabs ?? []) {
+      const tab = await browser.tabs.get(id).catch(() => undefined);
+      if (tab?.id === undefined) continue;
+      await browser.tabs.update(id, { active: true }).catch(() => {});
+      if (tab.windowId !== undefined) await browser.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      deliverToTab(id, { type: 'vibeparty:reveal' });
+      return { ok: true, reusedTab: true };
+    }
+  }
+  if (args.tabId !== undefined) {
+    const tab = await browser.tabs.get(args.tabId).catch(() => undefined);
+    if (tab?.id === undefined || !isYouTubeUrl(tab.url)) return { ok: false, reason: 'unavailable', error: 'Open a YouTube video first.' };
+    if (intent === 'start' && !isWatchUrl(tab.url)) return { ok: false, reason: 'unavailable', error: 'Open a video first — a party starts on one.' };
+    target = { id: tab.id, windowId: tab.windowId, focus: false }; // the popup is over this tab already
+  } else {
+    const open = await browser.tabs.query({ url: `${YOUTUBE_ORIGIN}*` }).catch(() => []);
+    const found = open.find((t) => t.url?.includes('/watch')) ?? open[0];
+    if (found?.id !== undefined) target = { id: found.id, windowId: found.windowId, focus: true };
+  }
+
+  const joinOrExpect = async (type: 'vibeparty-host:join-tab' | 'vibeparty-host:expect-tab', tabId: number): Promise<OpenResult | null> => {
+    const res = await bridge.send<JoinResult>({ type, tabId, room, intent });
+    if (!res) return HOST_TROUBLE;
+    return res.ok ? null : refused(res.reason);
+  };
+
+  if (target) {
+    const { id } = target;
+    if (target.focus) {
+      await browser.tabs.update(id, { active: true }).catch(() => {});
+      if (target.windowId !== undefined) await browser.windows.update(target.windowId, { focused: true }).catch(() => {});
+    }
     const alive = await browser.tabs.sendMessage(id, { type: 'vibeparty:probe' } satisfies BackgroundToContent).then(
       () => true,
       () => false,
     );
     if (alive) {
-      const ok = await bridge.send<{ ok: true }>({ type: 'vibeparty-host:join-tab', tabId: id, room, name });
-      if (!ok) return { ok: false, error: 'Couldn’t start the party. Try again in a moment.' };
+      const problem = await joinOrExpect('vibeparty-host:join-tab', id);
+      if (problem) return problem;
     } else {
       // The tab predates the extension install/update, so it has no content script. Reload it to inject one.
-      const ok = await bridge.send<{ ok: true }>({ type: 'vibeparty-host:expect-tab', tabId: id, room, name });
-      if (!ok) return { ok: false, error: 'Couldn’t start the party. Try again in a moment.' };
+      const problem = await joinOrExpect('vibeparty-host:expect-tab', id);
+      if (problem) return problem;
       await browser.tabs.reload(id).catch(() => {});
     }
     return { ok: true, reusedTab: true };
   }
 
-  const tab = await browser.tabs.create({ url: 'https://www.youtube.com/' });
+  const tab = await browser.tabs.create({ url: YOUTUBE_ORIGIN });
   if (tab.id !== undefined) {
-    const ok = await bridge.send<{ ok: true }>({ type: 'vibeparty-host:expect-tab', tabId: tab.id, room, name });
-    if (!ok) return { ok: false, error: 'Couldn’t start the party. Try again in a moment.' };
+    const problem = await joinOrExpect('vibeparty-host:expect-tab', tab.id);
+    if (problem) return problem;
   }
   return { ok: true, reusedTab: false };
+}
+
+/** Open pact's VibeParty page — with a room's code waiting for it, if one is named (handed over through storage, never the address bar). */
+async function openPact(room?: string): Promise<void> {
+  if (room) await browser.storage.local.set({ [VIBEPARTY_HANDOFF_KEY]: { room, at: Date.now() } }).catch(() => {});
+  await browser.tabs.create({ url: `${getUrl('/newtab.html')}#/party` }).catch(() => {});
 }
 
 /** The one bridge to the host page. Decided at build time, so the Supabase client and the host never enter the service worker's bundle on Chromium. */
 export function createHostBridge(): HostBridge {
   const offscreen = (browser as unknown as { offscreen?: OffscreenApi }).offscreen;
-  return import.meta.env.MANIFEST_VERSION === 2 ? inProcessBridge(deliverToTab) : offscreenBridge(offscreen);
+  return hostsInBackgroundPage ? inProcessBridge(deliverToTab) : offscreenBridge(offscreen);
 }
 
 /** `keepHost`: something else (a track being shared) still needs the host page, so an idle party must not close it. */
@@ -252,17 +322,36 @@ export function initVibePartyBackground(bridge: HostBridge = createHostBridge(),
     if (sender.id === browser.runtime.id && typeof sender.url === 'string' && sender.url.startsWith(`${extensionOrigin}/`)) {
       const app = parseAppMessage(message);
       if (!app) return;
-      if (app.type === 'vibeparty:app-status') {
-        // Don't start a host just to answer "is anything running?".
-        void bridge
-          .send<AppStatus>({ type: 'vibeparty-host:status' }, { create: false })
-          .then((status) => sendResponse(status ?? ({ online: false, hostRunning: false, idle: true, rooms: [] } satisfies AppStatus)));
-      } else if (app.type === 'vibeparty:retry') {
-        void bridge.send({ type: 'vibeparty-host:retry' }, { create: false }).then(() => sendResponse({ ok: true }));
-      } else {
-        void setWanted(true)
-          .then(() => openParty(bridge, app.room, app.name))
-          .then(sendResponse, () => sendResponse({ ok: false, error: 'Couldn’t open YouTube.' } satisfies OpenResult));
+      switch (app.type) {
+        case 'vibeparty:app-status':
+          // Don't start a host just to answer "is anything running?".
+          void bridge
+            .send<AppStatus>({ type: 'vibeparty-host:status' }, { create: false })
+            .then((status) => sendResponse(status ?? ({ online: false, hostRunning: false, idle: true, rooms: [] } satisfies AppStatus)));
+          break;
+        case 'vibeparty:retry':
+          void bridge.send({ type: 'vibeparty-host:retry' }, { create: false }).then(() => sendResponse({ ok: true }));
+          break;
+        case 'vibeparty:tab-status':
+          // The toolbar popup, asking about the tab it is over. No host running = no party in that tab.
+          void bridge
+            .send<TabStatus>({ type: 'vibeparty-host:tab-status', tabId: app.tabId }, { create: false })
+            .then((status) => sendResponse(status ?? ({ party: null } satisfies TabStatus)));
+          break;
+        case 'vibeparty:tab-reveal':
+          deliverToTab(app.tabId, { type: 'vibeparty:reveal' });
+          sendResponse({ ok: true });
+          break;
+        case 'vibeparty:tab-leave':
+          void bridge
+            .send({ type: 'vibeparty-host:content', tabId: app.tabId, message: { type: 'vibeparty:leave' } }, { create: false })
+            .then(() => sendResponse({ ok: true }));
+          break;
+        default:
+          void setWanted(true)
+            .then(() => openParty(bridge, app))
+            .then(sendResponse, () => sendResponse({ ok: false, reason: 'unavailable', error: 'Couldn’t open YouTube.' } satisfies OpenResult));
+          break;
       }
       return true; // async response
     }
@@ -273,14 +362,20 @@ export function initVibePartyBackground(bridge: HostBridge = createHostBridge(),
     const content = parseContentMessage(message);
     if (!content) return;
     if (content.type === 'vibeparty:open-pact') {
-      void browser.tabs.create({ url: `${getUrl('/newtab.html')}#/party` }).catch(() => {});
+      void openPact(content.room);
       return;
     }
     // Only a join / keep-alive may start a host; a page that merely says hello gets one only if a party is expected.
     const starts = content.type === 'vibeparty:join' || content.type === 'vibeparty:ping';
     void (async () => {
+      // The "Watch together" button on YouTube joins without going through pact's page, so the Firefox consent is checked here too.
+      if (content.type === 'vibeparty:join' && !(await hasDataConsent(CONSENT.party))) {
+        deliverToTab(tabId, { type: 'vibeparty:error', message: CONSENT_DECLINED_MESSAGE });
+        return;
+      }
       if (starts) await setWanted(true);
-      await bridge.send({ type: 'vibeparty-host:content', tabId, message }, { create: starts || (await isWanted()) });
+      // What crosses to the host is the validated message, not the raw one (a field this worker didn't ask for never travels on).
+      await bridge.send({ type: 'vibeparty-host:content', tabId, message: content }, { create: starts || (await isWanted()) });
     })();
     return;
   });

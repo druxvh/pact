@@ -15,7 +15,8 @@ import {
   Lock,
   LogIn,
   MessageCircle,
-  Moon,
+  Monitor,
+  Palette,
   Pause,
   Play,
   Sparkles,
@@ -25,7 +26,9 @@ import {
   Timer,
   Users,
 } from 'lucide-react';
+import { appearanceCommands, matchAppearance, setThemeMode, toggleTheme } from '@/app/appearanceCommands';
 import { SECTION_BY_ID, SECTIONS } from '@/app/routes';
+import { adminProvider } from '@/features/admin/palette';
 import { useChatStore } from '@/features/chat/store';
 import { commandsProvider } from '@/features/commands/provider';
 import { openCreateCommand, openManageCommands } from '@/features/commands/ui';
@@ -33,6 +36,7 @@ import { COLUMNS, useKanbanStore } from '@/features/kanban/store';
 import { excerpt, useNotesStore } from '@/features/notes/store';
 import { useTimerStore } from '@/features/timer/store';
 import { TOOLS } from '@/features/tools/registry';
+import { usageStatsProvider } from '@/lib/analytics/palette';
 import { openUrl, pactUrl } from '@/lib/ext';
 import { computeAnswer, describeMinutes, type Intent } from '@/lib/omnibox/answers';
 import { scoreFields } from '@/lib/omnibox/engine';
@@ -42,7 +46,6 @@ import { notify } from '@/lib/toast';
 import { hostnameOf } from '@/lib/url';
 import { type Section, toHash, useNavStore } from '@/store/useNavStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
-import { useThemeStore } from '@/store/useThemeStore';
 import { useUiStore } from '@/store/useUiStore';
 import { useUserStore } from '@/store/useUserStore';
 
@@ -160,6 +163,8 @@ type StaticAction = {
   account?: boolean;
   run: () => void;
   label?: string;
+  /** Listed by `appearanceProvider` under "Appearance" (with the other theme, style and effect commands) instead of under "Actions". */
+  appearance?: boolean;
 };
 
 /** What the "Open camera" result says it does. */
@@ -204,8 +209,9 @@ export function staticActions(): StaticAction[] {
         else t.start();
       },
     },
-    { id: 'theme', title: 'Toggle light / dark theme', keywords: 'appearance mode', icon: SunMoon, run: () => useThemeStore.getState().toggle() },
-    { id: 'system-theme', title: 'Use system theme', keywords: 'appearance auto', icon: Moon, run: () => useThemeStore.getState().setMode('system') },
+    // (these two keep their ids — aliases, pins and history refer to them — but `appearanceProvider` lists them, with the light / dark / style / effect commands)
+    { id: 'theme', title: 'Toggle light / dark theme', keywords: 'appearance mode', icon: SunMoon, appearance: true, run: toggleTheme },
+    { id: 'system-theme', title: 'Use system theme', keywords: 'appearance auto', icon: Monitor, appearance: true, run: () => setThemeMode('system') },
     {
       id: 'shortcuts',
       title: 'Show keyboard shortcuts',
@@ -270,6 +276,7 @@ function actionsProvider(o: SourceOptions): Provider {
     const homeEmpty = !q && o.surface === 'home';
     const out: OmniResult[] = [];
     for (const a of staticActions()) {
+      if (a.appearance) continue; // listed under Appearance
       if (a.account && !o.signedIn) continue;
       if (homeEmpty && !ctx.pinned.includes(`action:${a.id}`)) continue;
       const found = scoreFields(q, a.title, [a.keywords]);
@@ -305,6 +312,77 @@ function actionsProvider(o: SourceOptions): Provider {
         });
       }
     }
+    return out;
+  };
+}
+
+/* ───────────────────────────── appearance: theme, style, search bar effect ───────────────────────────── */
+
+/** The empty ⌘K palette's way into the long lists: ↵ puts the kind's name in the box, which then lists every option (the one in use first). */
+function browseRows(): OmniResult[] {
+  const commands = appearanceCommands();
+  const current = (kind: 'style' | 'effect') => commands.find((c) => c.kind === kind && c.current);
+  const count = (kind: 'style' | 'effect') => commands.filter((c) => c.kind === kind).length;
+  const row = (kind: 'style' | 'effect', title: string, noun: string, icon: OmniResult['icon']): OmniResult => ({
+    id: `appearance:${kind}s`,
+    group: 'appearance',
+    title,
+    subtitle: `Now ${current(kind)?.label ?? 'default'} · ${count(kind)} ${noun}`,
+    icon,
+    score: 1,
+    primary: { id: 'fill', label: `Browse ${noun}`, icon, fill: kind, run: () => {} },
+    frecencyKey: null,
+  });
+  return [row('style', 'Change style…', 'styles', Palette), row('effect', 'Change search bar effect…', 'effects', Sparkles)];
+}
+
+/**
+ * Light, dark or system theme, every style and every search bar effect — each applied the way Settings → Appearance applies it, with a
+ * toast, from either surface. Typing a name finds one ("dusk", "fire", "dark"); typing the kind ("style", "effect", "theme") lists them
+ * all with the one in use first and marked Current. An empty palette shows the two theme commands it always had plus a row each to
+ * browse styles and effects; on Home an empty box shows only what was pinned.
+ *
+ * Guests keep the light / dark / system commands (the header's sun toggle works for them too), but a style or a search bar effect is a
+ * customisation that lives in Settings, which stays behind a sign-in: they find those as locked rows that open the sign-in dialog.
+ */
+function appearanceProvider(o: SourceOptions): Provider {
+  return (q, ctx) => {
+    const out: OmniResult[] = [];
+    for (const c of appearanceCommands()) {
+      const aliased = ctx.aliased?.has(c.id) === true; // the user's own alias for this command, typed in full
+      if (!q && !ctx.pinned.includes(c.id) && !(c.empty && o.surface === 'palette')) continue;
+      const found = matchAppearance(q, c);
+      const { score, matches } = aliased && found.score <= 0 ? { score: 1, matches: [] } : found;
+      if (score <= 0) continue;
+      if (c.kind !== 'theme' && !o.signedIn) {
+        out.push({
+          id: `lock:${c.id}`,
+          group: 'appearance',
+          title: c.title,
+          subtitle: 'Sign in to unlock',
+          icon: Lock,
+          score: score * 0.8,
+          matches,
+          locked: true,
+          primary: signInAction(`Sign in to change the ${c.kind === 'style' ? 'style' : c.kind === 'tone' ? 'style’s tone' : 'search bar effect'}`),
+          frecencyKey: null,
+        });
+        continue;
+      }
+      out.push({
+        id: c.id,
+        group: 'appearance',
+        title: c.title,
+        subtitle: c.subtitle,
+        keywords: c.keywords,
+        icon: c.icon,
+        current: c.current || undefined,
+        score,
+        matches,
+        primary: { id: 'run', label: c.action, icon: c.icon, run: c.run },
+      });
+    }
+    if (!q && o.surface === 'palette' && o.signedIn) out.push(...browseRows());
     return out;
   };
 }
@@ -706,6 +784,7 @@ export function buildProviders(o: SourceOptions): Provider[] {
     commandsProvider(),
     pagesProvider(o),
     actionsProvider(o),
+    appearanceProvider(o),
     toolsProvider(o),
     notesProvider(o),
     tasksProvider(o),
@@ -713,5 +792,7 @@ export function buildProviders(o: SourceOptions): Provider[] {
     shortcutsProvider(o),
     recentsProvider(o),
     suggestionsProvider(o),
+    adminProvider(), // (only offered to the owner's account, and only when something is typed)
+    usageStatsProvider(), // (a guest can't open Settings: this is where they can switch usage counting off)
   ];
 }

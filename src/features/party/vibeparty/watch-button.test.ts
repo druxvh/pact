@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shadowOf } from '@/test/setup';
 import { findActionRow, WATCH_BUTTON_ID, WatchTogetherButton } from './watch-button';
 
 const NEW_LAYOUT =
@@ -15,7 +16,7 @@ function mount(opts: { fallbackAfterMs?: number } = {}) {
   return button;
 }
 const host = () => document.getElementById(WATCH_BUTTON_ID);
-const inner = <T extends Element = HTMLElement>(sel: string) => host()?.shadowRoot?.querySelector(sel) as T;
+const inner = <T extends Element = HTMLElement>(sel: string) => shadowOf(host())?.querySelector(sel) as T;
 
 beforeEach(() => {
   vi.useFakeTimers();

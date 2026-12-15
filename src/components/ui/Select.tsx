@@ -39,7 +39,7 @@ export function Select<T extends string>({ value, onValueChange, options, placeh
       </S.Trigger>
       <S.Portal>
         <S.Positioner sideOffset={6} alignItemWithTrigger={false} collisionPadding={12} className="z-[80]">
-          <S.Popup className="popup-motion max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-pop outline-none">
+          <S.Popup className="popup-motion hover-motion max-h-(--available-height) min-w-(--anchor-width) overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-pop outline-none">
             <S.List>
               {options.map((o) => (
                 <S.Item

@@ -7,6 +7,8 @@ import type { SceneFactory, SceneModule } from './types';
 const LOADERS: Record<string, () => Promise<SceneModule>> = {
   ultramarine: () => import('./scenes/ultramarine/scene'),
   dusk: () => import('./scenes/dusk/scene'),
+  daygrid: () => import('./scenes/daygrid/scene'),
+  petal: () => import('./scenes/petal/scene'),
 };
 
 export const hasScene = (id: string): boolean => Object.hasOwn(LOADERS, id);

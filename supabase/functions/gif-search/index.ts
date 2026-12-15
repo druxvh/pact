@@ -26,7 +26,44 @@ function limited(user: string): boolean {
   const recent = (hits.get(user) ?? []).filter((t) => now - t < 60_000);
   recent.push(now);
   hits.set(user, recent);
+  if (hits.size > 2000) for (const [k, v] of hits) if (!v.some((t) => now - t < 60_000)) hits.delete(k);
   return recent.length > 40;
+}
+
+// Identical searches (and the trending page everybody opens first) are answered from memory for a few minutes, and identical
+// searches that arrive together share one upstream request: the provider is asked once per (query, page) per function instance,
+// not once per person. Answers are public data (the key is not in them), so they are shared across signed-in users.
+const CACHE_MS = 10 * 60_000;
+const CACHE_MAX_ENTRIES = 200;
+type Answer = { ok: true; gifs: unknown[]; next: string | null; pageSize: number };
+const cache = new Map<string, { at: number; value: Answer }>();
+const inflight = new Map<string, Promise<Answer | null>>();
+
+async function search(key: string, q: string, page: number): Promise<Answer | null> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  const running = inflight.get(key);
+  if (running) return running;
+  const p = (async (): Promise<Answer | null> => {
+    try {
+      // (never log this URL — the API key is part of its path)
+      const res = await fetch(klipyUrl(Deno.env.get('KLIPY_API_KEY') as string, q, page), { signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return null;
+      const value: Answer = { ok: true, ...parseKlipy(await res.json(), page), pageSize: PAGE_SIZE };
+      cache.delete(key);
+      cache.set(key, { at: Date.now(), value });
+      while (cache.size > CACHE_MAX_ENTRIES) {
+        const oldest = cache.keys().next().value;
+        if (oldest === undefined) break;
+        cache.delete(oldest);
+      }
+      return value;
+    } catch {
+      return null;
+    }
+  })().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
 }
 
 Deno.serve(async (req) => {
@@ -43,12 +80,7 @@ Deno.serve(async (req) => {
 
   const body = (await req.json().catch(() => ({}))) as { q?: unknown; next?: unknown };
   const page = parsePage(body.next);
-  try {
-    // (never log this URL — the API key is part of its path)
-    const res = await fetch(klipyUrl(key, cleanQuery(body.q), page), { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return json({ ok: false, error: 'upstream' });
-    return json({ ok: true, ...parseKlipy(await res.json(), page), pageSize: PAGE_SIZE });
-  } catch {
-    return json({ ok: false, error: 'upstream' });
-  }
+  const q = cleanQuery(body.q);
+  const answer = await search(`${q.toLowerCase()}|${page}`, q, page);
+  return answer ? json(answer) : json({ ok: false, error: 'upstream' });
 });

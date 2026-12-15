@@ -79,7 +79,7 @@ export function SettingsRow({
 
 /** A segmented control that scrolls sideways instead of overflowing on very narrow screens. */
 export function ScrollX({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('no-scrollbar -m-1 max-w-full overflow-x-auto overflow-y-hidden p-1', className)}>{children}</div>;
+  return <div className={cn('no-scrollbar -m-1 max-w-[calc(100%+0.5rem)] overflow-x-auto overflow-y-hidden p-1', className)}>{children}</div>;
 }
 
 /**

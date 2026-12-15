@@ -106,15 +106,16 @@ describe('the Now playing widget', () => {
     expect(c.textContent).toContain('Night Drive');
     expect(c.textContent).toContain('The Tests');
     expect(c.textContent).toContain('Playing · Spotify');
-    expect(c.querySelector('.np-eq')?.getAttribute('data-state')).toBe('live');
+    expect(c.querySelector('[data-playing-icon]')?.getAttribute('data-state')).toBe('live');
   });
 
-  it('shows "Paused" (and a still, dimmed equalizer) when it is paused', async () => {
+  it('shows "Paused" (and a still, dimmed record) when it is paused', async () => {
     useNowPlayingPrefs.setState({ detect: true });
     setLocal(nowPlaying({ playing: false }));
     const c = await show(createElement(NowPlayingWidget));
     expect(c.textContent).toContain('Paused · Spotify');
-    expect(c.querySelector('.np-eq')?.getAttribute('data-state')).toBe('still');
+    expect(c.querySelector('[data-playing-icon]')?.getAttribute('data-state')).toBe('still');
+    expect(c.querySelector('[data-playing-icon]')?.hasAttribute('data-dim')).toBe(true);
   });
 
   it('text from the page is text: markup in a title stays characters', async () => {

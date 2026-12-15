@@ -60,9 +60,22 @@ export type EngineOptions = {
 export const ALIAS_SCORE = 1450;
 
 /** Browsing order (empty box). */
-const EMPTY_ORDER: readonly Group[] = ['pinned', 'recent', 'suggestions', 'pages', 'actions', 'tools', 'commands', 'shortcuts', 'notes', 'tasks', 'chats'];
+const EMPTY_ORDER: readonly Group[] = [
+  'pinned',
+  'recent',
+  'suggestions',
+  'pages',
+  'actions',
+  'appearance',
+  'tools',
+  'commands',
+  'shortcuts',
+  'notes',
+  'tasks',
+  'chats',
+];
 /** Groups whose members make sense as "recent" / "pinned" shortcuts. */
-const PROMOTABLE: ReadonlySet<Group> = new Set(['pages', 'actions', 'tools', 'commands', 'notes', 'tasks', 'chats', 'shortcuts']);
+const PROMOTABLE: ReadonlySet<Group> = new Set(['pages', 'actions', 'appearance', 'tools', 'commands', 'notes', 'tasks', 'chats', 'shortcuts']);
 
 const keyOf = (r: OmniResult): string | null => (r.frecencyKey === undefined ? r.id : r.frecencyKey);
 const orderOf = (g: Group) => GROUPS.indexOf(g);

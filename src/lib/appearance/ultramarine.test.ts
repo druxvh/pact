@@ -1,12 +1,26 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { paletteFor } from '@/features/stylewall/scenes/ultramarine/palette';
 import { armillaryPlateSvg, bannerPlateSvg, grainTileSvg, haloPlateSvg, PLATE, rng, svgUrl, ultramarinePlatesCss } from '@/features/ultramarine/plates';
 import { contrast, type Oklch, oklchToRgb, parseHex, rgbToOklch } from '@/lib/oklch';
+import { APPEARANCE_DEFAULTS } from '@/store/useAppearanceStore';
 import { baseColor, deriveAccent } from './accent';
-import { appearanceCss } from './apply';
+import { appearanceCss, applyAppearance, BOOT_KEY } from './apply';
 import { fontById, interfaceFonts, monoFonts } from './fonts';
-import { coerceThemeStyle, styleBundle, styleCss, styleSurfaces, themeStyleById, ULTRAMARINE_BLUE } from './themeStyle';
+import {
+  coerceThemeStyle,
+  coerceTone,
+  defaultTone,
+  styleBundle,
+  styleCss,
+  stylePreview,
+  styleSurfaces,
+  styleTones,
+  themeStyleById,
+  toneAttribute,
+  ULTRAMARINE_BLUE,
+} from './themeStyle';
 
 const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
 const css = read('../../styles/ultramarine.css');
@@ -21,6 +35,9 @@ function tokens(selector: string): Record<string, string> {
 }
 const LIGHT = tokens("html[data-style='ultramarine']:root");
 const DARK = tokens("html.dark[data-style='ultramarine']");
+/** The Black tone re-declares only what is navy; what it leaves alone (status colours, the accent block, the elevations) is the base's. */
+const BLACK_LIGHT = tokens("html[data-style='ultramarine'][data-tone='black']:root");
+const BLACK_DARK = tokens("html.dark[data-style='ultramarine'][data-tone='black']");
 const ink = (hex: string): Oklch => rgbToOklch(parseHex(hex) as NonNullable<ReturnType<typeof parseHex>>);
 const hex = (t: Record<string, string>, k: string) => {
   const v = t[k];
@@ -230,9 +247,8 @@ describe('Ultramarine palette (styles/ultramarine.css)', () => {
     }
   });
 
-  it('draws the window frame in the accent over everything, never catching a click', () => {
-    expect(css).toMatch(/body::after\s*\{[^}]*pointer-events:\s*none/);
-    expect(css).toMatch(/body::after\s*\{[^}]*inset 0 0 0 3px var\(--brand\)/);
+  it('draws no frame round the window (the user did not want one)', () => {
+    expect(css).not.toMatch(/body::after/);
   });
 
   it('respects reduced motion: the OS setting is globals.css’s, the in-app one is switched on in this file', () => {
@@ -340,5 +356,286 @@ describe('opening a store that holds a retired style', () => {
     expect(s.accent).toEqual({ kind: 'preset', id: 'rose' });
     expect(s.font).toBe('inter');
     expect(s.radius).toBe('sm');
+  });
+});
+
+describe('Ultramarine: Home text over the engraving', () => {
+  it('the greeting, hint, shortcut names and Activity heading sit on an ink plate while the scene is behind the page', () => {
+    const wall = "html[data-style='ultramarine'][data-wallpaper='style']";
+    const selectors = [
+      `${wall} :is([data-greeting], [data-hint]) {`,
+      `${wall} .tile-label {`,
+      `${wall} section[aria-labelledby='home-activity-title'] > header {`,
+    ];
+    for (const sel of selectors) {
+      const i = css.indexOf(sel);
+      expect(i, sel).toBeGreaterThanOrEqual(0);
+      expect(css.slice(i, css.indexOf('}', i))).toContain('background: color-mix(in oklab, var(--background)');
+    }
+  });
+});
+
+describe('Ultramarine: tones', () => {
+  const um = themeStyleById('ultramarine');
+
+  it('offers Blue (the look as it always was, the default, with nothing of its own to paint) and Black (its own surfaces and picker preview)', () => {
+    expect(styleTones('ultramarine').map((t) => [t.id, t.label])).toEqual([
+      ['blue', 'Blue'],
+      ['black', 'Black'],
+    ]);
+    expect(defaultTone('ultramarine')).toBe('blue');
+    const [blue, black] = styleTones('ultramarine');
+    expect(blue?.surfaces).toBeUndefined();
+    expect(blue?.preview).toBeUndefined();
+    expect(black?.surfaces?.light).toHaveLength(5);
+    expect(black?.surfaces?.dark).toHaveLength(5);
+    expect(black?.preview?.greyArt).toBe(true);
+    // Blue's surfaces ARE the style's, so a style without a tone choice and the first tone are the same thing
+    expect(styleSurfaces('ultramarine')).toEqual(styleSurfaces('ultramarine', 'blue'));
+    expect(styleSurfaces('ultramarine', 'black')).not.toEqual(styleSurfaces('ultramarine', 'blue'));
+    expect(stylePreview('ultramarine', 'blue')).toEqual(um.preview);
+    expect(stylePreview('ultramarine')).toEqual(um.preview);
+    expect(stylePreview('ultramarine', 'black').dark.bg).toBe(BLACK_DARK['--background']);
+    expect(stylePreview('ultramarine', 'black').art).toBe('halo'); // the rest of the look is the style's
+  });
+
+  it('the page is told only when the tone is not the style’s own: Black writes data-tone, Blue and every other style write nothing', () => {
+    expect(toneAttribute('ultramarine', 'black')).toBe('black');
+    expect(toneAttribute('ultramarine', 'blue')).toBe('');
+    expect(toneAttribute('ultramarine', '')).toBe('');
+    expect(toneAttribute('ultramarine', 'neon')).toBe('');
+    expect(toneAttribute('dusk', 'black')).toBe('');
+    expect(toneAttribute('default', 'black')).toBe('');
+    expect(coerceTone('ultramarine', 'black')).toBe('black');
+    expect(coerceTone('ultramarine', undefined)).toBe('blue');
+    expect(coerceTone('dusk', 'black')).toBe('');
+  });
+
+  it('the Black tone’s registry surfaces and picker preview are the CSS tokens (so the card shows what you get)', () => {
+    const black = styleTones('ultramarine')[1];
+    expect(black?.surfaces?.light).toEqual(SURFACES.map((k) => hex(BLACK_LIGHT, k)));
+    expect(black?.surfaces?.dark).toEqual(SURFACES.map((k) => hex(BLACK_DARK, k)));
+    for (const [p, t] of [
+      [black?.preview?.light, BLACK_LIGHT],
+      [black?.preview?.dark, BLACK_DARK],
+    ] as const) {
+      expect(p?.bg).toBe(t['--background']);
+      expect(p?.card).toBe(t['--card']);
+      expect(p?.ink).toBe(t['--foreground']);
+      expect(p?.muted).toBe(t['--muted-foreground']);
+    }
+  });
+
+  it('the accent pipeline is handed the black surfaces for Black (its text is derived against them) and the navy ones for Blue', () => {
+    const base = { style: 'ultramarine' as const, ...styleBundle('ultramarine'), wallpaper: { kind: 'none' } as const, dim: { light: 0, dark: 0 } };
+    const blue = appearanceCss({ ...base, styleTone: 'blue' });
+    const black = appearanceCss({ ...base, styleTone: 'black' });
+    expect(appearanceCss(base)).toBe(blue); // no tone given = the style's own
+    expect(black).not.toBe(blue);
+    expect(black).toContain('--brand-text:');
+    expect(black).toContain('--pact-font-display'); // the type is the style's, not the tone's
+  });
+
+  it('applyAppearance writes data-tone for Black (page and boot cache) and nothing for Blue; public/theme-init.js paints it before first render', () => {
+    localStorage.clear();
+    document.getElementById('pact-appearance')?.remove();
+    const snap = { ...APPEARANCE_DEFAULTS, ...styleBundle('ultramarine'), style: 'ultramarine' as const };
+    applyAppearance({ ...snap, styleTone: 'black' });
+    expect(document.documentElement.dataset.style).toBe('ultramarine');
+    expect(document.documentElement.dataset.tone).toBe('black');
+    expect(JSON.parse(localStorage.getItem(BOOT_KEY) ?? '{}').tone).toBe('black');
+
+    // the cached copy is what theme-init.js reads before anything renders
+    const script = read('../../../public/theme-init.js');
+    const cached = localStorage.getItem(BOOT_KEY) as string;
+    delete document.documentElement.dataset.style;
+    delete document.documentElement.dataset.tone;
+    document.getElementById('pact-appearance')?.remove();
+    localStorage.setItem(BOOT_KEY, cached);
+    new Function(script)();
+    expect(document.documentElement.dataset.style).toBe('ultramarine');
+    expect(document.documentElement.dataset.tone).toBe('black');
+
+    applyAppearance({ ...snap, styleTone: 'blue' });
+    expect(document.documentElement.dataset.tone).toBeUndefined();
+    expect(JSON.parse(localStorage.getItem(BOOT_KEY) ?? '{}').tone).toBeUndefined();
+    applyAppearance({ ...APPEARANCE_DEFAULTS, styleTone: 'black' }); // a style without tones never gets one
+    expect(document.documentElement.dataset.tone).toBeUndefined();
+    document.getElementById('pact-appearance')?.remove();
+    delete document.documentElement.dataset.style;
+  });
+
+  it('a cached tone is dropped by theme-init.js unless the cache has a style (and a retired style never carries its tone over)', () => {
+    const script = read('../../../public/theme-init.js');
+    for (const boot of [
+      { css: '', mode: '', tone: 'black' },
+      { css: '', mode: '', style: 'stoic', tone: 'black' },
+    ]) {
+      delete document.documentElement.dataset.style;
+      delete document.documentElement.dataset.tone;
+      document.getElementById('pact-appearance')?.remove();
+      localStorage.setItem(BOOT_KEY, JSON.stringify(boot));
+      new Function(script)();
+      expect(document.documentElement.dataset.tone, JSON.stringify(boot)).toBeUndefined();
+    }
+    document.getElementById('pact-appearance')?.remove();
+    delete document.documentElement.dataset.style;
+  });
+});
+
+describe('Ultramarine Black tone palette (styles/ultramarine.css)', () => {
+  /** What is painted: the base, then the tone over it (in dark also the base's dark block, and the tone's light block under its dark one). */
+  const LIGHT_PAINT = { ...LIGHT, ...BLACK_LIGHT };
+  const DARK_PAINT = { ...LIGHT, ...DARK, ...BLACK_LIGHT, ...BLACK_DARK };
+
+  it('only overrides tokens the base declares (it never invents one), and gives both themes every surface, ink and rule it paints', () => {
+    for (const k of [...Object.keys(BLACK_LIGHT), ...Object.keys(BLACK_DARK)]) expect(Object.keys({ ...LIGHT, ...DARK }), k).toContain(k);
+    for (const k of [...SURFACES, ...INKS, '--border', '--input', '--accent', '--um-rule']) {
+      expect(Object.keys(BLACK_LIGHT), `light ${k}`).toContain(k);
+      expect(Object.keys(BLACK_DARK), `dark ${k}`).toContain(k);
+    }
+    // what the light block says and the dark one does not repeat (the photo ground, the plate highlight) is neutral in both themes
+    for (const k of Object.keys(BLACK_LIGHT)) if (!Object.keys(BLACK_DARK).includes(k)) expect(['--um-cobalt', '--um-plate-bright'], k).toContain(k);
+  });
+
+  for (const [name, t] of [
+    ['light', LIGHT_PAINT],
+    ['dark', DARK_PAINT],
+  ] as const) {
+    it(`${name}: text stays ≥ 4.5:1 on every surface of the tone (ink, muted, subtle, status text)`, () => {
+      for (const k of [...INKS, ...STATUS_TEXT]) {
+        for (const s of SURFACES) expect(contrast(ink(hex(t, k)), ink(hex(t, s))), `${name} ${k} on ${s}`).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+
+    it(`${name}: the accent as TEXT (--brand-text), derived against the black surfaces, stays ≥ 4.5:1 on every surface and on its soft tint; the label on the fill reads`, () => {
+      const choice = themeStyleById('ultramarine').bundle.accent;
+      const surfaces = styleSurfaces('ultramarine', 'black') as NonNullable<ReturnType<typeof styleSurfaces>>;
+      const out = deriveAccent(baseColor(choice, name), name, surfaces[name]);
+      const pct = Number(/var\(--brand\) ([\d.]+)%/.exec(t['--brand-soft'] ?? '')?.[1]) / 100;
+      expect(pct, '--brand-soft is a percentage of --brand').toBeGreaterThan(0);
+      const brand = oklchToRgb(parseOklch(out['--brand']));
+      for (const s of SURFACES) {
+        expect(contrast(parseOklch(out['--brand-text']), ink(hex(t, s))), `${name} brand text on ${s}`).toBeGreaterThanOrEqual(4.5);
+        const surface = parseHex(hex(t, s)) as NonNullable<ReturnType<typeof parseHex>>;
+        const mix = (a: number, b: number) => Math.round(a * (1 - pct) + b * pct);
+        const tinted = rgbToOklch({ r: mix(surface.r, brand.r), g: mix(surface.g, brand.g), b: mix(surface.b, brand.b) });
+        expect(contrast(parseOklch(out['--brand-text']), tinted), `${name} brand text on soft tint over ${s}`).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrast(parseOklch(out['--brand-foreground']), parseOklch(out['--brand']))).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it(`${name}: a field’s border (--input) and the hairline rule read against the page, cards and popovers (≥ 3:1 for the field)`, () => {
+      const alpha = (v: string) => /rgb\((\d+) (\d+) (\d+) \/ (\d+)%\)/.exec(v) as RegExpExecArray;
+      const over = (v: string, surface: string): Oklch => {
+        const m = alpha(v);
+        const a = Number(m[4]) / 100;
+        const sf = parseHex(surface) as NonNullable<ReturnType<typeof parseHex>>;
+        const mix = (top: string | undefined, under: number) => Math.round(Number(top) * a + under * (1 - a));
+        return rgbToOklch({ r: mix(m[1], sf.r), g: mix(m[2], sf.g), b: mix(m[3], sf.b) });
+      };
+      for (const s of ['--background', '--card', '--popover']) {
+        expect(contrast(over(t['--input'] as string, hex(t, s)), ink(hex(t, s))), `${name} --input on ${s}`).toBeGreaterThanOrEqual(3);
+        expect(contrast(over(t['--um-rule'] as string, hex(t, s)), ink(hex(t, s))), `${name} --um-rule on ${s}`).toBeGreaterThanOrEqual(1.8);
+      }
+    });
+
+    it(`${name}: neutral — no blue in a surface, an ink, a rule or the photo ground (the cobalt is the accent alone); at most a hair warm in the lights`, () => {
+      for (const k of [...SURFACES, ...INKS, '--um-cobalt', '--um-plate-bright']) expect(ink(hex(t, k)).c, `${name} ${k}`).toBeLessThan(0.012);
+      for (const k of ['--border', '--input', '--um-rule', '--accent', '--scrollbar-thumb']) {
+        const m = /rgb\((\d+) (\d+) (\d+)/.exec(t[k] as string) as RegExpExecArray;
+        expect(new Set([m[1], m[2], m[3]]).size, `${name} ${k} is grey`).toBe(1);
+      }
+    });
+  }
+
+  it('the primary button on black: a bone block with the accent deepened to read on it (≥ 7:1, hover included); on paper it is the accent block, as in Blue', () => {
+    const choice = themeStyleById('ultramarine').bundle.accent;
+    const surfaces = styleSurfaces('ultramarine', 'black') as NonNullable<ReturnType<typeof styleSurfaces>>;
+    expect(DARK['--um-primary-ink']).toBe('oklch(from var(--brand) min(l, 0.44) c h)');
+    const b = parseOklch(deriveAccent(baseColor(choice, 'dark'), 'dark', surfaces.dark)['--brand']);
+    const inkOnBone: Oklch = { l: Math.min(b.l, 0.44), c: b.c, h: b.h };
+    for (const bg of [hex(BLACK_DARK, '--um-primary-bg'), hex(BLACK_DARK, '--um-primary-hover')])
+      expect(contrast(inkOnBone, ink(bg)), `button ink on ${bg}`).toBeGreaterThanOrEqual(7);
+    expect(BLACK_LIGHT['--um-primary-bg']).toBeUndefined(); // light keeps `var(--brand)` from the base
+    expect(LIGHT['--um-primary-bg']).toBe('var(--brand)');
+  });
+
+  it('graphite and bone: the dark page is near-black, the light page is bone paper with black ink, the surfaces step up in dark', () => {
+    expect(ink(hex(BLACK_DARK, '--background')).l).toBeLessThan(0.2);
+    expect(ink(hex(BLACK_DARK, '--foreground')).l).toBeGreaterThan(0.94);
+    expect(ink(hex(BLACK_LIGHT, '--background')).l).toBeGreaterThan(0.94);
+    expect(ink(hex(BLACK_LIGHT, '--foreground')).l).toBeLessThan(0.2);
+    const ls = SURFACES.map((k) => ink(hex(BLACK_DARK, k)).l);
+    expect(ls).toEqual([...ls].sort((a, b) => a - b));
+    // and nothing is as blue as the Blue tone was
+    expect(ink(hex(BLACK_DARK, '--background')).c).toBeLessThan(ink(hex(DARK, '--background')).c / 5);
+  });
+
+  it('type over the scene stays ≥ 4.5:1: on a 90 % card over the brightest / darkest the Black scene can be, and on the ink plates Home puts under its loose text', () => {
+    for (const [name, t, far] of [
+      ['dark', DARK_PAINT, '#ffffff'],
+      ['light', LIGHT_PAINT, '#000000'],
+    ] as const) {
+      const card = parseHex(hex(t, '--card')) as NonNullable<ReturnType<typeof parseHex>>;
+      const behind = parseHex(far) as NonNullable<ReturnType<typeof parseHex>>;
+      const mix = (a: number, b: number) => Math.round(a * 0.9 + b * 0.1);
+      const seen = rgbToOklch({ r: mix(card.r, behind.r), g: mix(card.g, behind.g), b: mix(card.b, behind.b) });
+      for (const k of INKS) expect(contrast(ink(hex(t, k)), seen), `${name} ${k} on a 90% card over ${far}`).toBeGreaterThanOrEqual(4.5);
+    }
+    // the greeting, the hint and the shortcut names sit on a plate of the page colour at 62–66 % over the scene's brightest (dark) / darkest (light) line
+    for (const [name, t, p] of [
+      ['dark', DARK_PAINT, paletteFor('#3a3aff', true, 'black').bright],
+      ['light', LIGHT_PAINT, paletteFor('#3a3aff', false, 'black').ink],
+    ] as const) {
+      const bg = parseHex(hex(t, '--background')) as NonNullable<ReturnType<typeof parseHex>>;
+      for (const share of [0.62, 0.66]) {
+        const mix = (a: number, b: number) => Math.round(a * share + b * (1 - share));
+        const seen = rgbToOklch({ r: mix(bg.r, p[0]), g: mix(bg.g, p[1]), b: mix(bg.b, p[2]) });
+        expect(contrast(ink(hex(t, '--foreground')), seen), `${name} loose text on a ${share} plate`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('every rule the tone adds is keyed on the style AND the tone, and the only filter it adds is the grey of an engraved plate', () => {
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
+    const lines = rules.split('\n').filter((l) => l.includes("[data-tone='black']"));
+    expect(lines.length).toBeGreaterThanOrEqual(8);
+    for (const l of lines) expect(l, l).toContain("[data-style='ultramarine']");
+    const toneBlock = rules.slice(
+      rules.indexOf("html[data-style='ultramarine'][data-tone='black']:root {"),
+      rules.indexOf("html[data-style='ultramarine'] .bg-ambient"),
+    );
+    for (const m of toneBlock.matchAll(/(?<![-\w])filter:\s*([^;]+);/g)) expect(m[1]).toBe('grayscale(1)');
+    // the plates (empty states, sign-in gate, welcome, About strip, error page) are the ones drawn grey
+    for (const hook of ['[data-empty]::before', '[data-welcome]::before', 'section#about > div::before', '[data-gate-icon]', "[class*='size-12']"])
+      expect(toneBlock, hook).toContain(hook);
+  });
+});
+
+describe('Ultramarine scene palette: the Black tone', () => {
+  it('is greys on black (bone and graphite on paper in light), reads no accent, and Blue is unchanged by it', () => {
+    for (const dark of [true, false]) {
+      const black = paletteFor('#2fc460', dark, 'black');
+      for (const k of ['field', 'glow', 'ink', 'bright', 'figure', 'ground', 'line'] as const) {
+        const [r, g, b] = black[k];
+        expect(Math.max(r, g, b) - Math.min(r, g, b), `${dark ? 'dark' : 'light'} ${k}`).toBeLessThanOrEqual(8);
+      }
+      // the accent is not read: a green and a blue give the same engraving
+      expect(paletteFor('#3a3aff', dark, 'black')).toEqual(black);
+      // Blue (no tone, or the tone that is the style's own) is what it always was
+      expect(paletteFor('#3a3aff', dark)).toEqual(paletteFor('#3a3aff', dark, ''));
+      expect(paletteFor('#3a3aff', dark)).not.toEqual(black);
+    }
+    const dark = paletteFor('#3a3aff', true, 'black');
+    const light = paletteFor('#3a3aff', false, 'black');
+    expect(dark.field[0]).toBeLessThan(20);
+    expect(dark.ink[0]).toBeGreaterThan(200);
+    expect(light.field[0]).toBeGreaterThan(220);
+    expect(light.ink[0]).toBeLessThan(40);
+    // the canvas meets the page: the field is within a few levels of the page colour in each theme
+    const page = (hexColor: string) => (parseHex(hexColor) as NonNullable<ReturnType<typeof parseHex>>).r;
+    expect(Math.abs(dark.field[0] - page(BLACK_DARK['--background'] as string))).toBeLessThanOrEqual(8);
+    expect(Math.abs(light.field[0] - page(BLACK_LIGHT['--background'] as string))).toBeLessThanOrEqual(8);
   });
 });

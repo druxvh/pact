@@ -4,7 +4,16 @@ import { type AccentChoice, DEFAULT_ACCENT_ID } from '@/lib/appearance/accent';
 import { DEFAULT_MONO, DEFAULT_SANS } from '@/lib/appearance/fonts';
 import { coerceOmniEffect, DEFAULT_OMNI_EFFECT, type OmniEffectId } from '@/lib/appearance/omniEffect';
 import { coerceRadius, DEFAULT_RADIUS, type RadiusId } from '@/lib/appearance/radius';
-import { coercePlate, coerceThemeStyle, DEFAULT_THEME_STYLE, retiredStyleSuccessor, styleBundle, type ThemeStyleId } from '@/lib/appearance/themeStyle';
+import {
+  coercePlate,
+  coerceThemeStyle,
+  coerceTone,
+  DEFAULT_THEME_STYLE,
+  defaultTone,
+  retiredStyleSuccessor,
+  styleBundle,
+  type ThemeStyleId,
+} from '@/lib/appearance/themeStyle';
 import { type Dim, defaultDim, NO_WALLPAPER, uniformDim, type Wallpaper } from '@/lib/appearance/wallpaper';
 import { syncAcrossTabs } from '@/lib/persist';
 
@@ -25,6 +34,8 @@ export type AppearanceState = {
   styleWallpaper: boolean;
   /** Which variant of the style's wallpaper ("plate"); '' for a style whose wallpaper has none. */
   plate: string;
+  /** The style's colour treatment (Ultramarine's `blue` | `black`): one the active style offers, its first (the default) when it was never chosen, '' for a style without tones. */
+  styleTone: string;
   /** 0–80 per theme: how much of the page background colour is laid over the wallpaper. */
   dim: Dim;
   /** 0–24 px; only meaningful for image wallpapers. */
@@ -35,8 +46,11 @@ export type AppearanceState = {
   /**
    * Pick a style: its bundle (accent, fonts, roundness) is applied once, then each of those can still be changed and the
    * style stays selected. Picking the style that is already on changes nothing (so your tweaks survive a stray click).
+   * The tone goes back to the new style's own (a tone belongs to one style).
    */
   setStyle: (style: ThemeStyleId) => void;
+  /** Choose one of the active style's tones (anything it does not offer becomes its default). */
+  setStyleTone: (tone: string) => void;
   setAccent: (accent: AccentChoice) => void;
   setFont: (id: string) => void;
   setMonoFont: (id: string) => void;
@@ -64,6 +78,7 @@ export const APPEARANCE_DEFAULTS = {
   wallpaper: NO_WALLPAPER,
   styleWallpaper: true,
   plate: '',
+  styleTone: '',
   dim: uniformDim(0),
   blur: 0,
   imageLuminance: null as number | null,
@@ -78,8 +93,9 @@ export const useAppearanceStore = create<AppearanceState>()(
       setStyle: (style) =>
         set((s) => {
           const next = coerceThemeStyle(style);
-          return next === s.style ? s : { style: next, ...styleBundle(next), styleWallpaper: true, plate: coercePlate(next, '') };
+          return next === s.style ? s : { style: next, ...styleBundle(next), styleWallpaper: true, plate: coercePlate(next, ''), styleTone: defaultTone(next) };
         }),
+      setStyleTone: (styleTone) => set((s) => ({ styleTone: coerceTone(s.style, styleTone) })),
       setAccent: (accent) => set({ accent }),
       setFont: (font) => set({ font }),
       setMonoFont: (monoFont) => set({ monoFont }),
@@ -101,9 +117,10 @@ export const useAppearanceStore = create<AppearanceState>()(
     }),
     {
       name: 'pact-appearance',
-      version: 4,
+      version: 5,
       // v1 kept one dim for both themes; v2 had no roundness setting (everyone had the stock one); v3 had no style and no
-      // search bar effect (everyone had the default look and a plain box).
+      // search bar effect (everyone had the default look and a plain box); v4 had no style tone (every style had its one look —
+      // Ultramarine's is Blue, which is still its first and default tone).
       migrate: (persisted, version) => {
         const p = (persisted ?? {}) as Record<string, unknown>;
         if (version < 2 && typeof p.dim === 'number') p.dim = uniformDim(clamp(p.dim, 0, 80));
@@ -112,14 +129,15 @@ export const useAppearanceStore = create<AppearanceState>()(
           p.style = DEFAULT_THEME_STYLE;
           p.omniEffect = DEFAULT_OMNI_EFFECT;
         }
+        if (version < 5) p.styleTone = defaultTone(coerceThemeStyle(p.style));
         return p as unknown as AppearanceState;
       },
       // Unknown values (a hand-edited file, a style from a newer build) fall back to the stock choice instead of reaching the CSS.
       merge: (persisted, current) => {
         const p = (persisted ?? {}) as Partial<AppearanceState>;
         const style = coerceThemeStyle(p.style);
-        // A style that was retired (Stoic → Ultramarine, Terminal → Dusk): its successor comes with its own accent, fonts and roundness,
-        // not the old style's (a red accent and a serif would not suit a navy look).
+        // A style that was retired (Stoic, Terminal, Kailash; see RETIRED_STYLES in themeStyle.ts): its successor comes with its own accent, fonts and
+        // roundness, not the old style's (a red accent and a serif would not suit a navy look).
         const successor = retiredStyleSuccessor(p.style);
         return {
           ...current,
@@ -131,6 +149,8 @@ export const useAppearanceStore = create<AppearanceState>()(
           omniEffect: coerceOmniEffect(p.omniEffect),
           styleWallpaper: typeof p.styleWallpaper === 'boolean' ? p.styleWallpaper : true,
           plate: coercePlate(style, p.plate),
+          // a tone is the style's own (an unknown one, or one left over from another style, is the style's default)
+          styleTone: coerceTone(style, successor ? '' : p.styleTone),
         };
       },
       partialize: (s) => ({
@@ -143,6 +163,7 @@ export const useAppearanceStore = create<AppearanceState>()(
         wallpaper: s.wallpaper,
         styleWallpaper: s.styleWallpaper,
         plate: s.plate,
+        styleTone: s.styleTone,
         dim: s.dim,
         blur: s.blur,
         imageLuminance: s.imageLuminance,

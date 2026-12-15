@@ -2,30 +2,40 @@ import { describe, expect, it } from 'vitest';
 import {
   addressesArePublic,
   applyContentBudget,
+  bomCharset,
+  CONTENT_BUDGET_PARSED,
+  CONTENT_BUDGET_PER_FEED,
   canonicalUrl,
   checkUrl,
   childElements,
   cleanArticleUrl,
+  cleanIds,
   cleanLimit,
   cleanUrls,
   clipHtml,
   decodeEntities,
+  decodeFeedBytes,
   detectCharset,
   detectKind,
   firstImage,
   htmlToText,
   httpsUrl,
+  isBinaryContentType,
   isFeedContentType,
   isPrivateIPv4,
   isPrivateIPv6,
   itemId,
   MAX_CONTENT_CHARS,
+  MAX_FUTURE_MS,
   MAX_LIMIT,
   MAX_URLS,
+  normalizeLanguage,
   parseDate,
   parseFeed,
+  plainMarkdown,
   sortNewestFirst,
   stripDangerousHtml,
+  stripPostFooter,
   upgradeImage,
   xmlText,
 } from '../../../supabase/functions/feeds/lib';
@@ -197,6 +207,42 @@ describe('feeds: which addresses may be fetched', () => {
     expect(addressesArePublic([])).toBe(false);
   });
 
+  it('does not mistake WordPress.com / WordPress VIP (192.0.64.0/18) for a reserved range', () => {
+    // nasa.gov, technologyreview.com, github.blog, variety.com… resolve there, and refusing the whole of 192.0.0.0/16 made those feeds "blocked"
+    for (const ip of [
+      '192.0.66.108',
+      '192.0.66.2',
+      '192.0.78.24',
+      '192.0.64.1',
+      '192.0.127.254',
+      '192.0.1.1',
+      '192.0.3.1',
+      '192.1.0.1',
+      '198.51.101.1',
+      '203.0.114.1',
+    ])
+      expect(isPrivateIPv4(ip), ip).toBe(false);
+    for (const ip of ['192.0.0.9', '192.0.2.5', '192.88.99.1', '198.51.100.7', '203.0.113.9']) expect(isPrivateIPv4(ip), ip).toBe(true);
+    expect(addressesArePublic(['192.0.66.108', '2a04:fa87:fffd::c000:426c'])).toBe(true);
+    expect(checkUrl('https://192.0.66.108/feed').ok).toBe(true);
+  });
+
+  it('treats a NAT64 address as the IPv4 address it embeds', () => {
+    expect(isPrivateIPv6('64:ff9b::5db8:d822')).toBe(false); // 93.184.216.34
+    expect(isPrivateIPv6('64:ff9b::93.184.216.34')).toBe(false);
+    expect(isPrivateIPv6('64:ff9b::7f00:1')).toBe(true); // 127.0.0.1
+    expect(isPrivateIPv6('64:ff9b::a00:1')).toBe(true); // 10.0.0.1
+    expect(isPrivateIPv6('64:ff9b::169.254.169.254')).toBe(true);
+    expect(addressesArePublic(['64:ff9b::5db8:d822'])).toBe(true);
+  });
+
+  it('refuses names that only exist inside a private network', () => {
+    for (const host of ['kubernetes.default.svc', 'db.corp', 'wiki.intranet', 'nas.localdomain', 'vault.private', 'router.home.arpa'])
+      expect(checkUrl(`https://${host}/feed`), host).toEqual({ ok: false, reason: 'internal hostname' });
+    expect(checkUrl('https://corp.example.com/feed').ok).toBe(true);
+    expect(checkUrl('https://svc.example.com/feed').ok).toBe(true);
+  });
+
   it('cleans the request: https only, de-duplicated, capped at 12, invalid ones reported', () => {
     const many = Array.from({ length: 20 }, (_, i) => `https://example.com/feed${i}`);
     expect(cleanUrls(many).urls).toHaveLength(MAX_URLS);
@@ -219,6 +265,33 @@ describe('feeds: which addresses may be fetched', () => {
     for (const t of ['application/rss+xml; charset=utf-8', 'application/atom+xml', 'text/xml', 'application/xml', 'application/rdf+xml'])
       expect(isFeedContentType(t), t).toBe(true);
     for (const t of ['text/html', 'application/json', 'image/png', 'text/plain', '', null, undefined]) expect(isFeedContentType(t), String(t)).toBe(false);
+  });
+
+  it('refuses only what is plainly not a feed by its content type — a wrong label on a real feed is looked past', () => {
+    for (const t of [
+      'image/png',
+      'video/mp4',
+      'audio/mpeg',
+      'application/pdf',
+      'application/json',
+      'application/feed+json; charset=utf-8',
+      'application/zip',
+      'font/woff2',
+    ])
+      expect(isBinaryContentType(t), t).toBe(true);
+    for (const t of ['text/html', 'text/plain', 'application/octet-stream', 'application/xml', 'text/xml; charset=utf-8', '', null, undefined])
+      expect(isBinaryContentType(t), String(t)).toBe(false);
+  });
+
+  it('decodes bytes the way the document says', () => {
+    const latin1 = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
+    expect(decodeFeedBytes(latin1('<t>café</t>'), 'text/xml; charset=iso-8859-1')).toBe('<t>café</t>');
+    expect(decodeFeedBytes(latin1('<?xml version="1.0" encoding="windows-1252"?><t>€ café</t>'.replace('€', '\x80')), 'text/xml')).toContain('€ café');
+    expect(decodeFeedBytes(new TextEncoder().encode('<t>café</t>'), 'text/xml')).toBe('<t>café</t>');
+    expect(decodeFeedBytes(new TextEncoder().encode('<t>café</t>'), 'text/xml; charset=klingon')).toBe('<t>café</t>');
+    expect(bomCharset(Uint8Array.from([0xff, 0xfe, 0x3c, 0]))).toBe('utf-16le');
+    expect(bomCharset(Uint8Array.from([0xfe, 0xff, 0, 0x3c]))).toBe('utf-16be');
+    expect(bomCharset(Uint8Array.from([0xef, 0xbb, 0xbf, 0x3c]))).toBeNull(); // a UTF-8 BOM is stripped by the decoder
   });
 
   it('picks the text encoding from the header, then the XML declaration', () => {
@@ -373,6 +446,39 @@ describe('feeds: Atom and RSS 1.0', () => {
     });
   });
 
+  it('reads the language a feed declares: <language>, xml:lang or dc:language, as a bare code', () => {
+    expect(normalizeLanguage('en-US')).toBe('en');
+    expect(normalizeLanguage('pt_BR')).toBe('pt');
+    expect(normalizeLanguage(' DE ')).toBe('de');
+    expect(normalizeLanguage('zh-Hans-CN')).toBe('zh');
+    for (const bad of ['', 'english', 'x-klingon', '1', 'e', '<script>', null, undefined]) expect(normalizeLanguage(bad), String(bad)).toBe('');
+    const rss = (lang: string) =>
+      `<rss version="2.0"><channel><title>T</title>${lang}<item><title>A</title><link>https://example.com/a</link></item></channel></rss>`;
+    expect(parse(rss('<language>en-gb</language>'))?.language).toBe('en');
+    expect(parse(rss('<language><![CDATA[fr-FR]]></language>'))?.language).toBe('fr');
+    expect(parse(rss(''))?.language).toBe('');
+    expect(parse(ATOM)?.language).toBe('en'); // <feed xml:lang="en-US">
+    expect(parse(RDF.replace('<link>https://www.dw.com/en/</link>', '<link>https://www.dw.com/en/</link><dc:language>de</dc:language>'))?.language).toBe('de');
+    // a language set on an item doesn't leak into the feed's
+    expect(parse(rss('').replace('<link>https://example.com/a</link>', '<link>https://example.com/a</link><language>es</language>'))?.language).toBe('');
+  });
+
+  it('tells a feed with nothing in it from a page that is not a feed', () => {
+    expect(parse('<rss version="2.0"><channel><title>New blog</title><language>en</language></channel></rss>')).toEqual({
+      title: 'New blog',
+      language: 'en',
+      items: [],
+    });
+    expect(
+      parse('<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xml:lang="de"><title>Neu</title><updated>2026-11-17T00:00:00Z</updated></feed>'),
+    ).toEqual({
+      title: 'Neu',
+      language: 'de',
+      items: [],
+    });
+    expect(parse('<!doctype html><html><head><title>Not a feed</title></head></html>')).toBeNull();
+  });
+
   it('detects the kind of document, and refuses HTML and JSON', () => {
     expect(detectKind(BBC)).toBe('rss');
     expect(detectKind(ATOM)).toBe('atom');
@@ -430,11 +536,17 @@ describe('feeds: identity and cleaning', () => {
     expect(httpsUrl(null)).toBeNull();
   });
 
-  it('parses the date formats feeds use; clamps the future; refuses nonsense', () => {
+  it('parses the date formats feeds use; clamps a little skew; drops a date from the future; refuses nonsense', () => {
     expect(parseDate('Tue, 17 Nov 2026 09:37:26 EST', NOW)).toBe('2026-11-17T14:37:26.000Z');
     expect(parseDate('2026-11-17T09:37:26+02:00', NOW)).toBe('2026-11-17T07:37:26.000Z');
     expect(parseDate('Tue, 17 Nov 2026 15:07:06 +0000', NOW)).toBe('2026-11-17T15:07:06.000Z');
-    expect(parseDate('2030-01-01T00:00:00Z', NOW)).toBe(new Date(NOW).toISOString());
+    // a few minutes or hours ahead is clock skew or a wrong time zone: "now"
+    expect(parseDate('2026-11-17T16:05:00Z', NOW)).toBe('2026-11-17T16:05:00.000Z'); // within 10 minutes: kept
+    expect(parseDate('2026-11-17T21:00:00Z', NOW)).toBe(new Date(NOW).toISOString());
+    expect(parseDate(new Date(NOW + MAX_FUTURE_MS).toISOString(), NOW)).toBe(new Date(NOW).toISOString());
+    // more than a day ahead is not a publication date (a scheduled post, a typo in the year): unknown, not "just now"
+    expect(parseDate(new Date(NOW + MAX_FUTURE_MS + 60_000).toISOString(), NOW)).toBeNull();
+    expect(parseDate('2030-01-01T00:00:00Z', NOW)).toBeNull();
     expect(parseDate('yesterday-ish', NOW)).toBeNull();
     expect(parseDate('1970-01-01T00:00:00Z', NOW)).toBeNull();
     expect(parseDate('', NOW)).toBeNull();
@@ -466,6 +578,122 @@ describe('feeds: identity and cleaning', () => {
     expect(upgradeImage('https://npr.brightspotcdn.com/x/resize/800x600!/y')).toContain('/resize/800x600!/');
     expect(upgradeImage('https://example.com/a.jpg')).toBe('https://example.com/a.jpg');
     expect(upgradeImage(null)).toBeNull();
+  });
+});
+
+// ── what real feeds need tidied ──────────────────────────────────────────────
+
+describe('feeds: tidying what real publishers send', () => {
+  it('turns a Markdown description into words — only when Markdown is plainly there', () => {
+    expect(
+      plainMarkdown(
+        'Meet the new [AI 2027 Conference](https://smashingconf.com/ai-2027-conference), a **friendly** online event. [Jump to tickets.](https://x.example/reg)',
+      ),
+    ).toBe('Meet the new AI 2027 Conference, a friendly online event. Jump to tickets.');
+    expect(plainMarkdown('Submission for the **Kiroween 2026* hackathon.* Most AWS accounts')).toBe(
+      'Submission for the Kiroween 2026 hackathon. Most AWS accounts',
+    );
+    expect(plainMarkdown('## Heading\nUse `npm install` first; see ![a diagram](https://x.example/d.png "title") below')).toBe(
+      'Heading Use npm install first; see a diagram below',
+    );
+    // ordinary text is left exactly as it is
+    for (const plain of ['2 * 3 = 6 and snake_case_name', 'Costs are up 5% (see page 3) [sic]', 'A [bracket] and a (paren)', ''])
+      expect(plainMarkdown(plain)).toBe(plain);
+    // bounded, whatever it is fed
+    const t0 = performance.now();
+    plainMarkdown(`${'[x'.repeat(20_000)}](`);
+    plainMarkdown(`${'**'.repeat(20_000)}`);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  it('summaries come out as plain sentences even when the feed wrote Markdown', () => {
+    const [md] = item(
+      '<item><title>Meet AI 2027</title><link>https://example.com/a</link><description><![CDATA[Roll up your sleeves! Meet [AI 2027 Conference](https://smashingconf.com/x), a friendly online event.]]></description></item>',
+    );
+    expect(md?.summary).toBe('Roll up your sleeves! Meet AI 2027 Conference, a friendly online event.');
+  });
+
+  it('drops the "appeared first on" and "originally handwritten" lines that plugins append — only as the last paragraph', () => {
+    const post = '<p>The post <a href="https://x.example/a">Some title here</a> appeared first on <a href="https://x.example">Example</a>.</p>';
+    expect(stripPostFooter(`<p>Body text.</p>${post}`)).toBe('<p>Body text.</p>');
+    expect(stripPostFooter(`<p>Body text.</p>\n${post}\n`)).toBe('<p>Body text.</p>');
+    const handwritten =
+      '<hr /><p><small><a href="https://css-tricks.com/x/">scroll-state()</a> originally handwritten and published with love on <a href="https://css-tricks.com">CSS-Tricks</a>. You should <a href="/n">get the newsletter</a>.</small></p>';
+    expect(stripPostFooter(`<p>The query is neat.</p>${handwritten}`)).toBe('<p>The query is neat.</p>');
+    // a body that merely says it somewhere else, or has more after it, is not touched
+    expect(stripPostFooter('<p>This appeared first on the web, said no one.</p>')).toBe('<p>This appeared first on the web, said no one.</p>');
+    expect(stripPostFooter(`${post}<p>${'More text after it. '.repeat(40)}</p>`)).toContain('More text after it.');
+    expect(stripPostFooter('')).toBe('');
+    // …and it shows up in parsed items: neither the body nor the summary keeps it
+    const text = 'Words in a sentence that is long enough to matter. '.repeat(30);
+    const [it0] = item(
+      `<item><title>Story</title><link>https://example.com/s</link><description><![CDATA[<p>A short intro to the story.</p>${post}]]></description><content:encoded><![CDATA[<p>${text}</p>${post}]]></content:encoded></item>`,
+    );
+    expect(it0?.contentHtml).not.toMatch(/appeared first on/);
+    expect(it0?.summary).toBe('A short intro to the story.');
+  });
+
+  it('asks the CDNs that resize on request for sensible sizes — each rule was checked against the live server', () => {
+    expect(upgradeImage('https://media.pitchfork.com/photos/6afe83a42e42c91d3fe85def/master/pass/GettyImages-2305800607.jpg')).toBe(
+      'https://media.pitchfork.com/photos/6afe83a42e42c91d3fe85def/master/w_1280,c_limit/GettyImages-2305800607.jpg',
+    );
+    expect(upgradeImage('https://media.newyorker.com/cartoons/6afeff5efe56e6f6b20b3474/master/pass/A62387.jpg')).toContain('/master/w_1280,c_limit/');
+    expect(upgradeImage('https://media.example.com/photos/abc/master/pass/x.jpg')).toBe('https://media.example.com/photos/abc/master/pass/x.jpg'); // not a hex id: someone else's CDN
+    expect(upgradeImage('https://platform.theverge.com/wp-content/uploads/sites/2/2025/02/a.jpg?quality=90&strip=all&crop=0,0,100,100')).toBe(
+      'https://platform.theverge.com/wp-content/uploads/sites/2/2025/02/a.jpg?quality=90&strip=all&crop=0,0,100,100&w=1200',
+    );
+    expect(upgradeImage('https://platform.theverge.com/a.jpg?w=400')).toBe('https://platform.theverge.com/a.jpg?w=400');
+    expect(upgradeImage('https://wp.technologyreview.com/wp-content/uploads/2026/05/china-bci.jpg?fit=2128,1196')).toBe(
+      'https://wp.technologyreview.com/wp-content/uploads/2026/05/china-bci.jpg?fit=1200,674',
+    );
+    expect(upgradeImage('https://wp.technologyreview.com/x.jpg?fit=840,472')).toBe('https://wp.technologyreview.com/x.jpg?fit=840,472');
+    expect(upgradeImage('https://scx1.b-cdn.net/csz/news/tmb/2026/liver.jpg')).toBe('https://scx1.b-cdn.net/csz/news/800a/2026/liver.jpg');
+    expect(upgradeImage('https://lh3.googleusercontent.com/VPOh=w528-h297-n-nu-rw-lo')).toBe('https://lh3.googleusercontent.com/VPOh=w1056-h594-n-nu-rw-lo');
+    expect(upgradeImage('https://lh3.googleusercontent.com/VPOh=w1056-h594-n-nu-rw-lo')).toBe('https://lh3.googleusercontent.com/VPOh=w1056-h594-n-nu-rw-lo');
+    expect(upgradeImage('https://i0.wp.com/www.themarginalian.org/wp-content/uploads/2026/11/a.jpg?fit=320%2C404&ssl=1')).toBe(
+      'https://i0.wp.com/www.themarginalian.org/wp-content/uploads/2026/11/a.jpg?ssl=1&w=1000',
+    );
+    expect(upgradeImage('https://i0.wp.com/x.org/a.jpg?w=1200&ssl=1')).toBe('https://i0.wp.com/x.org/a.jpg?w=1200&ssl=1');
+    expect(upgradeImage('https://static0.polygonimages.com/wordpress/wp-content/uploads/2026/11/a.jpg')).toBe(
+      'https://static0.polygonimages.com/wordpress/wp-content/uploads/2026/11/a.jpg?w=1200',
+    );
+    expect(upgradeImage('https://assets-prd.ignimgs.com/2026/11/19/x-1795092973867.jpg')).toBe(
+      'https://assets-prd.ignimgs.com/2026/11/19/x-1795092973867.jpg?width=1200',
+    );
+    expect(upgradeImage('https://assets-prd.ignimgs.com/2026/11/19/x.jpg?width=300')).toBe('https://assets-prd.ignimgs.com/2026/11/19/x.jpg?width=300');
+  });
+});
+
+describe('feeds: full text on demand', () => {
+  const body = (n: number) => `<p>${'Words in a sentence that is long enough to matter. '.repeat(Math.ceil(n / 52))}</p>`;
+  const bigFeed = (count = 40) =>
+    `<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Big</title>${Array.from(
+      { length: count },
+      (_, i) =>
+        `<item><title>Story ${i}</title><link>https://example.com/s/${i}</link><pubDate>Tue, 17 Nov 2026 ${String(15 - Math.floor(i / 4)).padStart(2, '0')}:${String(59 - i).padStart(2, '0')}:00 GMT</pubDate><content:encoded><![CDATA[${body(20_000)}]]></content:encoded></item>`,
+    ).join('')}</channel></rss>`;
+
+  it('keeps far more article text in the parsed feed than a response hands out, so a story that missed the budget can still be asked for', () => {
+    const feed = parse(bigFeed());
+    const withBody = feed?.items.filter((i) => i.contentHtml).length ?? 0;
+    expect(withBody).toBeGreaterThan(CONTENT_BUDGET_PER_FEED / 25_000 + 10);
+    expect(feed?.items.reduce((n, i) => n + i.contentHtml.length, 0)).toBeLessThanOrEqual(CONTENT_BUDGET_PARSED);
+    const response = applyContentBudget(feed?.items ?? []);
+    const given = response.filter((i) => i.contentHtml);
+    expect(given.length).toBeLessThan(withBody);
+    expect(given.reduce((n, i) => n + i.contentHtml.length, 0)).toBeLessThanOrEqual(CONTENT_BUDGET_PER_FEED);
+    // …but a story asked for by id is always complete, and doesn't use up the budget of the others
+    const late = response.find((i) => !i.contentHtml && (feed?.items.find((x) => x.id === i.id)?.contentHtml ?? '') !== '');
+    expect(late).toBeDefined();
+    const asked = applyContentBudget(feed?.items ?? [], CONTENT_BUDGET_PER_FEED, new Set([late?.id as string]));
+    expect(asked.find((i) => i.id === late?.id)?.contentHtml.length).toBeGreaterThan(10_000);
+    expect(asked.filter((i) => i.contentHtml).length).toBe(given.length + 1);
+  });
+
+  it('reads the ids a request asks for: the app’s own id shape, at most ten', () => {
+    expect([...cleanIds(['abc123', 'x', '../../etc', 'a b', 5, null, 'ABC_def-9', 'z'.repeat(41)])]).toEqual(['abc123', 'ABC_def-9']);
+    expect(cleanIds(Array.from({ length: 30 }, (_, i) => `id${String(i).padStart(3, '0')}`)).size).toBe(10);
+    for (const bad of [undefined, null, 'abc123', {}, 7]) expect(cleanIds(bad).size).toBe(0);
   });
 });
 

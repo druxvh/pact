@@ -23,6 +23,7 @@ type DiscoverState = DiscoverData & {
   markUnread: (id: string) => void;
   setDensity: (d: Density) => void;
   setView: (v: View) => void;
+  setLanguage: (language: string) => void;
 };
 
 const initialData = (): DiscoverData => ({
@@ -34,9 +35,10 @@ const initialData = (): DiscoverData => ({
   read: [],
   density: 'grid',
   topic: 'foryou',
+  language: 'all',
 });
 
-const DATA_KEYS = ['followedSources', 'followedTopics', 'customFeeds', 'hiddenSources', 'saved', 'read', 'density', 'topic'] as const;
+const DATA_KEYS = ['followedSources', 'followedTopics', 'customFeeds', 'hiddenSources', 'saved', 'read', 'density', 'topic', 'language'] as const;
 
 export const useDiscoverStore = create<DiscoverState>()(
   persist(
@@ -98,6 +100,7 @@ export const useDiscoverStore = create<DiscoverState>()(
 
       setDensity: (density) => set({ density }),
       setView: (topic) => set({ topic }),
+      setLanguage: (language) => set({ language: /^(?:all|[a-z]{2,3})$/.test(language) ? language : 'all' }),
     }),
     {
       name: DISCOVER_KEY,

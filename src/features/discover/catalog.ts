@@ -1,8 +1,12 @@
 /**
- * The built-in sources. Every feed URL here was fetched (HTTP 200, valid RSS/Atom/RDF, items present, parsed by the same
- * parser the `feeds` function uses) on 2026-11-17; dead or blocked feeds (NYT-style paywalled aggregators that answered 403,
- * Vulture, Economist, New Scientist, HBR, WebMD…) were dropped rather than shipped. Order matters: inside a topic, the first
- * sources are the ones "following a topic" pulls in (see `sourcesForTopic`).
+ * The built-in sources. Every feed URL here is checked by `bun scripts/check-feeds.ts`, which runs the real `feeds` Edge Function
+ * code (same headers, redirect rules, size cap and parser) against the live internet: on 2026-11-19 all of them answered HTTP 200
+ * with valid RSS/Atom/RDF, articles in it, and a newest article less than 30 days old; the first picture of each feed was also
+ * loaded as an <img> in a browser without a Referer, the way the app shows it (57 of 59 loaded; Variety's could not be tried there, a
+ * plain request returns them). Dropped that day: A List Apart (its feed works but nothing has been published since 30 June) and
+ * Nintendo Life (the feed works, but its picture server answers with a Cloudflare challenge, so no cover or in-article picture can
+ * load). Re-run the script before a release; sources that stop answering, move or go quiet should be replaced rather than shipped.
+ * Order matters: inside a topic, the first sources are the ones "following a topic" pulls in (see `sourcesForTopic`).
  */
 
 export type TopicId = 'top' | 'tech' | 'ai' | 'dev' | 'science' | 'world' | 'business' | 'design' | 'culture' | 'sports' | 'health' | 'gaming';
@@ -99,7 +103,7 @@ export const CATALOG: readonly Source[] = [
   s('dezeen', 'Dezeen', 'https://www.dezeen.com', 'https://www.dezeen.com/feed/', ['design']),
   s('designboom', 'designboom', 'https://www.designboom.com', 'https://www.designboom.com/feed/', ['design']),
   s('creative-bloq', 'Creative Bloq', 'https://www.creativebloq.com', 'https://www.creativebloq.com/feeds.xml', ['design']),
-  s('a-list-apart', 'A List Apart', 'https://alistapart.com', 'https://alistapart.com/main/feed/', ['design', 'dev']),
+  s('design-milk', 'Design Milk', 'https://design-milk.com', 'https://design-milk.com/feed/', ['design']),
   s('ux-collective', 'UX Collective', 'https://uxdesign.cc', 'https://uxdesign.cc/feed', ['design']),
 
   // Culture & Entertainment
@@ -130,7 +134,7 @@ export const CATALOG: readonly Source[] = [
   s('ign', 'IGN', 'https://www.ign.com', 'https://feeds.feedburner.com/ign/all', ['gaming']),
   s('pc-gamer', 'PC Gamer', 'https://www.pcgamer.com', 'https://www.pcgamer.com/rss/', ['gaming']),
   s('rock-paper-shotgun', 'Rock Paper Shotgun', 'https://www.rockpapershotgun.com', 'https://www.rockpapershotgun.com/feed', ['gaming']),
-  s('nintendo-life', 'Nintendo Life', 'https://www.nintendolife.com', 'https://www.nintendolife.com/feeds/latest', ['gaming']),
+  s('eurogamer', 'Eurogamer', 'https://www.eurogamer.net', 'https://www.eurogamer.net/feed', ['gaming']),
 
   // In other languages (never part of a topic's default sources — people add them on purpose)
   s('bbc-mundo', 'BBC Mundo', 'https://www.bbc.com/mundo', 'https://feeds.bbci.co.uk/mundo/rss.xml', ['top', 'world'], 'es'),
@@ -140,7 +144,7 @@ export const CATALOG: readonly Source[] = [
 
 export const SOURCE_BY_ID: Readonly<Record<string, Source>> = Object.fromEntries(CATALOG.map((x) => [x.id, x]));
 
-/** What a new account follows: a spread across topics, so "For you" is a real front page from the first visit (10 sources = one request). */
+/** What a new account follows: a spread across topics, so "For you" is a real front page from the first visit (10 sources = two requests of six, the first paints as soon as it answers). */
 export const STARTER_SOURCES: readonly string[] = [
   'bbc-news',
   'npr-news',
@@ -148,10 +152,11 @@ export const STARTER_SOURCES: readonly string[] = [
   'the-verge',
   'ars-technica',
   'wired',
-  'hacker-news',
   'nasa',
   'quanta',
   'polygon',
+  // last on purpose: hnrss.org can take 5 s when its own cache is cold, and a group of feeds is only as fast as its slowest one
+  'hacker-news',
 ];
 
 /** How many sources following a topic brings into "For you" (the first ones of that topic in the catalog). */

@@ -4,6 +4,7 @@ import { Button, Input, Label, Textarea } from '@/components/ui';
 import { ActivitySettings } from '@/features/activity/ActivitySettings';
 import { NowPlayingSettings } from '@/features/nowplaying/NowPlayingSettings';
 import { AvatarEditor } from '@/features/settings/AvatarEditor';
+import { followStored, formFrom, type ProfileForm, sameForm } from '@/features/settings/profileForm';
 import { SocialLinksEditor } from '@/features/settings/SocialLinksEditor';
 import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -15,26 +16,25 @@ export function ProfileSection() {
   const updateProfile = useUserStore((s) => s.updateProfile);
   // The email is whatever the sign-in provided; the username was chosen once in the welcome form. Neither can be edited.
   const email = useAuthStore((s) => s.user?.email) || me.email || '';
-  const [form, setForm] = useState({
-    displayName: me.displayName === 'You' ? '' : me.displayName,
-    designation: me.designation ?? '',
-    bio: me.bio ?? '',
-  });
+  const baseline = formFrom(me);
+  const [form, setForm] = useState<ProfileForm>(baseline);
+  // The stored profile can change while this page is open (it arrives from another device, or a slow first fetch finishes). A form nobody
+  // has typed in follows it; one with edits keeps them. (React's "adjust state while rendering" pattern: no effect, no flash of old values.)
+  const [seen, setSeen] = useState<ProfileForm>(baseline);
+  if (!sameForm(seen, baseline)) {
+    setSeen(baseline);
+    setForm(followStored(form, seen, baseline));
+  }
 
-  const baseline = {
-    displayName: me.displayName === 'You' ? '' : me.displayName,
-    designation: me.designation ?? '',
-    bio: me.bio ?? '',
-  };
-  const dirty = (Object.keys(form) as Array<keyof typeof form>).some((k) => form[k] !== baseline[k]);
+  const dirty = !sameForm(form, baseline);
   const canSave = dirty;
-  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k: keyof ProfileForm) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const shownName = form.displayName.trim() || 'You';
 
   const save = () => {
     const saved = { displayName: shownName, designation: form.designation.trim(), bio: form.bio.trim() };
     updateProfile(saved);
-    setForm({ ...saved, displayName: saved.displayName === 'You' ? '' : saved.displayName });
+    setForm(formFrom(saved));
     notify.success('Profile saved');
   };
 

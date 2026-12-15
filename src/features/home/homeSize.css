@@ -1,0 +1,99 @@
+/* ───────────────────────────── Home sizes ─────────────────────────────
+   Settings → Home → Clock size / Search bar size (Small · Medium · Large). Each part reads one multiplier from its root: `--clock-scale`,
+   `--search-scale` (set inline from features/home/homeSize.ts; Medium is exactly 1, which is exactly the look before sizes existed).
+
+   The clock is drawn inside `.home-clock` / `.home-clock-zoom` (ClockFrame.tsx), and the whole frame is scaled with CSS `zoom`. It is the one
+   property that scales *layout* (so the page re-centres around a bigger clock) and *everything inside it* — the digits, the dial, the date
+   line, Grind's day bar, whatever a style sets in px or vw — with no size code in any style. (A transform would leave the clock's old box
+   behind; per-element font sizes would need every style to know about sizes.)
+
+   The search box uses plain calc() tokens instead (below): it is a control with text, a 1px border, corners that follow the roundness
+   setting and a canvas drawn round it, none of which should be stretched. */
+
+@property --clock-scale {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+@property --search-scale {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
+
+/* ───── The clock ───── */
+
+/* A size container: how big Large may get depends on the room *here* (the page column, less the sidebar), not on the window. */
+.home-clock {
+  container: home-clock / inline-size;
+  /* the registered number animates, and everything derived from it (the zoom below) follows frame by frame */
+  transition: --clock-scale 0.18s ease-out;
+}
+
+/*
+ * The multiplier is the person's choice, held back where the clock would not fit: a narrow column cannot take a bigger clock (Grind's digits
+ * are the widest: at Medium they already fill a phone), and a very short window cannot take a taller one. A cap only ever stops growth, so
+ * Small is never touched, and Medium (1) never changes either.
+ */
+.home-clock-zoom {
+  --clock-cap-w: 9;
+  --clock-cap-h: 9;
+  /* what the frame actually scales by (also read by the small type below, so it can keep a floor) */
+  --clock-z: min(var(--clock-scale), var(--clock-cap-w), var(--clock-cap-h));
+  zoom: var(--clock-z);
+}
+
+/* Small type shrinks less than the digits do: at Small the greeting and date would be 11px, so they never go under 90% of their Medium size. */
+.home-clock-zoom [data-greeting] {
+  zoom: max(1, calc(0.9 / var(--clock-z)));
+}
+@container home-clock (max-width: 519px) {
+  .home-clock-zoom {
+    --clock-cap-w: 1;
+  }
+}
+@media (max-height: 559px) {
+  .home-clock-zoom {
+    --clock-cap-h: 1.15;
+  }
+}
+@media (max-height: 479px) {
+  .home-clock-zoom {
+    --clock-cap-h: 1;
+  }
+}
+
+/* ───── The search box ─────
+   Each number is the Medium value (what the box was before sizes) times the multiplier. The text never goes under 13px. */
+
+.home-search {
+  transition: --search-scale 0.18s ease-out;
+
+  --search-w: calc(680px * var(--search-scale));
+  --search-h: calc(56px * var(--search-scale));
+  --search-text: max(13px, calc(15px * var(--search-scale)));
+  --search-caret: calc(18px * var(--search-scale));
+  --search-icon: calc(18px * var(--search-scale));
+  --search-icon-box: calc(20px * var(--search-scale));
+  --search-lead: calc(16px * var(--search-scale));
+  --search-pad-l: calc(48px * var(--search-scale));
+  --search-pad-r: calc(96px * var(--search-scale));
+  --search-inset: calc(8px * var(--search-scale));
+  --search-gap: calc(6px * var(--search-scale));
+  --search-submit: calc(36px * var(--search-scale));
+  /* the clear button is only ever there while you type, but it stays a target you can hit: 24px at the least */
+  --search-clear: max(24px, calc(28px * var(--search-scale)));
+  --search-clear-icon: calc(16px * var(--search-scale));
+  /* the "/" key hint is small type: it grows with Large but is never made smaller than it was */
+  --search-key: max(1, var(--search-scale));
+}
+
+/* No animation at all (not a shorter one) when Settings → Animations is Reduced, or the OS asks for it. */
+html[data-motion='reduced'] :is(.home-clock, .home-search) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.home-clock, .home-search) {
+    transition: none;
+  }
+}

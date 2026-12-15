@@ -107,7 +107,11 @@ export function MembersPanel({ community, onShowBans }: { community: Community; 
                     <DropdownMenu>
                       <DropdownTrigger
                         render={
-                          <IconButton label={`Actions for ${name}`} size="icon-xs" className="opacity-0 focus-visible:opacity-100 group-hover:opacity-100" />
+                          <IconButton
+                            label={`Actions for ${name}`}
+                            size="icon-xs"
+                            className="opacity-0 transition-opacity duration-150 focus-visible:opacity-100 group-hover:opacity-100"
+                          />
                         }
                       >
                         <MoreHorizontal />

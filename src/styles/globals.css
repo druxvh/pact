@@ -1,4 +1,12 @@
-@import 'tailwindcss';
+/* Tailwind scans for class names. Its default is "everything under the project folder", which made the stylesheet depend on files that never
+   ship (src/dev harness pages, tests, docs) — and so a rebuild from the AMO sources zip, which leaves those out, came out different. Scan only
+   what goes into the extension. (BUILD.md → Reproducible build.) */
+@import 'tailwindcss' source(none);
+@source '../';
+@source not '../dev';
+@source not '../test';
+@source not '../**/*.test.ts';
+@source not '../**/__fixtures__';
 @import '@fontsource-variable/geist/wght.css';
 @import '@fontsource-variable/geist-mono/wght.css';
 @import './omnibox-effects.css';
@@ -6,6 +14,9 @@
 @import './dotmatrix.css';
 @import './ultramarine.css';
 @import './dusk.css';
+@import './grind.css';
+@import './petal.css';
+@import './stark.css';
 
 /* Class-based dark mode — the `dark` class lives on <html> (see lib/theme + theme-init.js). */
 @custom-variant dark (&:where(.dark, .dark *));

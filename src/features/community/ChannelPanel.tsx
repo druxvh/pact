@@ -1,5 +1,6 @@
 import { Bell, BellOff, ChevronDown, Hash, LogOut, Settings, ShieldAlert, Timer, UserPlus } from 'lucide-react';
 import { Badge, Button, confirm, DropdownContent, DropdownItem, DropdownMenu, DropdownSeparator, DropdownTrigger } from '@/components/ui';
+import { ReportMenuItem } from '@/features/safety/ReportEntry';
 import { cn } from '@/lib/cn';
 import { notify } from '@/lib/toast';
 import { describeError, toCommunityError } from './mapping';
@@ -76,6 +77,7 @@ export function ChannelPanel({
           {community.role !== 'admin' && (
             <>
               <DropdownSeparator />
+              <ReportMenuItem report={{ kind: 'community', target: community.id, name: community.name }} />
               <DropdownItem icon={<LogOut />} destructive onClick={() => void leave()}>
                 Leave community
               </DropdownItem>

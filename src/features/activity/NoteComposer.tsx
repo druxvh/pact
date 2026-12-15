@@ -6,6 +6,7 @@ import { sourceLabel } from '@/features/nowplaying/sources';
 import { TrackArt } from '@/features/nowplaying/TrackArt';
 import { parseTrack, type Track } from '@/features/nowplaying/track';
 import { cn } from '@/lib/cn';
+import { useFlag } from '@/lib/flags';
 import { notify } from '@/lib/toast';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { explainError, timeLeft } from './describe';
@@ -191,7 +192,7 @@ function ComposerForm() {
             !song && (
               <p className="flex items-start gap-2 rounded-lg border border-dashed p-2.5 text-xs leading-snug text-muted-foreground">
                 <Headphones className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                Play something in a music tab and it shows up here to pin. (Turn on “Detect music” in Settings → Profile.)
+                Play something in a music tab and it shows up here to pin. (Turn on “Detect music in this browser” in Settings → Profile.)
               </p>
             )
           )}
@@ -202,10 +203,10 @@ function ComposerForm() {
           <Select size="sm" aria-label="Who can see your note" value={visibility} onValueChange={setVisibility} options={VISIBILITY_OPTIONS} className="w-44" />
           <p className="col-span-2 text-[11px] leading-snug text-subtle-foreground">
             {visibility === 'off'
-              ? 'Choose who can see your notes to share one. This is your Notes setting (also in Settings → Profile).'
+              ? 'Choose who can see your notes to share one. This is your “Who can see my notes” setting (also in Settings → Profile).'
               : visibility === 'communities'
-                ? 'People who share a community with you. This is your Notes setting for every note.'
-                : 'Any pact user (only people who share a community with you will see your name). This is your Notes setting for every note.'}
+                ? 'People who share a community with you. This is your “Who can see my notes” setting, for every note.'
+                : 'Any pact user (only people who share a community with you will see your name). This is your “Who can see my notes” setting, for every note.'}
           </p>
         </div>
 
@@ -241,8 +242,9 @@ function ComposerForm() {
 export function NoteComposerHost() {
   const open = useNoteComposer((s) => s.open);
   const signedIn = useAuthStore(selectSignedIn);
+  const on = useFlag('activity'); // switched off by the owner (lib/flags): the dialog cannot open
   return (
-    <Dialog open={open && signedIn} onOpenChange={(o) => !o && closeNoteComposer()}>
+    <Dialog open={open && signedIn && on} onOpenChange={(o) => !o && closeNoteComposer()}>
       <DialogContent size="sm">
         <DialogHeader>
           <DialogTitle>Your note</DialogTitle>

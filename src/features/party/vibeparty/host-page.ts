@@ -13,10 +13,12 @@
 import { browser } from 'wxt/browser';
 import { parseHostCommand as parseNowPlayingCommand } from '@/features/nowplaying/protocol.ts';
 import { pagePublisher } from '@/features/nowplaying/publisher-page.ts';
-import { supabase } from '@/lib/supabase/client';
+import { AUTH_STORAGE_KEY, supabase } from '@/lib/supabase/client';
+import { storedSessionUserId } from '@/lib/supabase/stored';
 import { PartyHost, type PartyHostDeps } from './host.ts';
+import { hostIdentity } from './identity.ts';
 import type { HostEvent } from './protocol.ts';
-import { VIBEPARTY_CLIENT_KEY, VIBEPARTY_HOST_STATE_KEY } from './protocol.ts';
+import { VIBEPARTY_CLIENT_KEY, VIBEPARTY_HOST_STATE_KEY, VIBEPARTY_IDENTITY_MIRROR_KEY } from './protocol.ts';
 import type { RealtimeLike } from './realtime-client.ts';
 import { parseHostCommand } from './sanitize.ts';
 
@@ -52,15 +54,28 @@ function safeStorage(): Storage | null {
   }
 }
 
+/**
+ * Who the host joins parties as, read fresh every time: pact's published account identity, but only while the session stored on
+ * this device is that same account's. Signed out, or a different account signed in since it was published → null, and nobody joins.
+ */
+export function currentIdentity(store: Pick<Storage, 'getItem'> | null = safeStorage()) {
+  try {
+    return hostIdentity(store?.getItem(VIBEPARTY_IDENTITY_MIRROR_KEY), storedSessionUserId());
+  } catch {
+    return null;
+  }
+}
+
 /** Build the host for this page. `deliver` is how a message reaches a YouTube tab from here. */
 export function createPageHost(deliver: PartyHostDeps['deliver']): PartyHost {
   const store = safeStorage();
-  return new PartyHost({
+  const host = new PartyHost({
     // supabase-js's client satisfies the structural subset the transport needs; the cast is the one seam between them.
     client: supabase as unknown as RealtimeLike | null,
     clientId: stableClientId(store),
     uuid: () => crypto.randomUUID(),
     deliver,
+    identity: () => currentIdentity(store),
     storage: {
       load: () => {
         try {
@@ -73,6 +88,15 @@ export function createPageHost(deliver: PartyHostDeps['deliver']): PartyHost {
       save: (state) => store?.setItem(VIBEPARTY_HOST_STATE_KEY, JSON.stringify(state)),
     },
   });
+
+  // The account changed somewhere else (renamed, a new picture, signed out, a different account): `storage` events reach this page from
+  // pact's other pages. Tabs in a party follow — with nobody signed in, the parties end.
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (e) => {
+      if (e.key === null || e.key === VIBEPARTY_IDENTITY_MIRROR_KEY || e.key === AUTH_STORAGE_KEY) host.identityChanged();
+    });
+  }
+  return host;
 }
 
 /** Entry point of the offscreen document. */

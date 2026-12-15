@@ -98,6 +98,10 @@ function StepBody({ step }: { step: TourStep }) {
   );
 }
 
+/** Frames the spotlight's target must hold still before the tour slows its watching down, and how often it looks after that. */
+const SETTLED_FRAMES = 30;
+const SETTLED_POLL_MS = 250;
+
 function TourOverlay() {
   const kind = useTourStore((s) => s.kind);
   const index = useTourStore((s) => s.index);
@@ -134,15 +138,38 @@ function TourOverlay() {
     }
     const target = step.target;
     scrollToElement(findAnchor(target), { block: 'nearest' });
+    // Every frame while the target is moving (a page animating in, a sidebar sliding); once it has held still for half a second a look
+    // four times a second is enough (it used to read the layout 60 times a second for as long as the tour stayed open), and a resize or a
+    // scroll makes it watch every frame again.
     let raf = 0;
+    let timer: number | undefined;
+    let last: Box | null = null;
+    let still = 0;
     const tick = () => {
+      timer = undefined;
       const el = findAnchor(target);
       const next = el ? box(el.getBoundingClientRect()) : null;
       setAnchor((prev) => (sameBox(prev, next) ? prev : next));
-      raf = window.requestAnimationFrame(tick);
+      still = sameBox(last, next) ? still + 1 : 0;
+      last = next;
+      if (still > SETTLED_FRAMES) timer = window.setTimeout(tick, SETTLED_POLL_MS);
+      else raf = window.requestAnimationFrame(tick);
+    };
+    const wake = () => {
+      still = 0;
+      if (timer === undefined) return; // already watching every frame
+      window.clearTimeout(timer);
+      tick();
     };
     tick();
-    return () => window.cancelAnimationFrame(raf);
+    window.addEventListener('resize', wake);
+    window.addEventListener('scroll', wake, true);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      window.removeEventListener('resize', wake);
+      window.removeEventListener('scroll', wake, true);
+    };
   }, [step.target]);
 
   // The card's own size decides where it fits; it changes as the text does.

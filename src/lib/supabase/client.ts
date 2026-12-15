@@ -7,9 +7,14 @@
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { isExtension } from '@/lib/ext';
+import { connectivity, withConnectivity } from '@/lib/offline';
+import { createBreaker } from '@/lib/supabase/breaker';
+import { createOfflineSessionStorage } from '@/lib/supabase/offlineSession';
 
 export const SUPABASE_URL: string = (import.meta.env.WXT_SUPABASE_URL as string | undefined)?.trim() ?? '';
 const KEY: string = (import.meta.env.WXT_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim() ?? '';
+/** The publishable key (public by design, like the URL) — for the few requests that bypass supabase-js, such as the usage counter's `keepalive` POST. */
+export const SUPABASE_PUBLISHABLE_KEY: string = KEY;
 
 export const AUTH_STORAGE_KEY = 'pact-auth';
 
@@ -20,16 +25,39 @@ export const AUTH_STORAGE_KEY = 'pact-auth';
  */
 export const EMAIL_SIGN_IN_ENABLED = (import.meta.env.WXT_EMAIL_SIGN_IN as string | undefined)?.trim() === 'true';
 
+/** Refusals that repeating can't fix (a dead session, a migration that isn't applied) are answered from memory for a while — see breaker.ts. */
+const breaker = createBreaker({ fetch: (input, init) => fetch(input, init) });
+/** Outside the breaker: while there is no network a request fails at once, unsent (and every answer or network failure feeds lib/offline). */
+const clientFetch = withConnectivity(breaker.fetch);
+
+/** localStorage, or null where a page may not touch it. */
+function localStore(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+const store = localStore();
+
 export const isBackendConfigured = SUPABASE_URL.startsWith('https://') && KEY.length > 0;
 
 export const supabase: SupabaseClient | null = isBackendConfigured
   ? createClient(SUPABASE_URL, KEY, {
+      global: { fetch: clientFetch },
+      // postgrest-js re-sends a failed read up to three times, after 1 s, 2 s and 4 s. Offline that made every list 7 s slow to say "no" (and
+      // sent four requests for one); the app already has its own back-off for what must be retried (lib/retry.ts, lib/offline.ts, the breaker).
+      db: { retry: false },
       auth: {
         // PKCE: the extension never sees a token in a URL, only a one-time code it exchanges.
         flowType: 'pkce',
         persistSession: true,
         autoRefreshToken: true,
         storageKey: AUTH_STORAGE_KEY,
+        // An expired sign-in must not stall every request for ~25 s when there is no network (see offlineSession.ts).
+        ...(store
+          ? { storage: createOfflineSessionStorage({ base: store, key: AUTH_STORAGE_KEY, connectivity, probeUrl: `${SUPABASE_URL}/auth/v1/health` }) }
+          : null),
         // In the extension we run the exchange ourselves (launchWebAuthFlow returns the URL); as a plain dev web
         // page the provider redirects back to this page, so let the client read `?code=`.
         detectSessionInUrl: !isExtension,

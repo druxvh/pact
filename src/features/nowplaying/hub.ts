@@ -6,8 +6,8 @@
  *     the tab that most recently started playing (if several play), else the most recent paused one.
  *   • What the new-tab page shows ("your" track) is written out on every change.
  *   • Publishing to the account happens only when detecting is on, sharing isn't "off" and isn't paused, and something is
- *     playing. A new track is held back for a few seconds (skipping through songs publishes nothing), then published; while it
- *     keeps playing it is published again every ~30 s (the database counts a row older than 2 minutes as "not listening").
+ *     playing. A new track is held back for a few seconds (skipping through songs publishes nothing; changes are never
+ *     published closer together than MIN_CHANGE_GAP_MS), then published; while it keeps playing it is published again every ~30 s (the database counts a row older than 2 minutes as "not listening").
  *     Pausing, closing the tab, turning sharing off or turning detection off removes it at once.
  *   • Reports carry no tab address; the player (source) is worked out here from the tab's own address, so a message can't claim
  *     to be Spotify, and anything that isn't a recognised player is dropped.
@@ -21,9 +21,20 @@ export const TAB_TTL_MS = 150_000;
 /** A new track waits this long before it is published. */
 export const PUBLISH_DELAY_MS = 3000;
 /** A playing track is published again once this long has passed (the alarm and the tab's own reports both ask). */
-export const HEARTBEAT_MS = 25_000;
+export const HEARTBEAT_MS = 30_000;
+/**
+ * A track CHANGE is published no sooner than this after the previous publication, however fast the person skips (each
+ * publication is a database write that every watcher is also sent). The first track after silence still waits only PUBLISH_DELAY_MS.
+ */
+export const MIN_CHANGE_GAP_MS = 10_000;
 /** After the database said it has no such table (the migration isn't applied), don't ask again for this long. */
 export const UNAVAILABLE_BACKOFF_MS = 10 * 60_000;
+/**
+ * After a publish that failed (the server refused or errored, or nobody was signed in), the next try waits 30 s, then 1 min, 2 … at most
+ * this long (±20 %). Without it a rejected session was retried every heartbeat for as long as a song played.
+ */
+export const FAILURE_BACKOFF_MAX_MS = 10 * 60_000;
+export const failureBackoff = (failures: number): number => Math.min(FAILURE_BACKOFF_MAX_MS, HEARTBEAT_MS * 2 ** Math.max(0, failures - 1));
 
 export type TabState = { source: SourceId; track: Track; playing: boolean; since: number; seenAt: number };
 
@@ -40,13 +51,27 @@ export type HubDeps = {
   /** The database says this person isn't sharing (set elsewhere): the preference must follow. */
   shareRejected(): void;
   /** Survive a service-worker restart: the open tabs, and "the publisher may hold a track" (so it can still be cleared). */
-  save(state: { tabs: Array<[number, TabState]>; held: boolean }): void;
+  save(state: SavedState): void;
+  /** 0 ≤ r < 1, for spreading retries out. Default: Math.random. */
+  random?(): number;
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
 };
 
+export type SavedState = {
+  tabs: Array<[number, TabState]>;
+  held: boolean;
+  /** Publishing is on hold until this time (a failed publish's back-off), and how many failed in a row — kept so a restarted worker doesn't start over. */
+  blockedUntil?: number;
+  failures?: number;
+  /** What the person had asked for (`configSig`) when that back-off began: asking for something else ends it. */
+  blockedFor?: string;
+};
+
+const configSig = (c: NowPlayingConfig): string => `${c.detect}|${c.share}|${c.paused}`;
+
 /** What was saved by `deps.save`, checked (it is our own data, but a stale or odd value must never break the worker). */
-export function parseSaved(raw: unknown): { tabs: Array<[number, TabState]>; held: boolean } {
+export function parseSaved(raw: unknown): SavedState {
   const r = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
   const tabs: Array<[number, TabState]> = [];
   for (const entry of Array.isArray(r.tabs) ? r.tabs.slice(0, 50) : []) {
@@ -56,7 +81,10 @@ export function parseSaved(raw: unknown): { tabs: Array<[number, TabState]>; hel
     if (!track || !isSourceId(t.source) || typeof t.since !== 'number' || typeof t.seenAt !== 'number') continue;
     tabs.push([entry[0], { source: t.source, track, playing: t.playing === true, since: t.since, seenAt: t.seenAt }]);
   }
-  return { tabs, held: r.held === true };
+  const wait = typeof r.blockedUntil === 'number' && Number.isFinite(r.blockedUntil) && r.blockedUntil > 0;
+  const failures = typeof r.failures === 'number' && Number.isInteger(r.failures) && r.failures > 0 ? Math.min(r.failures, 30) : 0;
+  const blockedFor = typeof r.blockedFor === 'string' ? r.blockedFor.slice(0, 60) : undefined;
+  return { tabs, held: r.held === true, ...(wait ? { blockedUntil: r.blockedUntil as number, failures, ...(blockedFor ? { blockedFor } : null) } : null) };
 }
 
 export class NowPlayingHub {
@@ -71,14 +99,21 @@ export class NowPlayingHub {
   private pending: { track: Track; handle: unknown } | null = null;
   private busy = false;
   private blockedUntil = 0;
+  /** Publishes that failed in a row (reset by a success, or by a change of what the person asked for). */
+  private failures = 0;
+  /** The config (`configSig`) the back-off belongs to. */
+  private failSig: string | null = null;
   private emitted = 'init';
   private saved = '';
 
   constructor(
     private readonly deps: HubDeps,
-    restored: { tabs: Array<[number, TabState]>; held: boolean } = { tabs: [], held: false },
+    restored: SavedState = { tabs: [], held: false },
   ) {
     this.held = restored.held;
+    this.blockedUntil = restored.blockedUntil ?? 0;
+    this.failures = restored.failures ?? 0;
+    this.failSig = restored.blockedFor ?? null;
     for (const [id, tab] of restored.tabs) this.tabs.set(id, tab);
   }
 
@@ -117,10 +152,15 @@ export class NowPlayingHub {
   }
 
   setConfig(config: NowPlayingConfig): void {
-    const before = this.config;
     this.config = config;
     if (!config.detect) this.tabs.clear();
-    if (config.detect !== before.detect || config.share !== before.share || config.paused !== before.paused) this.blockedUntil = 0;
+    // A back-off ends when the person asks for something different (not merely because a restarted worker is told the same thing again).
+    const sig = configSig(config);
+    if ((this.blockedUntil > 0 || this.failures > 0) && sig !== this.failSig) {
+      this.blockedUntil = 0;
+      this.failures = 0;
+      this.failSig = null;
+    }
     this.update(true);
   }
 
@@ -178,8 +218,13 @@ export class NowPlayingHub {
     }
     if (this.pending && sameTrack(this.pending.track, playing)) return; // already waiting for this one
     this.cancelPending();
-    if (immediate) void this.send(playing);
-    else this.pending = { track: playing, handle: this.deps.setTimer(() => this.fire(), PUBLISH_DELAY_MS) };
+    if (immediate) {
+      void this.send(playing);
+      return;
+    }
+    const sinceLast = this.attempt ? now - this.attempt.at : Number.POSITIVE_INFINITY;
+    const wait = Math.max(PUBLISH_DELAY_MS, MIN_CHANGE_GAP_MS - sinceLast);
+    this.pending = { track: playing, handle: this.deps.setTimer(() => this.fire(), wait) };
   }
 
   private fire(): void {
@@ -211,16 +256,29 @@ export class NowPlayingHub {
       this.busy = false;
     }
     this.published = result === 'ok' ? track : null;
+    if (result === 'ok') {
+      this.failures = 0;
+      this.blockedUntil = 0;
+    } else if (result === 'error' || result === 'signed-out' || result === 'rate-limited') {
+      this.failures++;
+      this.failSig = configSig(this.config);
+      const r = this.deps.random?.() ?? Math.random();
+      this.blockedUntil = this.deps.now() + Math.round(failureBackoff(this.failures) * (0.8 + r * 0.4));
+      this.persist(true);
+    }
     if (result === 'not-shared' || result === 'unavailable') {
       this.held = false;
+      if (result === 'unavailable') {
+        this.blockedUntil = this.deps.now() + UNAVAILABLE_BACKOFF_MS;
+        this.failSig = configSig(this.config);
+      }
       this.persist(true);
-      if (result === 'unavailable') this.blockedUntil = this.deps.now() + UNAVAILABLE_BACKOFF_MS;
-      else {
+      if (result !== 'unavailable') {
         this.config = { ...this.config, share: 'off' }; // act on it now; the preference is rewritten right behind
         this.deps.shareRejected();
       }
     }
-    // signed-out / rate-limited / error: tried; the next heartbeat tries again
+    // signed-out / rate-limited / error: tried; the next try waits out the back-off above
     this.update();
   }
 
@@ -238,8 +296,13 @@ export class NowPlayingHub {
   }
 
   private persist(force = false): void {
-    const state = { tabs: [...this.tabs.entries()], held: this.held };
-    const key = JSON.stringify({ tabs: state.tabs.map(([id, t]) => [id, t.track, t.playing, t.since]), held: state.held });
+    const state: SavedState = { tabs: [...this.tabs.entries()], held: this.held };
+    if (this.blockedUntil > this.deps.now()) {
+      state.blockedUntil = this.blockedUntil;
+      state.failures = this.failures;
+      if (this.failSig) state.blockedFor = this.failSig;
+    }
+    const key = JSON.stringify({ tabs: state.tabs.map(([id, t]) => [id, t.track, t.playing, t.since]), held: state.held, wait: state.blockedUntil });
     if (!force && key === this.saved) return;
     this.saved = key;
     this.deps.save(state);

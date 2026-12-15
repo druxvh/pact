@@ -4,6 +4,7 @@ import { LINE_HEIGHT, mountEffect } from '@/features/home/effects/engine';
 import type { EffectName } from '@/features/home/effects/types';
 import type { AccentChoice } from '@/lib/appearance/accent';
 import type { OmniEffectId } from '@/lib/appearance/omniEffect';
+import { themeStyleById } from '@/lib/appearance/themeStyle';
 import { cn } from '@/lib/cn';
 import { useAppearanceStore } from '@/store/useAppearanceStore';
 import { useThemeStore } from '@/store/useThemeStore';
@@ -13,6 +14,12 @@ import { useThemeStore } from '@/store/useThemeStore';
  * the accent *object* is replaced whenever the store rehydrates (another tab saved appearance), and a restart is a visible jump, so never key on identity.
  */
 export const looksKey = (accent: AccentChoice, style: string): string => `${accent.kind === 'preset' ? accent.id : accent.hex}|${style}`;
+
+/** The effect that is actually drawn: none in a style that draws none (`noEffects` in lib/appearance/themeStyle.ts), whatever is chosen. The choice itself is kept for the next style. */
+export function useShownEffect(chosen: OmniEffectId): OmniEffectId {
+  const quiet = useAppearanceStore((s) => themeStyleById(s.style).noEffects === true);
+  return quiet ? 'none' : chosen;
+}
 
 /**
  * The search bar effects (Settings → Appearance → Search bar effect), drawn on a canvas around whatever box this wraps.
@@ -25,7 +32,8 @@ export const looksKey = (accent: AccentChoice, style: string): string => `${acce
  * Motion: Settings → Animations (or the OS) set to reduced → the effect draws one still frame. Colours: Beam and Neon follow the
  * accent, the rest keep their own. Corners follow the roundness setting (the canvas reads the real `--radius-lg`).
  */
-export function OmniFx({ effect, scale = 1, className, children }: { effect: OmniEffectId; scale?: number; className?: string; children: ReactNode }) {
+export function OmniFx({ effect: chosen, scale = 1, className, children }: { effect: OmniEffectId; scale?: number; className?: string; children: ReactNode }) {
+  const effect = useShownEffect(chosen);
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const still = useMotionOff();
@@ -59,7 +67,8 @@ const LINE_SCALE = 0.5;
  * runs along it), so the palette never gets a halo that could cover or clip the results below. Put it as the last child of a `relative` row;
  * it listens for typing on that row.
  */
-export function OmniFxLine({ effect }: { effect: OmniEffectId }) {
+export function OmniFxLine({ effect: chosen }: { effect: OmniEffectId }) {
+  const effect = useShownEffect(chosen);
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const still = useMotionOff();

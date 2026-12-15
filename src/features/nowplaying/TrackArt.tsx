@@ -2,6 +2,7 @@ import { Music2 } from 'lucide-react';
 import { useState } from 'react';
 import { cn } from '@/lib/cn';
 import { hueFrom } from '@/lib/format';
+import './nowplaying.css';
 import { type SourceId, safeArtworkUrl } from './sources';
 import type { Track } from './track';
 
@@ -34,7 +35,9 @@ export function TrackArt({ track, size = 40, className }: { track: Track; size?:
       aria-hidden="true"
       data-track-art=""
       className={cn(
-        'relative grid shrink-0 select-none place-items-center overflow-hidden text-white shadow-xs',
+        // the tile's gentle shadow is the style's own elevation token (soft in most, a hard print in Grind), not an outline
+        'relative grid shrink-0 select-none place-items-center overflow-hidden text-white',
+        size >= 52 ? 'shadow-md' : 'shadow-sm',
         size >= 64 ? 'rounded-lg' : 'rounded-md',
         className,
       )}
@@ -55,7 +58,11 @@ export function TrackArt({ track, size = 40, className }: { track: Track; size?:
           }}
           onLoad={() => setLoaded(url)}
           onError={() => setFailed(url)}
-          className="absolute inset-0 size-full object-cover"
+          // the picture fades in over the generated cover (which is what shows until then), instead of popping in when it arrives
+          className={cn(
+            'absolute inset-0 size-full object-cover transition-opacity duration-200 motion-reduce:transition-none',
+            loaded === url ? 'opacity-100' : 'opacity-0',
+          )}
         />
       )}
     </span>

@@ -10,8 +10,8 @@
  * It persists the controller's state (tab → peer id, rooms) through `storage`, so if the host is ever recreated the tabs
  * keep their peer ids and re-announce themselves: a restart looks to the room like a brief reconnect of the same people.
  */
-import { PartyController, type PersistedController } from './controller.ts';
-import type { AppStatus, BackgroundToContent, HostCommand, OpenResult } from './protocol.ts';
+import { type JoinResult, PartyController, type PersistedController } from './controller.ts';
+import type { AppStatus, BackgroundToContent, HostCommand, Identity, TabStatus } from './protocol.ts';
 import { type RealtimeLike, RealtimeTransport, type Timings } from './realtime-client.ts';
 
 export type PartyHostDeps = {
@@ -22,6 +22,8 @@ export type PartyHostDeps = {
   uuid: () => string;
   /** Hand a message to a YouTube tab (the service worker does the actual `tabs.sendMessage`). */
   deliver: (tabId: number, msg: BackgroundToContent) => void;
+  /** The signed-in account right now — who every tab joins as. `null` = signed out (nobody can join). Cheap and synchronous. */
+  identity: () => Identity | null;
   storage?: { load(): unknown; save(state: PersistedController): void };
   now?: () => number;
   random?: () => number;
@@ -61,6 +63,7 @@ export class PartyHost {
       uuid: deps.uuid,
       send: deps.deliver,
       transport: this.transport,
+      identity: deps.identity,
       onChange: () => this.schedulePersist(),
     });
     ref.controller = this.controller;
@@ -73,6 +76,7 @@ export class PartyHost {
     } catch {
       /* start clean */
     }
+    this.controller.refreshIdentity(); // restored tabs rejoin as who is signed in NOW — or not at all, if nobody is
     this.controller.announceMembers();
     this.transport.start();
     this.pruneTimer = setInterval(() => this.controller.prune(), this.deps.pruneMs ?? 30_000);
@@ -85,8 +89,13 @@ export class PartyHost {
     this.transport.stop();
   }
 
+  /** The account changed (renamed, a new picture, signed in as someone else, signed out). The host page calls this when storage says so. */
+  identityChanged(): void {
+    this.controller.refreshIdentity();
+  }
+
   /** One command from the service worker. Returns the response it should relay (for the ones that have one). */
-  handle(cmd: HostCommand): AppStatus | OpenResult | { ok: true } | undefined {
+  handle(cmd: HostCommand): AppStatus | JoinResult | TabStatus | { identity: Identity | null } | { ok: true } | undefined {
     switch (cmd.type) {
       case 'vibeparty-host:content':
         this.controller.handleContent(cmd.tabId, cmd.message);
@@ -95,13 +104,15 @@ export class PartyHost {
         this.controller.tabClosed(cmd.tabId);
         return undefined;
       case 'vibeparty-host:join-tab':
-        this.controller.joinTab(cmd.tabId, cmd.room, cmd.name);
-        return { ok: true };
+        return this.controller.joinTab(cmd.tabId, cmd.room, cmd.intent ? { intent: cmd.intent } : {});
       case 'vibeparty-host:expect-tab':
-        this.controller.expectTab(cmd.tabId, cmd.room, cmd.name);
-        return { ok: true };
+        return this.controller.expectTab(cmd.tabId, cmd.room, cmd.intent ? { intent: cmd.intent } : {});
       case 'vibeparty-host:status':
         return this.controller.appStatus();
+      case 'vibeparty-host:tab-status':
+        return { party: this.controller.tabParty(cmd.tabId) };
+      case 'vibeparty-host:identity':
+        return { identity: this.controller.currentIdentity() };
       case 'vibeparty-host:retry':
         this.controller.retry();
         return { ok: true };

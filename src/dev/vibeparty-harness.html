@@ -115,11 +115,15 @@
 
       // ── a real background controller, reachable through a fake chrome.runtime ──
       const listeners = new Set();
-      const store = {};
+      const storageListeners = new Set();
+      const ME = { name: 'Alex Rivera', username: 'alex' };
+      let who = { ...ME }; // the signed-in account — every tab joins as it (the buttons below swap it for a moment to play other people)
+      const store = { 'vibeparty:identity': { v: 1, userId: '8c2f7b8e-1d2a-4c3b-9a41-5d6e7f8091a2', ...ME } };
       const controller = new PartyController({
         now: () => Date.now(),
         uuid: () => crypto.randomUUID(),
         transport: null,
+        identity: () => who,
         send: (tabId, msg) => {
           if (tabId === 1) queueMicrotask(() => { for (const fn of listeners) fn(msg, {}, () => {}); });
           else log(`→ Sam: ${msg.type.replace('vibeparty:', '')} ${msg.type === 'vibeparty:chat' ? JSON.stringify(msg.message.text) : ''}`);
@@ -132,9 +136,11 @@
           onMessage: { addListener: (fn) => listeners.add(fn), removeListener: (fn) => listeners.delete(fn) },
         },
         storage: {
+          onChanged: { addListener: (fn) => storageListeners.add(fn), removeListener: (fn) => storageListeners.delete(fn) },
           local: {
             get: async (keys) => Object.fromEntries([].concat(keys).map((k) => [k, store[k]]).filter(([, v]) => v !== undefined)),
             set: async (o) => { Object.assign(store, o); },
+            remove: async (k) => { delete store[k]; },
           },
         },
       };
@@ -154,10 +160,15 @@
       initVibeParty(undefined, { getVideoId: () => currentId, navigate, isWatchPage: () => true });
 
       // ── Sam ────────────────────────────────────────────────────────────────
-      const sam = (msg) => controller.handleContent(2, msg);
+      const sam = (msg) => as({ name: 'Sam Okafor', username: 'sam' }, () => controller.handleContent(2, msg));
+      const as = (who2, fn) => { const keep = who; who = who2; try { fn(); } finally { who = keep; } };
+      const signal = (identity) => { const changes = { 'vibeparty:identity': { newValue: identity } }; for (const fn of storageListeners) fn(changes, 'local'); };
       const buttons = (host, defs) => defs.forEach(([label, fn]) => { const b = document.createElement('button'); b.className = 'h'; b.textContent = label; b.onclick = fn; $(host).append(b); });
       buttons('sam', [
-        ['Sam joins', () => sam({ type: 'vibeparty:join', room: controller.appStatus().rooms[0]?.room ?? ROOM, name: 'Sam' })],
+        ['Sam joins', () => sam({ type: 'vibeparty:join', room: controller.appStatus().rooms[0]?.room ?? ROOM })],
+        ['Riley (long name) joins', () => as({ name: 'Riley-Alexandria Montgomery-Featherstonehaugh', username: 'riley_alexandria_montgomery' }, () => controller.handleContent(3, { type: 'vibeparty:join', room: controller.appStatus().rooms[0]?.room ?? ROOM }))],
+        ['Riley says something long', () => as({ name: 'Riley-Alexandria Montgomery-Featherstonehaugh', username: 'riley_alexandria_montgomery' }, () => controller.handleContent(3, { type: 'vibeparty:chat', text: 'A long message from someone whose name is also long, to see how the header, the @username and the bubble cope together.' }))],
+        ['8 more join', () => { for (let i = 0; i < 8; i++) as({ name: `Guest ${i + 1}`, username: `guest_${i + 1}` }, () => controller.handleContent(10 + i, { type: 'vibeparty:join', room: controller.appStatus().rooms[0]?.room ?? ROOM })); }],
         ['says “hey there 👋”', () => sam({ type: 'vibeparty:chat', text: 'hey there 👋' })],
         ['long message', () => sam({ type: 'vibeparty:chat', text: 'This is a deliberately long message to check wrapping inside the bubble: supercalifragilisticexpialidocious_supercalifragilisticexpialidocious and a handful of ordinary words after it.' })],
         ['reacts 🔥', () => sam({ type: 'vibeparty:reaction', emoji: '🔥', messageId: null })],
@@ -171,6 +182,11 @@
         ['Sam leaves', () => sam({ type: 'vibeparty:leave' })],
       ]);
       const room = () => controller.appStatus().rooms[0]?.room ?? ROOM;
+      buttons('page', [
+        ['sign out (clears the published identity)', () => { delete store['vibeparty:identity']; who = null; controller.refreshIdentity(); signal(undefined); }],
+        ['sign in again', () => { who = { ...ME }; store['vibeparty:identity'] = { v: 1, userId: '8c2f7b8e-1d2a-4c3b-9a41-5d6e7f8091a2', ...ME }; signal(store['vibeparty:identity']); }],
+        ['rename me → Alexandra', () => { who = { name: 'Alexandra Rivera', username: 'alex' }; controller.refreshIdentity(); }],
+      ]);
       buttons('link', [
         ['live', () => controller.transportStatus(room(), { mode: 'live' })],
         ['connecting', () => controller.transportStatus(room(), { mode: 'connecting' })],

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { IconButton, Popover, PopoverContent, PopoverTrigger, Spinner, Textarea } from '@/components/ui';
 import { EmojiPicker } from '@/features/chat/EmojiPicker';
 import { cn } from '@/lib/cn';
+import { GifOffButton, useFlag } from '@/lib/flags';
 import { formatBytes } from '@/lib/format';
 import { notify } from '@/lib/toast';
 import { GifPicker } from './GifPicker';
@@ -28,6 +29,7 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
   const [sending, setSending] = useState(false);
   const [over, setOver] = useState(false);
   const [gifOpen, setGifOpen] = useState(false);
+  const gifsOn = useFlag('gifs'); // switched off by the owner (lib/flags): the button explains itself and does nothing
   const fileRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -120,7 +122,7 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
               )}
             >
               {p.preview ? (
-                <img src={p.preview} alt="" className="size-16 object-cover" />
+                <img src={p.preview} alt="" decoding="async" className="size-16 object-cover" />
               ) : (
                 <span className="grid size-16 place-items-center bg-muted text-[11px] text-muted-foreground">video</span>
               )}
@@ -201,14 +203,18 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
           }}
           className="max-h-40 min-h-9 flex-1 border-0 bg-transparent py-2 shadow-none focus-visible:ring-0"
         />
-        <Popover open={gifOpen} onOpenChange={setGifOpen}>
-          <PopoverTrigger render={<IconButton label="Add a GIF" size="icon" disabled={timedOut || waiting} />}>
-            <span className="text-[11px] font-bold leading-none tracking-tight">GIF</span>
-          </PopoverTrigger>
-          <PopoverContent align="end" side="top" className="w-auto p-2">
-            <GifPicker onPick={(gif) => void sendGif(gif.url)} />
-          </PopoverContent>
-        </Popover>
+        {gifsOn ? (
+          <Popover open={gifOpen} onOpenChange={setGifOpen}>
+            <PopoverTrigger render={<IconButton label="Add a GIF" size="icon" disabled={timedOut || waiting} />}>
+              <span className="text-[11px] font-bold leading-none tracking-tight">GIF</span>
+            </PopoverTrigger>
+            <PopoverContent align="end" side="top" className="w-auto p-2">
+              <GifPicker onPick={(gif) => void sendGif(gif.url)} />
+            </PopoverContent>
+          </Popover>
+        ) : (
+          <GifOffButton />
+        )}
         <Popover>
           <PopoverTrigger render={<IconButton label="Add emoji" size="icon" disabled={timedOut} />}>
             <Smile />

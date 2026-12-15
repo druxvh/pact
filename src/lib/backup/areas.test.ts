@@ -127,13 +127,14 @@ describe('what a backup must never carry', () => {
     for (const k of ['pact-auth', 'pact-local-owner', 'pact-sync-notes', 'pact-appearance-boot']) expect(AREA_BY_KEY[k]).toBeUndefined();
   });
 
-  it('VibeParty room codes are passwords — only the display name is kept', () => {
-    const raw = env({ name: 'Ada', recent: [{ code: 'amber-lofi-k7q2x9dm', at: 1 }] }, 1);
+  it('VibeParty room codes are passwords — nothing of VibeParty is kept (who you are in a party is your account)', () => {
+    const raw = env({ recent: [{ code: 'amber-lofi-k7q2x9dm', at: 1 }] }, 2);
     const scrubbed = JSON.parse(scrubForBackup('pact-party', raw));
-    expect(scrubbed.state).toEqual({ name: 'Ada', recent: [] });
+    expect(scrubbed.state).toEqual({ recent: [] });
     expect(scrubForBackup('pact-notes', 'x')).toBe('x');
+    // a backup made by the previous version (a typed name, and rooms) restores as nothing at all
     const p = only('pact-party', { name: 'Ada'.repeat(20), recent: [{ code: 'secret' }] }, 1);
-    expect(st(p)).toEqual({ name: 'AdaAdaAdaAdaAdaAdaAdaAdaAdaAda'.slice(0, 24) });
+    expect(st(p)).toEqual({});
   });
 });
 
@@ -254,10 +255,50 @@ describe('prepareBundle: never trust what is in a file', () => {
     });
   });
 
+  describe('Home layout: the clock size and the search bar size', () => {
+    const layout = { clockStyle: 'analog', showSeconds: true, showDate: false, showSearch: false, showShortcuts: false, showHints: false, widgets: ['quote'] };
+
+    it('are carried by the backup, as persist version 2', () => {
+      expect(AREA_BY_KEY['pact-home-layout']?.version).toBe(2);
+      expect(areaFields(AREA_BY_KEY['pact-home-layout'] as NonNullable<(typeof AREA_BY_KEY)[string]>)).toEqual(
+        expect.arrayContaining(['layout', 'clockSize', 'searchSize', 'countdown', 'draft']),
+      );
+      for (const size of ['sm', 'md', 'lg']) {
+        const p = only('pact-home-layout', { layout, clockSize: size, searchSize: size }, 2);
+        expect(st(p)).toEqual({ layout, clockSize: size, searchSize: size });
+        expect(p.areas[0]?.strict).toBe(true);
+        expect(p.areas[0]?.dropped).toBe(0);
+      }
+    });
+
+    it('are one of the three known steps — anything else is dropped (the store then opens it at Medium); it ends up in an attribute and an inline style', () => {
+      for (const bad of ['xl', 'LG', 'large', '"><script>', '1; } body { display:none', 3, null, {}, ['lg']]) {
+        const p = only('pact-home-layout', { clockSize: bad, searchSize: 'lg' }, 2);
+        expect(st(p), JSON.stringify(bad)).toEqual({ searchSize: 'lg' }); // the unknown one is left out, the good one kept
+        expect(p.areas[0]?.dropped, JSON.stringify(bad)).toBeGreaterThan(0);
+        const q = only('pact-home-layout', { searchSize: bad, clockSize: 'sm' }, 2);
+        expect(st(q), JSON.stringify(bad)).toEqual({ clockSize: 'sm' });
+      }
+    });
+
+    it('a backup from before sizes (version 1) imports as it is, with no sizes in it — Medium on load, and the layout untouched', () => {
+      const p = only('pact-home-layout', { layout, countdown: { title: 'Launch', date: '2026-12-25' }, draft: 'x' }, 1);
+      expect(p.areas[0]?.strict).toBe(false);
+      expect(st(p)).toEqual({ layout, countdown: { title: 'Launch', date: '2026-12-25' }, draft: 'x' });
+      expect(st(p)).not.toHaveProperty('clockSize');
+      expect(st(p)).not.toHaveProperty('searchSize');
+    });
+
+    it('a size in an older file is still checked, not trusted', () => {
+      const p = only('pact-home-layout', { layout, clockSize: 'huge' }, 1);
+      expect(st(p)).toEqual({ layout });
+    });
+  });
+
   describe('Appearance: values end up inside a generated stylesheet', () => {
     it('colours must be exactly #rrggbb — CSS can’t be smuggled in', () => {
       const evil = 'red;} body{background:url(//evil.example/x)} .x{color:';
-      const p = only('pact-appearance', { accent: { kind: 'custom', hex: evil }, wallpaper: { kind: 'solid', color: evil }, font: 'geist' }, 4);
+      const p = only('pact-appearance', { accent: { kind: 'custom', hex: evil }, wallpaper: { kind: 'solid', color: evil }, font: 'geist' }, 5);
       const s = st(p) as Record<string, unknown>;
       expect(s.accent).toBeUndefined();
       expect(s.wallpaper).toBeUndefined();
@@ -265,7 +306,7 @@ describe('prepareBundle: never trust what is in a file', () => {
       const good = only(
         'pact-appearance',
         { accent: { kind: 'custom', hex: '#12abEF' }, wallpaper: { kind: 'gradient', from: '#000000', to: '#ffffff', angle: 90 } },
-        4,
+        5,
       );
       expect(st(good).accent).toEqual({ kind: 'custom', hex: '#12abEF' });
       expect(st(good).wallpaper).toEqual({ kind: 'gradient', from: '#000000', to: '#ffffff', angle: 90 });
@@ -282,7 +323,7 @@ describe('prepareBundle: never trust what is in a file', () => {
           dim: { light: 999, dark: 'x' },
           blur: 500,
         },
-        4,
+        5,
       );
       const s = st(p) as Record<string, unknown>;
       expect(s.accent).toBeUndefined();
@@ -290,30 +331,73 @@ describe('prepareBundle: never trust what is in a file', () => {
       expect(s.wallpaper).toBeUndefined();
       expect(s.blur).toBeUndefined();
       expect(s.dim).toEqual({ light: 0, dark: 0 });
-      const img = only('pact-appearance', { wallpaper: { kind: 'image', id: '../../etc/passwd', name: 'n'.repeat(500) } }, 4);
+      const img = only('pact-appearance', { wallpaper: { kind: 'image', id: '../../etc/passwd', name: 'n'.repeat(500) } }, 5);
       expect(st(img).wallpaper).toEqual({ kind: 'image', id: 'wallpaper-image', name: 'n'.repeat(200) });
     });
 
+    it('a video wallpaper keeps only its small description: a name, a brightness, a clean tint; never an id, and never anything that could carry the video', () => {
+      const tint = `data:image/jpeg;base64,${'/9j/4AAQSkZJRgABAQAAAQABAAD'.repeat(4)}`;
+      const ok = only('pact-appearance', { wallpaper: { kind: 'video', name: 'beach.mp4', v: 1700000000000, luminance: 0.4, tint } }, 5);
+      expect(st(ok).wallpaper).toEqual({ kind: 'video', name: 'beach.mp4', v: 1700000000000, luminance: 0.4, tint });
+
+      const messy = only(
+        'pact-appearance',
+        {
+          wallpaper: {
+            kind: 'video',
+            id: '../../etc/passwd',
+            name: 'n'.repeat(500),
+            v: -3,
+            luminance: 12,
+            tint: 'red;}body{display:none',
+            base64: 'AAAA',
+            blob: 'x',
+          },
+        },
+        5,
+      );
+      expect(st(messy).wallpaper).toEqual({ kind: 'video', name: 'n'.repeat(200), v: 0, luminance: 0.5 });
+      expect(JSON.stringify(st(messy))).not.toContain('display:none');
+
+      const bare = only('pact-appearance', { wallpaper: { kind: 'video' } }, 5);
+      expect(st(bare).wallpaper).toEqual({ kind: 'video', name: 'Video', v: 0, luminance: 0.5 });
+    });
+
     it('roundness is one of the four known steps — anything else is dropped (it ends up in CSS variables)', () => {
-      for (const radius of ['none', 'sm', 'md', 'lg']) expect(st(only('pact-appearance', { radius }, 4))).toEqual({ radius });
+      for (const radius of ['none', 'sm', 'md', 'lg']) expect(st(only('pact-appearance', { radius }, 5))).toEqual({ radius });
       for (const radius of ['xl', 'MD', '12px; } body { display:none', 12, null, {}]) {
-        const p = only('pact-appearance', { radius, font: 'geist' }, 4);
+        const p = only('pact-appearance', { radius, font: 'geist' }, 5);
         expect(st(p)).toEqual({ font: 'geist' });
         expect(p.areas[0]?.dropped).toBeGreaterThan(0);
       }
     });
 
     it('the theme style is one of the known styles and the search bar effect one of the known effects — anything else is dropped', () => {
-      for (const style of ['default', 'dotmatrix']) expect(st(only('pact-appearance', { style }, 4))).toEqual({ style });
+      for (const style of ['default', 'dotmatrix']) expect(st(only('pact-appearance', { style }, 5))).toEqual({ style });
       for (const omniEffect of ['none', 'beam', 'fire', 'electric', 'haze', 'neon', 'aurora', 'stardust', 'matrix', 'lava'])
-        expect(st(only('pact-appearance', { omniEffect }, 4))).toEqual({ omniEffect });
+        expect(st(only('pact-appearance', { omniEffect }, 5))).toEqual({ omniEffect });
       for (const bad of ['retro', 'DOTMATRIX', '"><script>', 3, null, {}, ['fire']]) {
         for (const field of ['style', 'omniEffect']) {
-          const p = only('pact-appearance', { [field]: bad, font: 'geist' }, 4);
+          const p = only('pact-appearance', { [field]: bad, font: 'geist' }, 5);
           expect(st(p), `${field}=${JSON.stringify(bad)}`).toEqual({ font: 'geist' });
           expect(p.areas[0]?.dropped).toBeGreaterThan(0);
         }
       }
+    });
+
+    it('the style tone is one a style offers (Blue, Black) or none — anything else is dropped (it ends up in an attribute that selects CSS)', () => {
+      for (const styleTone of ['', 'blue', 'black']) expect(st(only('pact-appearance', { styleTone }, 5))).toEqual({ styleTone });
+      for (const bad of ['Black', 'red', '"><script>', '] { display:none', 3, null, {}, ['black']]) {
+        const p = only('pact-appearance', { styleTone: bad, font: 'geist' }, 5);
+        expect(st(p), `styleTone=${JSON.stringify(bad)}`).toEqual({ font: 'geist' });
+        expect(p.areas[0]?.dropped).toBeGreaterThan(0);
+      }
+    });
+
+    it('a v4 backup (before tones) still imports as it is; the store gives it the style’s own tone on load', () => {
+      const p = only('pact-appearance', { style: 'ultramarine', font: 'geist' }, 4);
+      expect(st(p)).toEqual({ style: 'ultramarine', font: 'geist' });
+      expect(p.areas[0]?.strict).toBe(false);
     });
 
     it('a v3 backup (before styles and effects) still imports; the store gives it Default and no effect on load', () => {

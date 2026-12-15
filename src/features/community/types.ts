@@ -21,6 +21,7 @@ export type CommunityMessage = {
   id: string;
   communityId: string;
   channelId: string;
+  /** `''` when the author's account was deleted (the message is then a tombstone: deleted, no body, no attachments). */
   authorId: string;
   body: string;
   attachments: Attachment[];
@@ -65,7 +66,9 @@ export type CommunityEvent =
   | { type: 'reaction-added'; reaction: Reaction }
   | { type: 'reaction-removed'; reaction: Reaction }
   | { type: 'members-changed' }
-  | { type: 'channels-changed' };
+  | { type: 'channels-changed' }
+  /** The live stream was closed while the page was hidden and is open again: re-read what may have been missed. */
+  | { type: 'resync' };
 
 /** Failures the UI knows how to explain. */
 export type CommunityErrorCode =

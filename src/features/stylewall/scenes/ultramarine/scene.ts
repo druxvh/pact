@@ -12,6 +12,8 @@
  * depth: the figure moves inside its fixed roundel like a view through a window.
  *
  * Light↔dark: palettes are lerped by `options.dark` every frame; the two bitmap variants (figure, glow, grain) are cross-faded with alpha.
+ * The accent and the style's tone (`options.tone`: the Black tone is greys on black, see palette.ts) are read every frame too; when either
+ * changes the bitmaps are rebuilt in the new colours.
  */
 import { mixRgb, type RGB, rgbCss } from '../../colors';
 import { blueNoise } from '../../dither';
@@ -81,7 +83,12 @@ export const create: SceneFactory = ({ ctx, options, seed }) => {
   let ringLines: Path2D[] = [];
   let ringDots: Array<Path2D | null> = [];
 
-  let pal = { dark: paletteFor(options.accent, true), light: paletteFor(options.accent, false), accent: options.accent };
+  let pal = {
+    dark: paletteFor(options.accent, true, options.tone),
+    light: paletteFor(options.accent, false, options.tone),
+    accent: options.accent,
+    tone: options.tone ?? '',
+  };
   let figure: FigureSprite | null = null;
   let figureDef: PlateDef = plateById(options.plate || DEFAULT_PLATE);
   let planeClasses: Uint8Array | null = null;
@@ -296,7 +303,12 @@ export const create: SceneFactory = ({ ctx, options, seed }) => {
   };
 
   const rebuildColour = () => {
-    pal = { dark: paletteFor(options.accent, true), light: paletteFor(options.accent, false), accent: options.accent };
+    pal = {
+      dark: paletteFor(options.accent, true, options.tone),
+      light: paletteFor(options.accent, false, options.tone),
+      accent: options.accent,
+      tone: options.tone ?? '',
+    };
     buildFigure();
     buildGlow();
     buildGround();
@@ -319,7 +331,7 @@ export const create: SceneFactory = ({ ctx, options, seed }) => {
 
   const frame = (t: number) => {
     if (disposed || W === 0) return;
-    if (options.accent !== pal.accent) rebuildColour();
+    if (options.accent !== pal.accent || (options.tone ?? '') !== pal.tone) rebuildColour();
     if (options.plate !== '' && plateById(options.plate) !== figureDef) loadPlate(options.plate);
     const m = clamp(options.dark, 0, 1);
     // Mid-way between themes the line colours would mix to a weak grey on a grey field, so the *lines* dip out and back in instead:

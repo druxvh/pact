@@ -171,3 +171,26 @@ html[data-style='dotmatrix'] #timer-ring stop:last-child {
 html[data-style='dotmatrix'] .text-white[style*='linear-gradient(135deg, oklch('] {
   background: linear-gradient(135deg, #3d3d3d, #1f1f1f) !important;
 }
+
+/* ───── Wall clock (features/home/DotWallClock): a round matrix of dots, the hands drawn by lighting the dots they pass near ─────
+   The component renders each dot's size (a scale) and strength (an opacity) for the current time and re-renders at the tick; these rules
+   only ease the change. Motion off (the in-app Animations setting, or the OS) renders data-motion="off": the dots change at the tick. */
+html[data-style='dotmatrix'] [data-dotclock] circle {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+html[data-style='dotmatrix'] [data-dotclock][data-motion='on'] [data-layer='field'] > circle {
+  transition:
+    transform 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+html[data-style='dotmatrix'] [data-dotclock][data-motion='on'] [data-layer='comet'] > circle {
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* the digits under the dial are small for Doto, so they take its boldest cut (the dots grow, the grid stays) */
+html[data-style='dotmatrix'] [data-dotclock-readout] {
+  font-weight: 900;
+}

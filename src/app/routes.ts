@@ -1,4 +1,4 @@
-import { Clock3, Columns3, Disc3, House, type LucideIcon, MessageCircleMore, Newspaper, NotebookPen, Settings, Wrench } from 'lucide-react';
+import { ChartColumn, Clock3, Columns3, Disc3, House, type LucideIcon, MessageCircleMore, Newspaper, NotebookPen, Settings, Wrench } from 'lucide-react';
 import { defaultCaptureKeys } from '@/features/capture/shortcut';
 import { MOD_KEY } from '@/lib/hotkeys';
 import type { Section } from '@/store/useNavStore';
@@ -30,7 +30,13 @@ export const SECTIONS: readonly SectionMeta[] = [
 export const GUEST_SECTIONS: readonly Section[] = ['home'];
 export const needsAccount = (section: Section) => !GUEST_SECTIONS.includes(section);
 
-export const SECTION_BY_ID = Object.fromEntries(SECTIONS.map((s) => [s.id, s])) as Record<Section, SectionMeta>;
+/**
+ * The owner's usage dashboard (`#/admin`). A route, but deliberately not one of `SECTIONS`: it is not in the sidebar, the `g` shortcuts, the
+ * shortcuts dialog or the page list. It is reached from the omnibox and the profile menu, and only when the signed-in account is an admin.
+ */
+const ADMIN_ROUTE: SectionMeta = { id: 'admin', label: 'Usage metrics', description: 'Who uses what — anonymous counts', icon: ChartColumn, hotkey: '' };
+
+export const SECTION_BY_ID = { ...Object.fromEntries(SECTIONS.map((s) => [s.id, s])), admin: ADMIN_ROUTE } as Record<Section, SectionMeta>;
 
 export const baseTitle = (section: Section) => (section === 'home' ? 'pact' : `${SECTION_BY_ID[section].label} · pact`);
 
@@ -50,6 +56,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   { keys: ['⌫'], label: 'Search box: remove the site chip', group: 'General' },
   ...SECTIONS.map((s): ShortcutDef => ({ keys: ['G', s.hotkey.toUpperCase()], label: `Go to ${s.label}`, group: 'Navigate' })),
   { keys: ['N'], label: 'New note / task / chat (current page)', group: 'Context' },
+  { keys: ['A'], label: 'Open or close Activity (Home)', group: 'Context' },
   { keys: ['Space'], label: 'Start / pause timer (Focus)', group: 'Context' },
   { keys: ['R'], label: 'Reset timer (Focus)', group: 'Context' },
   { keys: ['J'], label: 'Next story (Discover)', group: 'Context' },

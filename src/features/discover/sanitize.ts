@@ -192,6 +192,50 @@ export function safeImageSrc(raw: string | null | undefined, base?: string): str
   }
 }
 
+/**
+ * The candidates of a `srcset` (`url 300w, url 600w`), read the way the HTML spec does: a URL may itself contain commas
+ * (`?resize=300,138`, Cloudinary's `w_1200,c_limit`), so candidates are cut at whitespace and a descriptor runs to the next comma.
+ * `width` is the `w` descriptor; an `x` descriptor counts as that many 600 px slots; none as 0.
+ */
+export function parseSrcset(raw: string | null | undefined): Array<{ url: string; width: number }> {
+  const s = (raw ?? '').slice(0, 10_000);
+  const out: Array<{ url: string; width: number }> = [];
+  let i = 0;
+  while (i < s.length && out.length < 40) {
+    while (i < s.length && /[\s,]/.test(s.charAt(i))) i++;
+    if (i >= s.length) break;
+    let j = i;
+    while (j < s.length && !/\s/.test(s.charAt(j))) j++;
+    let url = s.slice(i, j);
+    i = j;
+    let descriptor = '';
+    if (url.endsWith(',')) {
+      url = url.replace(/,+$/, ''); // no descriptor: the comma ends the candidate
+    } else {
+      const comma = s.indexOf(',', i);
+      const end = comma < 0 ? s.length : comma;
+      descriptor = s.slice(i, end).trim();
+      i = end + 1;
+    }
+    const w = /^(\d{1,5})w$/.exec(descriptor)?.[1];
+    const x = /^(\d{1,2}(?:\.\d+)?)x$/.exec(descriptor)?.[1];
+    out.push({ url, width: w ? Number(w) : x ? Math.round(Number(x) * 600) : 0 });
+  }
+  return out;
+}
+
+/** The right-sized safe picture out of a `srcset`: the widest one up to 1600 px (an article column is 700 px wide), else the smallest. */
+function srcsetImage(raw: string | null, base: string | undefined): string | null {
+  const ok = parseSrcset(raw).flatMap((c) => {
+    const url = safeImageSrc(c.url, base);
+    return url ? [{ url, width: c.width }] : [];
+  });
+  if (!ok.length) return null;
+  const fits = ok.filter((c) => c.width > 0 && c.width <= 1600).sort((a, b) => b.width - a.width);
+  if (fits[0]) return fits[0].url;
+  return [...ok].sort((a, b) => a.width - b.width)[0]?.url ?? null;
+}
+
 /** Two addresses for the same picture (size and cache parameters aside). */
 export function sameImage(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false;
@@ -239,6 +283,13 @@ function image(el: Element, ctx: Ctx): SafeNode[] {
   for (const name of ['src', 'data-src', 'data-lazy-src', 'data-original']) {
     src = safeImageSrc(el.getAttribute(name), ctx.base);
     if (src) break;
+  }
+  // …and some have only a srcset (a plugin that swaps it in on scroll)
+  if (!src) {
+    for (const name of ['srcset', 'data-srcset', 'data-lazy-srcset']) {
+      src = srcsetImage(el.getAttribute(name), ctx.base);
+      if (src) break;
+    }
   }
   if (!src) return [];
   if (!ctx.skipped && ctx.skipImage && sameImage(src, ctx.skipImage)) {

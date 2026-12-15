@@ -219,6 +219,26 @@ describe('mountStyleWallpaper', () => {
     m.dispose();
   });
 
+  it('hands the scene the style’s tone, live: it is mounted with it, can change it, and a still wallpaper redraws once when it does', () => {
+    const { host, canvas } = makeHost();
+    const { factory, log } = makeFactory();
+    const m = mount(host, canvas, { factory, ...base, tone: 'black' });
+    expect(log.options.tone).toBe('black');
+    m.setTone('');
+    expect(log.options.tone).toBe('');
+    m.dispose();
+
+    const bare = makeFactory();
+    const m2 = mount(host, canvas, { factory: bare.factory, ...base, still: true });
+    expect(bare.log.options.tone).toBe(''); // no tone given = the style's own look
+    expect(bare.log.frames).toHaveLength(1);
+    m2.setTone('black');
+    expect(bare.log.options.tone).toBe('black');
+    expect(bare.log.frames).toHaveLength(2);
+    expect(activeCount()).toBe(0);
+    m2.dispose();
+  });
+
   it('switching reduced motion on stops the loop; switching it off starts it again', () => {
     const { host, canvas } = makeHost();
     const { factory, log } = makeFactory();
@@ -354,5 +374,90 @@ describe('mountStyleWallpaper', () => {
     expect(raf.pending()).toBe(1); // exactly one rAF in flight, ever
     m.dispose();
     expect(activeCount()).toBe(0);
+  });
+});
+
+describe('a scene that shows the time of day under reduced motion', () => {
+  function clockFactory(refresh: number | undefined) {
+    const { factory, log } = makeFactory();
+    const wrapped: SceneFactory = (init) => ({ ...factory(init), stillRefresh: refresh });
+    return { factory: wrapped, log };
+  }
+
+  it('redraws its still frame on its own interval, and stops when motion comes back or it is disposed', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { host, canvas } = makeHost();
+      const { factory, log } = clockFactory(30_000);
+      const m = mount(host, canvas, { factory, ...base, still: true });
+      const drawn = log.frames.length; // the first still frame
+      vi.advanceTimersByTime(90_000);
+      expect(log.frames.length).toBe(drawn + 3);
+      m.setStill(false);
+      const after = log.frames.length;
+      vi.advanceTimersByTime(90_000);
+      expect(log.frames.length).toBe(after); // live now: the loop (not the timer) draws
+      m.setStill(true);
+      vi.advanceTimersByTime(30_000);
+      m.dispose();
+      const disposedAt = log.frames.length;
+      vi.advanceTimersByTime(120_000);
+      expect(log.frames.length).toBe(disposedAt);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a scene without stillRefresh draws its still frame once and never again', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const { host, canvas } = makeHost();
+      const { factory, log } = clockFactory(undefined);
+      mount(host, canvas, { factory, ...base, still: true });
+      const drawn = log.frames.length;
+      vi.advanceTimersByTime(300_000);
+      expect(log.frames.length).toBe(drawn);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('the shared wallpaper loop', () => {
+  it('keeps running for the others when one scene throws, and drops the one that threw', async () => {
+    const { subscribe } = await import('./loop');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const good = vi.fn();
+    const offBad = subscribe(() => {
+      throw new Error('boom');
+    });
+    const offGood = subscribe(good);
+    raf.run(3);
+    expect(good).toHaveBeenCalledTimes(3);
+    expect(errors).toHaveBeenCalledTimes(1);
+    expect(activeCount()).toBe(1);
+    offBad();
+    offGood();
+    expect(activeCount()).toBe(0);
+    errors.mockRestore();
+  });
+});
+
+describe('a change of pixel density with the same CSS size', () => {
+  it('re-sizes the canvas for the new density when the window says it resized, and stops listening on dispose', () => {
+    const { host, canvas } = makeHost(800, 600);
+    const { factory, log } = makeFactory();
+    const m = mount(host, canvas, { factory, ...base });
+    expect(canvas.width).toBe(1600); // dpr 2
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    expect(canvas.width).toBe(800);
+    expect(must(log.resizes.at(-1))[2]).toBe(1);
+    window.dispatchEvent(new Event('resize')); // nothing changed: nothing touched
+    expect(log.resizes.length).toBe(2);
+    m.dispose();
+    Object.defineProperty(window, 'devicePixelRatio', { value: 3, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+    expect(canvas.width).toBe(1); // zeroed by dispose, never re-sized
   });
 });

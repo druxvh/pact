@@ -7,11 +7,13 @@ import { PersonHover } from '@/features/chat/PersonHover';
 import { MemberHover } from '@/features/community/MemberHover';
 import { mount, run } from '@/test/render';
 import type { Person } from '@/types/user';
-import { Equalizer } from './Equalizer';
 import { setNowPlayingApiForTesting, useNowPlayingStore } from './hooks';
 import { ListeningRow } from './ListeningRow';
 import { MemoryNowPlayingServer } from './memoryApi';
 import { PersonAvatar } from './PersonAvatar';
+import { PlayingIcon } from './PlayingIcon';
+import { SourceChip } from './SourceChip';
+import { TrackRow } from './TrackRow';
 import type { Track } from './track';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -45,6 +47,11 @@ const show = async (node: Parameters<typeof mount>[0]) => {
   unmount = m.unmount;
   return m.container;
 };
+/** Take down what `show` put up (so another can go up in the same test). */
+const drop = async () => {
+  await unmount?.();
+  unmount = null;
+};
 
 describe('the avatar badge', () => {
   it('shows a small "listening" badge only when asked, alongside the presence dot', async () => {
@@ -58,7 +65,7 @@ describe('the avatar badge', () => {
     const badge = c.querySelector('[aria-label="Listening to music"]');
     expect(badge).not.toBeNull();
     expect(badge?.getAttribute('role')).toBe('img');
-    expect(badge?.querySelector('.np-eq')).not.toBeNull();
+    expect(badge?.querySelector('[data-playing-icon]')).not.toBeNull();
     expect(c.querySelector('[aria-label="online"]')).not.toBeNull(); // the dot is still there
     expect(c.firstElementChild?.hasAttribute('aria-hidden')).toBe(false); // so the label can be reached
   });
@@ -78,24 +85,43 @@ describe('the avatar badge', () => {
   });
 });
 
-describe('the equalizer', () => {
-  it('moves while music plays', async () => {
-    const c = await show(createElement(Equalizer, {}));
-    expect(c.querySelector('.np-eq')?.getAttribute('data-state')).toBe('live');
-    expect(c.querySelectorAll('.np-eq > i')).toHaveLength(3);
+describe('the playing icon', () => {
+  const icon = (c: HTMLElement) => c.querySelector('[data-playing-icon]') as HTMLElement;
+
+  it('is a record that turns and breathes while music plays', async () => {
+    const c = await show(createElement(PlayingIcon, {}));
+    expect(icon(c).getAttribute('data-state')).toBe('live');
+    expect(icon(c).querySelector('.np-disc')).not.toBeNull();
   });
   it('is still — not moving — when animations are off in the app', async () => {
-    const c = await show(createElement(MotionConfig, { reducedMotion: 'always' }, createElement(Equalizer, {})));
-    expect(c.querySelector('.np-eq')?.getAttribute('data-state')).toBe('still');
+    const c = await show(createElement(MotionConfig, { reducedMotion: 'always' }, createElement(PlayingIcon, {})));
+    expect(icon(c).getAttribute('data-state')).toBe('still');
+    expect(icon(c).hasAttribute('data-dim')).toBe(false); // still playing: at rest, not dimmed
   });
   it('is still, and dimmed, when paused', async () => {
-    const c = await show(createElement(Equalizer, { playing: false }));
-    expect(c.querySelector('.np-eq')?.getAttribute('data-state')).toBe('still');
-    expect(c.querySelector('.np-eq')?.hasAttribute('data-dim')).toBe(true);
+    const c = await show(createElement(PlayingIcon, { playing: false }));
+    expect(icon(c).getAttribute('data-state')).toBe('still');
+    expect(icon(c).hasAttribute('data-dim')).toBe(true);
   });
-  it('is decorative: hidden from screen readers', async () => {
-    const c = await show(createElement(Equalizer, {}));
-    expect(c.querySelector('.np-eq')?.getAttribute('aria-hidden')).toBe('true');
+  it('is decorative: hidden from screen readers (whatever shows it says "listening" in words)', async () => {
+    const c = await show(createElement(PlayingIcon, {}));
+    expect(icon(c).getAttribute('aria-hidden')).toBe('true');
+  });
+  it('is as big as it is asked to be, or as big as what holds it; the grooves only where there are pixels for them', async () => {
+    const small = await show(createElement(PlayingIcon, { size: 12 }));
+    expect(icon(small).style.getPropertyValue('--np-size')).toBe('12px');
+    expect(icon(small).hasAttribute('data-detail')).toBe(false);
+    await drop();
+    const big = await show(createElement(PlayingIcon, { size: 20 }));
+    expect(icon(big).hasAttribute('data-detail')).toBe(true);
+    await drop();
+    const fill = await show(createElement(PlayingIcon, { size: 'fill' }));
+    expect(icon(fill).className).toContain('np-vinyl-fill');
+    expect(icon(fill).style.getPropertyValue('--np-size')).toBe('');
+  });
+  it('the old equalizer bars are gone', async () => {
+    const c = await show(createElement(Avatar, { name: 'Alice', listening: true }));
+    expect(c.querySelector('.np-eq')).toBeNull();
   });
 });
 
@@ -104,7 +130,10 @@ describe('the "Listening now" row', () => {
     const c = await show(createElement(ListeningRow, { track: song() }));
     expect(c.textContent).toContain('Listening now');
     expect(c.textContent).toContain('Night Drive');
-    expect(c.textContent).toContain('The Tests · Spotify');
+    expect(c.textContent).toContain('The Tests');
+    expect(c.textContent).toContain('Spotify'); // the player, as a chip with its mark
+    expect(c.querySelector('[data-listening] svg path')).not.toBeNull();
+    expect(c.querySelector('[data-playing-icon]')).not.toBeNull();
     const a = c.querySelector('a') as HTMLAnchorElement;
     expect(a.href).toBe('https://open.spotify.com/track/abc');
     expect(a.target).toBe('_blank');
@@ -179,6 +208,123 @@ describe('the "Listening now" row', () => {
   });
 });
 
+describe('the "Listening now" card, in detail', () => {
+  it('the title is one line (the whole title is still in the page), the artist is its own line, and the player is only a small mark', async () => {
+    const c = await show(createElement(ListeningRow, { track: song({ title: 'A very very long title '.repeat(6) }) }));
+    expect(c.querySelector('.np-marquee')?.textContent).toBe(`${'A very very long title '.repeat(6)}`.trim());
+    expect(c.querySelector('.np-marquee')?.className).toContain('np-marquee');
+    // no chip with the player's name: the mark (a glyph) at the end of the artist line, named for screen readers only
+    const mark = c.querySelector('[data-listening] [data-source-mark]') as HTMLElement;
+    expect(mark.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.querySelector('.sr-only')?.textContent).toContain('Spotify');
+    expect(mark.textContent?.replace(/^,\s*/, '')).toBe('Spotify');
+    expect(c.querySelector('[data-listening] .truncate')?.textContent).toBe('The Tests');
+  });
+
+  it('is one compact row: the cover, the "Listening now" label, the title and the artist — and nothing else of its own', async () => {
+    const c = await show(createElement(ListeningRow, { track: song() }));
+    const row = c.querySelector('[data-listening]') as HTMLElement;
+    expect(row.className).toContain('soft-surface');
+    expect(row.querySelectorAll('[data-track-art]')).toHaveLength(1);
+    // the cover is a small tile (36px), not the old 64px picture
+    expect((row.querySelector('[data-track-art]') as HTMLElement).style.width).toBe('36px');
+    expect(row.querySelectorAll('.np-marquee')).toHaveLength(1);
+    expect(row.querySelectorAll('[data-playing-icon]')).toHaveLength(1); // the record next to the label
+    expect(row.textContent).toContain('Listening now');
+  });
+
+  it('a heart and the like sit at the END of the row but OUTSIDE the link (a button can’t live in an anchor)', async () => {
+    const c = await show(createElement(ListeningRow, { track: song(), actions: createElement('button', { type: 'button' }, 'Heart') }));
+    const button = c.querySelector('button') as HTMLButtonElement;
+    expect(button.closest('a')).toBeNull();
+    const row = c.querySelector('[data-listening]') as HTMLElement;
+    expect(row.contains(button)).toBe(true);
+    expect(row.lastElementChild).toBe(button); // at the end of the row, on its line — not a footer under it
+  });
+
+  it('reads in its own direction: an Arabic or Hebrew title and artist start at the right', async () => {
+    const c = await show(
+      createElement(ListeningRow, { track: song({ title: cp(0x5e9, 0x5dc, 0x5d5, 0x5dd), artist: cp(0x627, 0x644, 0x639, 0x631, 0x628, 0x64a, 0x629) }) }),
+    );
+    expect(c.querySelector('.np-marquee')?.getAttribute('dir')).toBe('auto');
+    expect(c.querySelector('[data-listening] .truncate')?.getAttribute('dir')).toBe('auto');
+  });
+
+  it('the status line and the card’s own surface are optional (a feed card says it already, and is one)', async () => {
+    const c = await show(createElement(ListeningRow, { track: song(), status: false, bare: true }));
+    expect(c.textContent).not.toContain('Listening now');
+    expect(c.querySelector('[data-listening]')?.className).not.toMatch(/\bborder\b/);
+    expect(c.querySelector('[data-playing-icon]')).toBeNull();
+  });
+
+  it('with no link the cover and text are not a link and there is no arrow', async () => {
+    const c = await show(createElement(ListeningRow, { track: song({ trackUrl: null }) }));
+    expect(c.querySelector('a')).toBeNull();
+    expect(c.querySelector('[data-listening] svg.lucide-arrow-up-right')).toBeNull();
+  });
+
+  it('a cover is never blank: with no picture the generated one shows', async () => {
+    const c = await show(createElement(ListeningRow, { track: song({ artworkUrl: null }) }));
+    expect(c.querySelector('[data-track-art] svg')).not.toBeNull();
+    expect(c.querySelector('img')).toBeNull();
+  });
+});
+
+describe('a song as one compact row', () => {
+  it('shows the cover, the title and the artist with the player’s mark, and links to the track', async () => {
+    const c = await show(createElement(TrackRow, { track: song() }));
+    expect(c.textContent).toContain('Night Drive');
+    expect(c.textContent).toContain('The Tests');
+    // the player is a small mark at the end of the artist line; its name is in the link's text for screen readers and in the tooltip
+    expect(c.querySelector('[data-source-mark] svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(c.querySelector('a')?.textContent).toContain('Spotify');
+    expect(c.querySelector('[data-track-art]')).not.toBeNull();
+    const a = c.querySelector('a') as HTMLAnchorElement;
+    expect(a.href).toBe('https://open.spotify.com/track/abc');
+    expect(a.rel).toMatch(/noopener/);
+    expect(a.rel).toMatch(/noreferrer/);
+  });
+
+  it('says it is playing right now (the record, and the words for screen readers) only when asked', async () => {
+    const quiet = await show(createElement(TrackRow, { track: song() }));
+    expect(quiet.querySelector('[data-playing-icon]')).toBeNull();
+    await unmount?.();
+    unmount = null;
+    const live = await show(createElement(TrackRow, { track: song(), live: true }));
+    expect(live.querySelector('[data-playing-icon]')).not.toBeNull();
+    expect(live.textContent).toContain('Listening now');
+  });
+
+  it('is another person’s data: text stays text, a hostile picture or link never gets through, a non-track is nothing', async () => {
+    const c = await show(
+      createElement(TrackRow, {
+        track: { ...song({ title: '<b>x</b>' }), artworkUrl: 'https://attacker.example/p.gif', trackUrl: 'javascript:alert(1)' } as Track,
+      }),
+    );
+    expect(c.querySelector('b')).toBeNull();
+    expect(c.textContent).toContain('<b>x</b>');
+    expect(c.querySelector('img')).toBeNull();
+    expect(c.querySelector('a')).toBeNull();
+    expect(c.innerHTML).not.toContain('attacker.example');
+    await unmount?.();
+    unmount = null;
+    const none = await show(createElement(TrackRow, { track: { ...song(), title: '' } }));
+    expect(none.innerHTML).toBe('');
+  });
+});
+
+describe('the player chip', () => {
+  it('names the player with its mark, for each of the six', async () => {
+    for (const source of ['spotify', 'youtube-music', 'soundcloud', 'apple-music', 'deezer', 'tidal'] as const) {
+      const c = await show(createElement(SourceChip, { source }));
+      expect(c.textContent?.length, source).toBeGreaterThan(3);
+      expect(c.querySelector('svg path')?.getAttribute('d'), source).toMatch(/^M/);
+      await unmount?.();
+      unmount = null;
+    }
+  });
+});
+
 describe('the profile card', () => {
   it('without a track it is exactly what it was — no empty row', async () => {
     const c = await show(createElement(ProfileCard, { person: { name: 'Zed' } }));
@@ -240,7 +386,7 @@ describe('who shows what on screen', () => {
       trigger.dispatchEvent(new MouseEvent('mouseenter'));
       await new Promise((r) => setTimeout(r, 450));
     });
-    const card = document.body.querySelector('[class*="popup-motion"]')?.textContent ?? '';
+    const card = document.body.querySelector('[data-hover-card]')?.textContent ?? '';
     expect(card).toContain('Listening now');
     expect(card).toContain('Midnight City');
     expect(card).toContain('M83');
@@ -254,7 +400,7 @@ describe('who shows what on screen', () => {
       trigger.dispatchEvent(new MouseEvent('mouseenter'));
       await new Promise((r) => setTimeout(r, 450));
     });
-    const card = document.body.querySelector('[class*="popup-motion"]')?.textContent ?? '';
+    const card = document.body.querySelector('[data-hover-card]')?.textContent ?? '';
     expect(card).toContain('Sam Okafor');
     expect(card).not.toContain('Listening now');
   });
@@ -272,6 +418,6 @@ describe('who shows what on screen', () => {
       trigger.dispatchEvent(new MouseEvent('mouseenter'));
       await new Promise((r) => setTimeout(r, 450));
     });
-    expect(document.body.querySelector('[class*="popup-motion"]')?.textContent).toContain('Community Song');
+    expect(document.body.querySelector('[data-hover-card]')?.textContent).toContain('Community Song');
   });
 });

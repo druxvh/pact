@@ -5,6 +5,7 @@
  */
 import { useEffect, useReducer } from 'react';
 import { create } from 'zustand';
+import { useFlag } from '@/lib/flags';
 import { onCurrentChanged, readCurrent } from './extension';
 import { CURRENT_STALE_MS, type LocalNow } from './protocol';
 
@@ -27,6 +28,7 @@ export function startLocalNowSync(): () => void {
 
 /** The current track in this browser, or null. `at: Date.now()` marks a value as just confirmed (dev pages and tests). */
 export function useLocalNow(): LocalNow | null {
+  const on = useFlag('nowPlaying'); // switched off by the owner (lib/flags): nothing is playing as far as the page is concerned
   const value = useLocalNowStore((s) => s.now);
   const at = useLocalNowStore((s) => s.at);
   const [, tick] = useReducer((n: number) => n + 1, 0);
@@ -36,5 +38,5 @@ export function useLocalNow(): LocalNow | null {
     const id = window.setInterval(tick, 20_000);
     return () => window.clearInterval(id);
   }, [value]);
-  return value && Date.now() - at <= CURRENT_STALE_MS ? value : null;
+  return on && value && Date.now() - at <= CURRENT_STALE_MS ? value : null;
 }

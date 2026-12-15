@@ -9,14 +9,21 @@ import { fontById } from './fonts';
 import { RADIUS_IDS } from './radius';
 import {
   coerceThemeStyle,
+  coerceTone,
   DEFAULT_THEME_STYLE,
   DOT_MATRIX_RED,
+  defaultTone,
   isThemeStyleId,
   styleBundle,
   styleCss,
+  stylePreview,
+  styleSurfaces,
+  styleTones,
   THEME_STYLE_IDS,
   THEME_STYLES,
+  THEME_TONE_IDS,
   themeStyleById,
+  toneAttribute,
 } from './themeStyle';
 
 const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
@@ -53,7 +60,9 @@ describe('theme style registry', () => {
   it('names Dot Matrix in exactly one place', () => {
     const dm = themeStyleById('dotmatrix');
     expect(dm.label).toBe('Dot Matrix');
-    expect(dm.description).toBe('Black, white and one red dot. Inspired by Nothing’s design language.');
+    expect(dm.description).toBe('Black, white and one red dot. Flat, technical, dot-matrix type.');
+    // the style is named for what it is, not for a company: nothing the person reads (a label, a description) may name one
+    expect(`${dm.label} ${dm.description}`).not.toMatch(/nothing/i);
     // the label never leaks anywhere else in the style plumbing: nothing else spells it out
     for (const f of ['apply.ts', 'themeStyle.ts', '../../store/useAppearanceStore.ts', '../../features/settings/StylePicker.tsx']) {
       const text = read(f);
@@ -100,6 +109,56 @@ describe('theme style registry', () => {
     const a = styleBundle('dotmatrix');
     a.radius = 'lg';
     expect(styleBundle('dotmatrix').radius).toBe('sm');
+  });
+});
+
+describe('style tones (the generic mechanism)', () => {
+  const withTones = THEME_STYLES.filter((s) => s.tones);
+
+  it('a style without tones has none: no list, no default, nothing to coerce, nothing written to the page', () => {
+    for (const s of THEME_STYLES.filter((x) => !x.tones)) {
+      expect(styleTones(s.id), s.id).toEqual([]);
+      expect(defaultTone(s.id), s.id).toBe('');
+      expect(coerceTone(s.id, 'black'), s.id).toBe('');
+      expect(toneAttribute(s.id, 'black'), s.id).toBe('');
+      expect(styleSurfaces(s.id, 'black'), s.id).toEqual(styleSurfaces(s.id));
+      expect(stylePreview(s.id, 'black'), s.id).toBe(s.preview);
+    }
+    expect(styleTones('nonsense')).toEqual([]); // an unknown style is Default, which has none
+    expect(defaultTone(undefined)).toBe('');
+  });
+
+  it('a style that offers tones offers two or more, the first is its own look and the default, the others are recoloured with surfaces and a preview of their own', () => {
+    expect(withTones.length).toBeGreaterThan(0);
+    for (const s of withTones) {
+      const tones = s.tones ?? [];
+      expect(tones.length, s.id).toBeGreaterThanOrEqual(2);
+      expect(new Set(tones.map((t) => t.id)).size, s.id).toBe(tones.length);
+      for (const t of tones) {
+        expect(t.id, `${s.id} tone id (it ends up in an attribute that selects CSS)`).toMatch(/^[a-z]+$/);
+        expect(t.label.length, t.id).toBeGreaterThan(1);
+      }
+      expect(tones[0]?.surfaces, `${s.id} first tone`).toBeUndefined();
+      expect(tones[0]?.preview, `${s.id} first tone`).toBeUndefined();
+      for (const t of tones.slice(1)) {
+        expect(t.surfaces?.light, `${s.id}/${t.id}`).toHaveLength(s.surfaces?.light.length ?? -1);
+        expect(t.surfaces?.dark, `${s.id}/${t.id}`).toHaveLength(s.surfaces?.dark.length ?? -1);
+        expect(t.preview, `${s.id}/${t.id}`).toBeDefined();
+      }
+      expect(defaultTone(s.id)).toBe(tones[0]?.id);
+      expect(toneAttribute(s.id, tones[0]?.id)).toBe('');
+      for (const t of tones.slice(1)) expect(toneAttribute(s.id, t.id)).toBe(t.id);
+      for (const t of tones) expect(THEME_TONE_IDS).toContain(t.id);
+    }
+  });
+
+  it('coerceTone keeps a tone the style offers and falls back to its default for anything else — a tone from another style, a number, a hand-edited value', () => {
+    for (const s of withTones) {
+      for (const t of s.tones ?? []) expect(coerceTone(s.id, t.id)).toBe(t.id);
+      for (const bad of [undefined, null, '', 'Black', 'neon', 7, {}, ['black'], 'constructor', '__proto__'])
+        expect(coerceTone(s.id, bad), String(bad)).toBe(defaultTone(s.id));
+    }
+    expect(THEME_TONE_IDS.every((id) => /^[a-z]+$/.test(id))).toBe(true);
   });
 });
 

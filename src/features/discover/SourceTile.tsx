@@ -22,16 +22,36 @@ export function SourceTile({ source, size = 'sm', className }: { source: { id: s
   );
 }
 
-/** What stands in for a missing picture: a soft gradient in the source's colour with its initials, so a card never looks broken. */
+/**
+ * What stands in for a missing picture (many feeds ship none — DW, CNBC, ESPN, Hacker News…): a tinted tile in the source's colour with
+ * a soft glow, the page's own dotted grid fading across it, and the source's initials — so a card never looks broken, and a row of them
+ * looks like a design rather than a gap. Light and dark each get their own tones.
+ */
 export function CoverPlaceholder({ source, className }: { source: { id: string; name: string }; className?: string }) {
-  const h = sourceHue(source.id);
   return (
     <div
       aria-hidden="true"
-      className={cn('relative grid size-full select-none place-items-center overflow-hidden', className)}
-      style={{ background: `linear-gradient(135deg, oklch(0.62 0.12 ${h} / 0.32), oklch(0.5 0.1 ${(h + 50) % 360} / 0.2))` }}
+      style={{ '--h': sourceHue(source.id) } as CSSProperties}
+      className={cn(
+        'relative grid size-full select-none place-items-center overflow-hidden',
+        'bg-[oklch(0.95_0.025_var(--h))] dark:bg-[oklch(0.27_0.04_var(--h))]',
+        className,
+      )}
     >
-      <span className="text-4xl font-semibold tracking-tight opacity-40" style={{ color: `oklch(0.55 0.12 ${h})` }}>
+      <span
+        className={cn(
+          'absolute inset-0',
+          'bg-[radial-gradient(120%_95%_at_8%_0%,oklch(0.82_0.11_var(--h)/0.55),transparent_62%),radial-gradient(90%_80%_at_100%_100%,oklch(0.78_0.1_calc(var(--h)+55)/0.4),transparent_65%)]',
+          'dark:bg-[radial-gradient(120%_95%_at_8%_0%,oklch(0.5_0.12_var(--h)/0.55),transparent_62%),radial-gradient(90%_80%_at_100%_100%,oklch(0.42_0.1_calc(var(--h)+55)/0.5),transparent_65%)]',
+        )}
+      />
+      <span
+        className={cn(
+          'absolute inset-0 [background-size:14px_14px] [mask-image:linear-gradient(135deg,black,transparent_75%)]',
+          'bg-[radial-gradient(oklch(0.45_0.08_var(--h)/0.4)_1px,transparent_1.3px)] dark:bg-[radial-gradient(oklch(0.85_0.06_var(--h)/0.32)_1px,transparent_1.3px)]',
+        )}
+      />
+      <span className="relative text-4xl font-semibold tracking-tight text-[oklch(0.45_0.12_var(--h)/0.7)] dark:text-[oklch(0.86_0.09_var(--h)/0.62)]">
         {initialsOf(source.name)}
       </span>
     </div>

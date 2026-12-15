@@ -1,0 +1,821 @@
+/* ───────────────────────────── Style: Stark ─────────────────────────────
+   The quietest look in pact. Pure white paper and pure black ink in light, pure black and pure white in dark, one typeface, hairlines.
+   The type does the work: there is no colour (the accent IS the ink), no shadow, no gradient, no blur, no wallpaper art, no tinted card.
+
+   What it is made of:
+     1. Two colours and their greys. Paper (#fff / #000) and ink (#000 / #fff); everything else is ink at a lower strength — a muted
+        label, a hairline rule, a quiet fill. The one exception is danger, which keeps a plain red so an error is still an error.
+     2. One face: Inter (the bundle sets it), set light and large where it speaks (the clock, page titles, big numbers) with tight tracking,
+        and small and quiet where it labels (capitals, tracked wide). Numbers are tabular wherever they change.
+     3. Hairlines. A card is the page colour inside a 1px rule; a settings list or a section is no box at all, just a rule above and
+        rules between. A popup (menu, dialog, popover) is framed in full ink so it separates from the page without a shadow.
+     4. State is shown by ink, never by colour: the one you are on is heavier and underlined (tabs, segmented controls), inverted (the
+        highlighted menu row, a tooltip, a selection, the primary button) or marked by a 2px rule (the page in the rail). The accent colour is
+        ink, so every `bg-brand`, `text-brand-text` and `ring` in the app is black on white and white on black without a rule for each.
+     5. Links are underlined. Icons are drawn at 1.5. The pictures that belong to the interface (a story's cover, a person's photo, album art,
+        the marks on the Home shortcuts) are grey; a picture someone sent in a chat, or chose for a wallpaper, keeps its colours. Corners come
+        from Settings → Roundness (the bundle sets none).
+
+   Keyed on <html data-style="stark"> (written by lib/appearance/apply.ts and public/theme-init.js); nothing here applies to the other
+   styles. The accent tokens are overridden below for both themes, so the accent colour has nothing to colour: Settings → Accent says so
+   (`inkOnly` in lib/appearance/themeStyle.ts). The bundle's graphite preset only stands in where code reads the accent (the tab icon).
+   Rename the style in lib/appearance/themeStyle.ts, and nowhere else.
+
+   Specificity: the accent pipeline writes `html:root{…}` / `html.dark{…}` (0,1,1) after this file; anything here that must beat it uses
+   `html[data-style='stark']:root` / `html.dark[data-style='stark']` (0,2,1). Unlayered CSS also beats Tailwind's `@layer utilities`, which
+   is how the rules below override a utility class without !important.
+
+   The search bar effects are not drawn in this style (components/omnibox/OmniFx.tsx reads `noEffects`): a light show is the opposite of
+   it. Motion: none of its own except a slow breathe on loading skeletons; it runs only under `prefers-reduced-motion: no-preference` AND
+   while the in-app Animations setting isn't "Reduced" (AppShell writes it to <html data-motion>). No backdrop-filter, no page-wide filter. */
+
+/* ───── Palette: paper and ink ───── */
+html[data-style='stark']:root {
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --muted: #f5f5f5;
+  --muted-foreground: #595959;
+  --subtle-foreground: #666666;
+  --secondary: #ececec;
+  --secondary-foreground: #000000;
+  --accent: rgb(0 0 0 / 5%);
+  --accent-foreground: #000000;
+  --border: rgb(0 0 0 / 16%);
+  --input: rgb(0 0 0 / 50%);
+  --scrollbar-thumb: rgb(0 0 0 / 28%);
+
+  /* The accent is the ink: a fill, its lettering, the text colour, the quiet tint and the ring. (The accent pipeline's own values lose to these.) */
+  --brand: #000000;
+  --brand-foreground: #ffffff;
+  --brand-text: #000000;
+  --brand-soft: rgb(0 0 0 / 6%);
+  --brand-glow: transparent;
+  --ring: #000000;
+
+  /* ink and paper by name, for the rules that invert (a menu row, a tooltip, a selection) */
+  --st-ink: #000000;
+  --st-paper: #ffffff;
+  /* the veil under a dialog: the page colour, not a blur */
+  --st-veil: rgb(255 255 255 / 82%);
+
+  /* Danger keeps a plain red; "good" and "careful" are ink (an icon and the words say which). */
+  --destructive: #b3261e;
+  --destructive-foreground: #ffffff;
+  --destructive-text: #b3261e;
+  --destructive-soft: transparent;
+  --success: #000000;
+  --success-text: #000000;
+  --success-soft: rgb(0 0 0 / 6%);
+  --warning: #000000;
+  --warning-text: #000000;
+  --warning-soft: rgb(0 0 0 / 6%);
+
+  /* Flat: nothing lifts, nothing glows, no ambient wash. (`0 0 #0000` stays valid inside a shadow list.) */
+  --elev-1: 0 0 #0000;
+  --elev-2: 0 0 #0000;
+  --elev-3: 0 0 #0000;
+  --elev-pop: 0 0 #0000;
+  --elev-brand: 0 0 #0000;
+  --ambient-1: transparent;
+  --ambient-2: transparent;
+
+  /* A wallpaper of the person's own (a colour, a gradient, a picture) shows through a card a little, never blurred. */
+  --sw-card: 90%;
+  --sw-blur: 0px;
+}
+
+html.dark[data-style='stark'] {
+  --background: #000000;
+  --foreground: #ffffff;
+  --card: #000000;
+  --card-foreground: #ffffff;
+  --popover: #000000;
+  --popover-foreground: #ffffff;
+  --muted: #121212;
+  --muted-foreground: #a3a3a3;
+  --subtle-foreground: #8c8c8c;
+  --secondary: #1c1c1c;
+  --secondary-foreground: #ffffff;
+  --accent: rgb(255 255 255 / 9%);
+  --accent-foreground: #ffffff;
+  --border: rgb(255 255 255 / 20%);
+  --input: rgb(255 255 255 / 55%);
+  --scrollbar-thumb: rgb(255 255 255 / 30%);
+
+  --brand: #ffffff;
+  --brand-foreground: #000000;
+  --brand-text: #ffffff;
+  --brand-soft: rgb(255 255 255 / 10%);
+  --ring: #ffffff;
+
+  --st-ink: #ffffff;
+  --st-paper: #000000;
+  --st-veil: rgb(0 0 0 / 82%);
+
+  --destructive: #ff6b61;
+  --destructive-foreground: #000000;
+  --destructive-text: #ff8a80;
+  --destructive-soft: transparent;
+  --success: #ffffff;
+  --success-text: #ffffff;
+  --success-soft: rgb(255 255 255 / 10%);
+  --warning: #ffffff;
+  --warning-text: #ffffff;
+  --warning-soft: rgb(255 255 255 / 10%);
+}
+
+/* ───── The page: flat colour, nothing behind it ───── */
+html[data-style='stark'] .bg-ambient,
+html[data-style='stark'] .bg-dots,
+html[data-style='stark'] [data-glow] {
+  display: none;
+}
+
+/* ───── Chrome: the rail and the top bar sit on the page, ruled with a hairline ───── */
+html[data-style='stark'] aside[aria-label='Primary'] {
+  border-right-color: var(--border);
+}
+html[data-style='stark'] header.border-b,
+html[data-style='stark'] nav[aria-label='Sections'].border-t {
+  border-color: var(--border);
+}
+/* no frosted glass, no blur, no drop shadow anywhere: what floats is a sheet of the page colour */
+html[data-style='stark'] [class*='backdrop-blur'],
+html[data-style='stark'] .surface-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-style='stark'] .surface-glass {
+  background: var(--background);
+}
+html[data-style='stark'] [class*='drop-shadow'] {
+  filter: none;
+}
+/* the veil under a dialog or a menu is the page colour, not a dark wash */
+html[data-style='stark'] [class*='fixed'][class*='inset-0'][class*='bg-black/'] {
+  background-color: var(--st-veil);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-style='stark'] [data-tour-overlay] > .bg-black\/60 {
+  background: var(--st-veil);
+}
+
+/* A wallpaper the person chose sits behind the page: a card lets a little of it through, unblurred; the rail and the bar a little more. */
+html[data-style='stark'][data-wallpaper] .bg-card {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-style='stark'][data-wallpaper] [class*='bg-background/'] {
+  background-color: color-mix(in oklab, var(--background) 88%, transparent);
+}
+
+/* ───── Selection is an inversion; focus is a crisp 2px ink outline, two pixels away ───── */
+html[data-style='stark'] ::selection {
+  background: var(--st-ink);
+  color: var(--st-paper);
+}
+html[data-style='stark'] :focus-visible:not(:is(input, textarea)[class*='bg-transparent']) {
+  outline: 2px solid var(--st-ink);
+  box-shadow: none;
+}
+/* (a control that draws its ring inside, because an outer one would be clipped — the tabs, the bottom bar — keeps its own offset) */
+html[data-style='stark'] :focus-visible:not(:is(input, textarea)[class*='bg-transparent'], [class*='-outline-offset-']) {
+  outline-offset: 2px;
+}
+/* a bare field inside a bordered wrapper (the search box, the chat composer) leaves the ring to the wrapper's focus-within */
+html[data-style='stark'] :is(form, div)[class*='focus-within:border-ring']:focus-within {
+  border-color: var(--st-ink);
+  outline: 2px solid var(--st-ink);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ───── Scrollbars: a slim ink thumb ───── */
+html[data-style='stark'] * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  html[data-style='stark'] * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  html[data-style='stark'] *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+    background: transparent;
+  }
+  html[data-style='stark'] *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  html[data-style='stark'] *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
+  html[data-style='stark'] *::-webkit-scrollbar-thumb:hover {
+    background-color: var(--st-ink);
+  }
+  html[data-style='stark'] *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  html[data-style='stark'] .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ───── Type ─────
+   Inter throughout. Where it speaks it is light and large with tight tracking; where it labels it is small, capitalised and wide. */
+html[data-style='stark'] body {
+  letter-spacing: -0.006em;
+}
+html[data-style='stark'] svg.lucide {
+  stroke-width: 1.5;
+}
+/* Hooks: [data-display] (the Home clock, the timer digits, big numbers). The colon is a quiet stroke that does not pulse. */
+html[data-style='stark'] [data-display] {
+  font-weight: 200;
+  letter-spacing: -0.055em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+html[data-style='stark'] [data-display] :is([data-colon], .animate-pulse) {
+  animation: none;
+  opacity: 0.4;
+  color: var(--foreground);
+}
+html[data-style='stark'] [data-display] .uppercase {
+  font-weight: 400;
+  letter-spacing: 0.14em;
+}
+/* Home's clock is the biggest thing on the page (the digital one; the compact one keeps its size). Settings → Home → Clock size scales it from here. */
+html[data-style='stark'] main[data-section='home'] [data-display] > span[class*='11vw'] {
+  font-size: clamp(84px, 14vw, 164px);
+}
+/* the greeting and the date under the clock: small, quiet, a touch open */
+html[data-style='stark'] [data-greeting] {
+  letter-spacing: 0.01em;
+}
+
+html[data-style='stark'] [data-page-header] h1 {
+  font-size: 2rem;
+  font-weight: 300;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+html[data-style='stark'] :is([role='dialog'], [role='alertdialog']) h2:not([class*='text-[28px]']) {
+  font-size: 1.35rem;
+  font-weight: 300;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+}
+/* headlines: the reader's title, the lead story, a note's own title, the big stats */
+html[data-style='stark'] :is(h2[class*='text-[28px]'], h2[class*='lg:text-[28px]'], input[class*='text-2xl'][class*='font-semibold'], .tabular[class*='text-4xl']) {
+  font-weight: 300;
+  letter-spacing: -0.03em;
+}
+html[data-style='stark'] .tabular[class*='text-4xl'] {
+  font-weight: 200;
+  letter-spacing: -0.045em;
+}
+html[data-style='stark'] figure > blockquote {
+  font-weight: 300;
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
+}
+html[data-style='stark'] .prose-pact :is(h1, h2, h3, h4) {
+  font-weight: 400;
+  letter-spacing: -0.025em;
+}
+html[data-style='stark'] .prose-pact blockquote {
+  border-left: 1px solid var(--st-ink);
+}
+
+/* Labels: small capitals, tracked wide, quiet. Card titles, settings headings, field captions, table heads. */
+html[data-style='stark'] :is(
+    section.bg-card > header > h2,
+    section[aria-labelledby] > header > h2,
+    h2[class*='text-[13px]'][class*='font-semibold'],
+    label.block.text-xs,
+    p.block.text-xs.font-medium,
+    th
+  ) {
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+html[data-style='stark'] :is(.uppercase, [class*='tracking-widest'], [class*='tracking-wider']) {
+  letter-spacing: 0.12em;
+}
+
+/* ───── Rules: hairlines where the default look has soft lines or boxes ───── */
+html[data-style='stark'] hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* ───── Links are underlined ───── */
+html[data-style='stark'] a:where([class*='text-brand-text'], [class*='underline'], .prose-pact a) {
+  color: var(--foreground);
+  text-decoration-line: underline;
+  text-decoration-style: solid;
+  text-decoration-thickness: 1px;
+  text-decoration-color: currentColor;
+  text-underline-offset: 3px;
+}
+html[data-style='stark'] a:where([class*='text-brand-text'], [class*='underline'], .prose-pact a):hover {
+  text-decoration-thickness: 2px;
+}
+
+/* ───── Cards: the page colour in a hairline; no lift, no spotlight ───── */
+html[data-style='stark'] .bg-card.border {
+  border-color: var(--border);
+}
+html[data-style='stark'] section[class*='bg-card'][class*='cursor-pointer']:hover,
+html[data-style='stark'] .bg-card.border[class*='hover:shadow']:hover {
+  transform: none;
+  translate: none;
+  border-color: var(--st-ink);
+}
+html[data-style='stark'] .spotlight::before {
+  display: none;
+}
+
+/* Room: the pages that scroll (Focus, Tools, Discover, Settings…) start a little lower and end a little later than the default look's, so the title has air */
+@media (min-width: 768px) {
+  html[data-style='stark'] main[data-section] > div[class*='max-w-[1240px]'] {
+    padding-top: 3rem;
+    padding-bottom: 3.5rem;
+  }
+}
+
+/* Page titles: a full-ink rule beneath, as under a headline in print; the tile with an icon beside a title is the default look's */
+html[data-style='stark'] [data-page-header] {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--st-ink);
+}
+html[data-style='stark'] [data-page-header] p {
+  color: var(--muted-foreground);
+}
+html[data-style='stark'] [data-page-header] > div:first-child > div[class*='bg-brand-soft'] {
+  display: none;
+}
+
+/* ───── Controls ───── */
+/* Buttons: plain 13px type. The primary one is a block of ink with paper lettering; the others are outlines or just words. Nothing presses down. */
+html[data-style='stark'] [data-variant]:not([data-variant='link']) {
+  font-weight: 500;
+  letter-spacing: 0;
+}
+html[data-style='stark'] [data-variant]:active:not(:disabled) {
+  scale: 1;
+}
+html[data-style='stark'] [data-variant='primary'] {
+  background: var(--st-ink);
+  color: var(--st-paper);
+  box-shadow: none;
+  filter: none;
+}
+html[data-style='stark'] [data-variant='primary']:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--st-ink) 80%, var(--st-paper));
+  filter: none;
+}
+html[data-style='stark'] [data-variant='primary']:active:not(:disabled) {
+  background: var(--st-paper);
+  color: var(--st-ink);
+  box-shadow: inset 0 0 0 1px var(--st-ink);
+}
+html[data-style='stark'] [data-variant='secondary'] {
+  background: transparent;
+  color: var(--foreground);
+  border: 1px solid var(--input);
+}
+html[data-style='stark'] [data-variant='secondary']:hover:not(:disabled) {
+  background: transparent;
+  border-color: var(--st-ink);
+}
+html[data-style='stark'] [data-variant='outline'] {
+  border-color: var(--input);
+}
+html[data-style='stark'] [data-variant='outline']:hover:not(:disabled) {
+  background: transparent;
+  border-color: var(--st-ink);
+}
+html[data-style='stark'] [data-variant='soft'] {
+  background: transparent;
+  color: var(--foreground);
+  border: 1px solid var(--st-ink);
+}
+html[data-style='stark'] [data-variant='soft']:hover:not(:disabled) {
+  background: var(--st-ink);
+  color: var(--st-paper);
+}
+html[data-style='stark'] [data-variant='destructive']:hover:not(:disabled) {
+  filter: none;
+  background: color-mix(in oklab, var(--destructive) 84%, var(--st-ink));
+}
+html[data-style='stark'] [data-variant='link'] {
+  color: var(--foreground);
+  text-decoration-line: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+html[data-style='stark'] [data-variant]:disabled {
+  opacity: 0.4;
+}
+/* kbd inside a button reads as part of it */
+html[data-style='stark'] [data-variant] kbd {
+  color: inherit;
+  border-color: currentColor;
+  opacity: 0.7;
+}
+
+/* Fields: a hairline box on the page colour; the hover darkens the line, the focus draws the ring */
+html[data-style='stark'] :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), textarea, select, [role='combobox']):not(
+    [class*='bg-transparent']
+  ) {
+  background-color: transparent;
+  border-color: var(--input);
+  box-shadow: none;
+}
+html[data-style='stark'] :is(input, textarea, select, [role='combobox']):not([class*='bg-transparent']):hover {
+  border-color: var(--st-ink);
+}
+html[data-style='stark'] :is(input, textarea, select, [role='combobox']):not([class*='bg-transparent']):focus-visible {
+  border-color: var(--st-ink);
+  box-shadow: none;
+}
+html[data-style='stark'] :is(input, textarea, select, [role='combobox'])[aria-invalid='true']:not([class*='bg-transparent']),
+html[data-style='stark'] :is(input, textarea, select, [role='combobox'])[aria-invalid='true']:not([class*='bg-transparent']):is(:hover, :focus-visible) {
+  border-color: var(--destructive-text);
+}
+
+/* Switch: a square channel with a square slug — an outline when off, a block of ink when on */
+html[data-style='stark'] [role='switch'] {
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border: 1px solid var(--st-ink);
+}
+html[data-style='stark'] [role='switch'][data-checked] {
+  background: var(--st-ink);
+  border-color: var(--st-ink);
+}
+html[data-style='stark'] [role='switch'] > span {
+  border-radius: var(--radius-xs);
+  background: var(--st-ink);
+  box-shadow: none;
+}
+html[data-style='stark'] [role='switch'][data-checked] > span {
+  background: var(--st-paper);
+}
+
+/* Tabs and segmented controls: words on a hairline; the one you are on is heavier and underlined by a 2px rule */
+html[data-style='stark'] [role='tablist'] {
+  background: transparent;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 0;
+  gap: 2px;
+}
+html[data-style='stark'] [role='tablist'] > span[class*='ring-1'] {
+  background: var(--st-ink);
+  box-shadow: none;
+  border-radius: 0;
+  height: 2px;
+  margin-top: calc(var(--active-tab-height) - 2px);
+}
+html[data-style='stark'] [role='tab'] {
+  border-radius: 0;
+  font-weight: 500;
+}
+html[data-style='stark'] [role='tab'][data-active] {
+  color: var(--foreground);
+  font-weight: 600;
+}
+/* a tab that paints its own selected block (the topic chips in Discover) is an inverted block here too */
+html[data-style='stark'] [role='tab'][data-active][class*='data-[active]:bg-foreground'],
+html[data-style='stark'] [class~='bg-foreground'][class~='text-background'] {
+  background: var(--st-ink);
+  color: var(--st-paper);
+}
+
+/* Menus and listboxes: the highlighted row is an inversion */
+html[data-style='stark'] :is([role='menuitem'], [role='option'], [role='menuitemradio'], [role='menuitemcheckbox'])[data-highlighted] {
+  background: var(--st-ink);
+  color: var(--st-paper);
+}
+html[data-style='stark'] :is([role='menuitem'], [role='option'])[data-highlighted] :is(span, svg, p, div) {
+  color: inherit;
+}
+html[data-style='stark'] :is([role='menuitem'], [role='option'])[data-highlighted] kbd {
+  background: transparent;
+  border-color: currentColor;
+  color: inherit;
+}
+
+/* The search palette (⌘K and Home's drop-down): the chosen result is an inverted row, like a highlighted menu row */
+html[data-style='stark'] [role='option'][aria-selected='true']:has(> span.absolute[class*='bg-accent']) {
+  color: var(--st-paper);
+}
+html[data-style='stark'] [role='option'][aria-selected='true'] > span.absolute[class*='bg-accent'] {
+  background: var(--st-ink);
+  border-radius: 0;
+}
+html[data-style='stark'] [role='option'][aria-selected='true'] > span.absolute[class*='bg-accent'] > span {
+  display: none;
+}
+html[data-style='stark'] [role='option'][aria-selected='true']:has(> span.absolute[class*='bg-accent']) :is(span, svg, p, mark):not(.absolute) {
+  color: inherit;
+}
+html[data-style='stark'] [role='option'][aria-selected='true']:has(> span.absolute[class*='bg-accent']) kbd {
+  background: transparent;
+  border-color: currentColor;
+}
+html[data-style='stark'] [role='option'][aria-selected='true']:has(> span.absolute[class*='bg-accent']) span[aria-hidden='true'][class*='size-8'][class*='rounded-md'] {
+  background: transparent;
+  color: inherit;
+}
+
+/* Popovers, menus, dialogs, the search drop-down: framed in ink so they separate from the page without a shadow */
+html[data-style='stark'] :is([role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], .bg-popover.border) {
+  border-color: var(--st-ink);
+}
+
+/* Toasts are popups too (the library's own classes are !important, so this one is) */
+html[data-style='stark'] [data-sonner-toast] {
+  border-color: var(--st-ink) !important;
+}
+
+/* Tooltips: a small block of ink */
+html[data-style='stark'] .popup-motion[data-side][class*='gap-2'][class*='px-2'][class*='py-1']:not([role]) {
+  background: var(--st-ink);
+  color: var(--st-paper);
+  border-color: var(--st-ink);
+}
+html[data-style='stark'] .popup-motion[data-side][class*='gap-2'][class*='px-2'][class*='py-1']:not([role]) kbd {
+  color: inherit;
+  border-color: currentColor;
+  opacity: 0.8;
+}
+
+/* Badges and keys are outlined labels, not pills or chips */
+html[data-style='stark'] :is(span, div)[class*='h-5'][class*='shrink-0'][class*='rounded-sm'][class*='px-1.5'][class*='text-[11px]'] {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--muted-foreground);
+}
+html[data-style='stark'] :is(span, div)[class*='h-5'][class*='shrink-0'][class*='rounded-sm'][class*='px-1.5'][class*='text-[11px]'][class*='bg-brand'] {
+  background: var(--st-ink);
+  border-color: var(--st-ink);
+  color: var(--st-paper);
+}
+html[data-style='stark'] kbd {
+  background: transparent;
+  border-color: var(--border);
+}
+
+/* Checkboxes and radios take the ink */
+html[data-style='stark'] input[type='checkbox'],
+html[data-style='stark'] input[type='radio'] {
+  accent-color: var(--st-ink);
+}
+
+/* ───── The pact mark: a flat tile of ink with the paper "p" ───── */
+html[data-style='stark'] [data-logo] {
+  filter: none;
+}
+html[data-style='stark'] [data-logo] rect {
+  rx: 0;
+  ry: 0;
+  fill: var(--st-ink);
+}
+html[data-style='stark'] [data-logo] rect + rect {
+  display: none;
+}
+
+/* ───── People and pictures: square tiles of ink; a photograph is grey ───── */
+/* (`padding-box`: an avatar with a border — the one on a profile card has a 4px ring in the card's colour — would otherwise have its ink fill run
+   under that ring, and the anti-aliased outer edge of the ring shows it as a hairline of ink all along the avatar's top and bottom) */
+html[data-style='stark'] .text-white[style*='linear-gradient(135deg, oklch('] {
+  background: var(--st-ink) padding-box !important;
+  color: var(--st-paper);
+}
+html[data-style='stark'] :is(img[referrerpolicy='no-referrer'][class*='object-cover'], .text-white[style*='linear-gradient(135deg, oklch('] img, [data-track-art] img) {
+  filter: grayscale(1);
+}
+html[data-style='stark'] [class*='rounded-full'],
+html[data-style='stark'] :is([class*='rounded-r-full'], [class*='rounded-l-full'], [class*='rounded-t-full'], [class*='rounded-b-full']) {
+  border-radius: var(--radius-sm);
+}
+/* The band at the top of a profile card is a wash of the accent in every other style; here the accent is ink, so it would be a grey gradient
+   (white at a third of its strength on black). It stays a band — the avatar is pulled up over it — but flat and quiet. */
+html[data-style='stark'] [aria-hidden='true'][class*='bg-gradient-to-br'][class*='from-brand'] {
+  background-image: none;
+  background-color: var(--muted);
+}
+
+/* ───── Home ─────
+   The search box is a single line under the words (no box, no glow); the shortcuts are hairline squares with grey marks; nothing lifts. */
+html[data-style='stark'] form[role='search'] {
+  background: transparent;
+  border-width: 0 0 1px 0;
+  border-color: var(--st-ink);
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-style='stark'] form[role='search']:focus-within {
+  outline: none;
+  border-color: var(--st-ink);
+  box-shadow: 0 1px 0 0 var(--st-ink);
+}
+html[data-style='stark'] .omni-fx:focus-within {
+  scale: 1;
+}
+html[data-style='stark'] ul[aria-label='Shortcuts'] a {
+  border-radius: 0;
+}
+html[data-style='stark'] ul[aria-label='Shortcuts'] a > span:first-child {
+  background: transparent;
+  box-shadow: none;
+  --tw-ring-shadow: 0 0 #0000;
+  border: 1px solid var(--border);
+  filter: grayscale(1) contrast(1.15);
+}
+html.dark[data-style='stark'] ul[aria-label='Shortcuts'] a > span:first-child {
+  filter: grayscale(1) invert(1);
+}
+html[data-style='stark'] ul[aria-label='Shortcuts'] a:hover > span:first-child,
+html[data-style='stark'] ul[aria-label='Shortcuts'] li:hover > a > span:first-child {
+  translate: none;
+  transform: none;
+  border-color: var(--st-ink);
+}
+
+/* Generated tiles (a source's initials, a story with no picture) take a hue per name: here they are one flat grey slab with the letters in it */
+html[data-style='stark'] [style*='--h:'] {
+  background-color: var(--muted);
+  color: var(--foreground);
+}
+html[data-style='stark'] [style*='--h:'] > span.absolute {
+  display: none;
+}
+html[data-style='stark'] [style*='--h:'] > span.relative {
+  color: var(--muted-foreground);
+}
+html[data-style='stark'] span.inline-grid[style*='--h:'] {
+  background-color: transparent;
+  border: 1px solid var(--border);
+}
+/* a heart you gave is ink, like everything you chose (danger is the only red) */
+html[data-style='stark'] svg.lucide-heart {
+  color: var(--foreground);
+}
+
+/* ───── The rail: the page you are on is an ink icon and a 2px rule at the edge (no pill, no glow) ───── */
+html[data-style='stark'] aside[aria-label='Primary'] button[aria-current='page'] {
+  color: var(--st-ink);
+}
+html[data-style='stark'] aside[aria-label='Primary'] button[aria-current='page'] > span[class*='bg-brand-soft'] {
+  background: transparent;
+  box-shadow: none;
+}
+html[data-style='stark'] aside [class*='-left-3'][class*='bg-brand'] {
+  width: 2px;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--st-ink);
+}
+html[data-style='stark'] nav[aria-label='Sections'].border-t button[aria-current='page'] {
+  color: var(--st-ink);
+}
+html[data-style='stark'] nav[aria-label='Sections'].border-t button[aria-current='page'] > span[class*='bg-brand'] {
+  background: var(--st-ink);
+}
+html[data-style='stark'] [class*='ring-background'][class*='bg-brand'] {
+  background: var(--st-ink);
+  color: var(--st-paper);
+}
+
+/* ───── Settings: no box — a heading, a rule of ink, and rows between hairlines; the list of sections on the left is words, the current one marked ───── */
+html[data-style='stark'] main[data-section='settings'] section[aria-labelledby] > div.divide-y {
+  border-width: 1px 0 0 0;
+  border-color: var(--st-ink);
+  border-radius: 0;
+  background: transparent;
+  padding-inline: 0;
+}
+html[data-style='stark'] nav[aria-label='Settings sections'] button {
+  border-radius: 0;
+  font-weight: 500;
+}
+html[data-style='stark'] nav[aria-label='Settings sections'] button[aria-current='true'] {
+  background: transparent;
+  color: var(--foreground);
+  font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--st-ink);
+}
+/* (beside the content, from the width where the strip becomes a column, the mark is on its left edge) */
+@media (min-width: 1024px) {
+  html[data-style='stark'] nav[aria-label='Settings sections'] button[aria-current='true'] {
+    box-shadow: inset 2px 0 0 var(--st-ink);
+  }
+}
+
+/* ───── Lanes and drop areas: a hairline, not a fill and not a dashed outline ───── */
+html[data-style='stark'] section[class*='bg-muted/'] {
+  background: transparent;
+}
+html[data-style='stark'] [class*='border-dashed'] {
+  border-style: solid;
+}
+
+/* ───── Empty states, the sign-in gate, the welcome form: a hairline box and a quiet icon ───── */
+html[data-style='stark'] [data-empty] {
+  border-color: var(--border);
+}
+html[data-style='stark'] [data-empty-icon],
+html[data-style='stark'] [data-gate-icon] {
+  background: transparent;
+  animation: none;
+  color: var(--muted-foreground);
+}
+
+/* ───── Loading: a flat slab that breathes (no shimmer, no gradient) ───── */
+html[data-style='stark'] .animate-shimmer {
+  animation: none;
+  background: var(--muted);
+}
+
+/* ───── Bars and sliders: a hairline track, a flat ink fill, a square handle ───── */
+html[data-style='stark'] :is([class*='rounded-full'][class*='bg-muted'][class*='overflow-hidden'], [class*='rounded-full'][class*='bg-muted'][class*='h-1.5']) {
+  background: var(--secondary);
+}
+html[data-style='stark'] [class*='from-brand'][class*='to-success'] {
+  background-image: none;
+  background-color: var(--st-ink);
+}
+html[data-style='stark'] [class*='rounded-full'][class*='border-2'][class*='border-brand'] {
+  border-width: 2px;
+  border-color: var(--st-ink);
+  background: var(--background);
+  box-shadow: none;
+}
+
+/* ───── Timer: a hairline track and a flat ink arc ───── */
+html[data-style='stark'] #timer-ring stop {
+  stop-color: var(--st-ink);
+}
+html[data-style='stark'] svg:has(#timer-ring) circle:first-of-type {
+  stroke: var(--border);
+  stroke-width: 1.5;
+}
+html[data-style='stark'] svg:has(#timer-ring) circle[stroke-dashoffset] {
+  stroke-width: 2;
+  stroke-linecap: butt;
+}
+html[data-style='stark'] .shadow-brand {
+  box-shadow: none;
+}
+
+/* the timer's digits roll over without a motion blur (the library writes an inline blur while a digit changes) */
+html[data-style='stark'] [data-display] span.absolute.inset-0.grid {
+  filter: none !important;
+}
+
+/* ───── Motion ───── */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-style='stark']:not([data-motion='reduced']) .animate-shimmer {
+    animation: st-breathe 2.4s ease-in-out infinite;
+  }
+}
+@keyframes st-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* ── the soft tiles and the note chip, on pure black ──
+   The song tile, the note card and the chip are filled with a few percent of the page's ink (components/ui/softSurface.css, activity/noteChip.css).
+   On white paper 6 % ink is a clear light grey; on pure black the same 6 % of white is #0f0f0f, which is not a tile at all. So in dark they take more. */
+html.dark[data-style='stark'] {
+  --soft-ink: 13%;
+  --soft-ink-lift: 18%;
+}
+html.dark[data-style='stark'] .act-bubble {
+  --act-chip-ink: 17%;
+}
+html.dark[data-style='stark'] .act-bubble:is(:hover, [data-open]),
+html.dark[data-style='stark'] .note-peek {
+  --act-chip-ink: 24%;
+}

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { connectivity } from '@/lib/offline';
 import { type DiscoverApi, FeedsError, setDiscoverApi } from './api';
 import { DISCOVER_CACHE_KEY, loadCache, parseCache, saveCache, trimForCache } from './cache';
 import { CATALOG } from './catalog';
-import { STALE_MS, useFeedStore } from './feedStore';
-import { refOfSource, toArticle } from './logic';
+import { RATE_LIMIT_PAUSE_MS, RETRY_AFTER_MS, STALE_MS, useFeedStore } from './feedStore';
+import { FEEDS_PER_REQUEST, refOfSource, toArticle, URLS_PER_REQUEST } from './logic';
 import { fixtureArticles, memoryDiscoverApi, svgImage } from './memoryApi';
-import type { FeedsResponse } from './types';
+import type { Article, FeedsResponse } from './types';
 
 const ref = (id: string) => refOfSource(CATALOG.find((s) => s.id === id) as (typeof CATALOG)[number]);
 const spy = (api: DiscoverApi = memoryDiscoverApi({ delayMs: 0 })) => {
@@ -66,12 +67,13 @@ describe('feed store (stale-while-revalidate)', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it('asks for at most 12 feeds per request', async () => {
+  it('asks for six feeds per request, so one slow publisher holds up few others (and never more than the function takes)', async () => {
     const { api, calls } = spy();
     setDiscoverApi(api);
     await useFeedStore.getState().load(CATALOG.slice(0, 30).map(refOfSource));
-    expect(calls.length).toBe(3);
-    for (const urls of calls) expect(urls.length).toBeLessThanOrEqual(12);
+    expect(calls.length).toBe(5);
+    for (const urls of calls) expect(urls.length).toBeLessThanOrEqual(FEEDS_PER_REQUEST);
+    expect(FEEDS_PER_REQUEST).toBeLessThanOrEqual(URLS_PER_REQUEST);
   });
 
   it('keeps showing the old articles when a refresh fails, and says so', async () => {
@@ -86,7 +88,7 @@ describe('feed store (stale-while-revalidate)', () => {
     const after = useFeedStore.getState();
     expect(after.error).toBe('offline');
     expect(after.slots[feeds[0]?.url as string]?.items).toEqual(before?.items);
-    expect(after.slots[feeds[0]?.url as string]?.error).toBe('unreachable');
+    expect(after.slots[feeds[0]?.url as string]?.error).toBe('offline'); // why, not a made-up per-feed reason
     expect(after.pending).toBe(0);
   });
 
@@ -140,6 +142,220 @@ describe('feed store (stale-while-revalidate)', () => {
   it('can be seeded with an already-fetched feed', () => {
     useFeedStore.getState().seed({ feeds: [{ url: 'https://example.com/feed.xml', title: 'Ex', items: [] }], failed: [] });
     expect(useFeedStore.getState().slots['https://example.com/feed.xml']?.title).toBe('Ex');
+  });
+});
+
+describe('feed store: partial failures, honest times, slowing down, story text on demand', () => {
+  const story = (id: string, over: Partial<Article> = {}): Article => ({
+    ...(toArticle(fixtureArticles(CATALOG[0] as (typeof CATALOG)[number])[0]) as Article),
+    id,
+    title: `Story ${id}`,
+    url: `https://example.com/${id}`,
+    ...over,
+  });
+  const answer = (urls: readonly string[], over: Partial<FeedsResponse['feeds'][number]> = {}): FeedsResponse => ({
+    feeds: urls.map((url) => ({ url, title: 'T', items: [story(`s${url.length}x${url.slice(-4)}`.replace(/\W/g, 'a'))], ...over })),
+    failed: [],
+  });
+
+  beforeEach(() => {
+    localStorage.clear();
+    useFeedStore.getState().reset();
+  });
+  afterEach(() => {
+    setDiscoverApi(null);
+    vi.useRealTimers();
+  });
+
+  it('puts each group of feeds on the page as it answers, so a slow publisher holds up only its own group', async () => {
+    const first = ['bbc-news', 'npr-news', 'the-guardian', 'nyt', 'pbs-newshour', 'al-jazeera'].map(ref);
+    const second = ['the-verge', 'wired'].map(ref);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    setDiscoverApi({
+      fetchFeeds: async (urls) => {
+        if (urls.includes(second[0]?.url as string)) await gate;
+        return answer(urls);
+      },
+    });
+    const done = useFeedStore.getState().load([...first, ...second]);
+    await vi.waitFor(() => expect(useFeedStore.getState().slots[first[0]?.url as string]).toBeDefined());
+    expect(useFeedStore.getState().slots[second[0]?.url as string]).toBeUndefined();
+    expect(useFeedStore.getState().pending).toBe(1);
+    release();
+    await done;
+    expect(useFeedStore.getState().slots[second[0]?.url as string]).toBeDefined();
+    expect(useFeedStore.getState().pending).toBe(0);
+  });
+
+  it('when one group fails and another answers, only the failed group’s feeds are marked, and there is no page-level error', async () => {
+    const feeds = ['bbc-news', 'npr-news', 'the-guardian', 'nyt', 'pbs-newshour', 'al-jazeera', 'the-verge', 'wired'].map(ref);
+    setDiscoverApi({ fetchFeeds: async (urls) => answer(urls) });
+    await useFeedStore.getState().load(feeds.slice(6));
+    const before = useFeedStore.getState().slots;
+    setDiscoverApi({
+      fetchFeeds: async (urls) => {
+        if (urls.includes(feeds[6]?.url as string)) throw new FeedsError('unavailable');
+        return answer(urls);
+      },
+    });
+    await useFeedStore.getState().load(feeds, { force: true });
+    const { slots, error } = useFeedStore.getState();
+    expect(error).toBeNull();
+    for (const f of feeds.slice(0, 6)) expect(slots[f.url]?.error, f.id).toBeUndefined();
+    for (const f of feeds.slice(6)) expect(slots[f.url], f.id).toMatchObject({ error: 'unavailable', items: before[f.url]?.items });
+  });
+
+  it('keeps the time the server read each feed, never newer than now and never swapping in an older copy', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const f = [ref('nasa'), ref('quanta')];
+    const t0 = Date.now();
+    setDiscoverApi({
+      fetchFeeds: async (urls) => ({
+        feeds: urls.map((url, i) => ({ url, title: 'T', items: [story('one')], fetchedAt: i === 0 ? t0 - 9 * 60_000 : t0 + 3_600_000 })),
+        failed: [],
+      }),
+    });
+    await useFeedStore.getState().load(f);
+    expect(useFeedStore.getState().slots[f[0]?.url as string]?.at).toBe(t0 - 9 * 60_000);
+    expect(useFeedStore.getState().slots[f[1]?.url as string]?.at).toBe(t0); // a wrong clock can't make it newer than now
+    // an answer from a server instance that read the feed earlier than what is on screen doesn't replace it
+    setDiscoverApi({
+      fetchFeeds: async (urls) => ({ feeds: urls.map((url) => ({ url, title: 'Older', items: [story('old')], fetchedAt: t0 - 30 * 60_000 })), failed: [] }),
+    });
+    await useFeedStore.getState().load(f, { force: true });
+    expect(useFeedStore.getState().slots[f[0]?.url as string]).toMatchObject({ title: 'T', at: t0 - 9 * 60_000 });
+    expect(useFeedStore.getState().slots[f[0]?.url as string]?.items[0]?.id).toBe('one');
+    // no time sent (an older function version): now
+    setDiscoverApi({ fetchFeeds: async (urls) => answer(urls) });
+    await useFeedStore.getState().load([ref('wired')]);
+    expect(useFeedStore.getState().slots[ref('wired').url]?.at).toBe(t0);
+  });
+
+  it('keeps each feed’s declared language with its stories, and across a refresh that fails', async () => {
+    const f = [ref('bbc-mundo')];
+    setDiscoverApi({ fetchFeeds: async (urls) => answer(urls, { language: 'es' }) });
+    await useFeedStore.getState().load(f);
+    expect(useFeedStore.getState().slots[f[0]?.url as string]?.language).toBe('es');
+    setDiscoverApi({ fetchFeeds: async (urls) => ({ feeds: [], failed: urls.map((url) => ({ url, reason: 'timeout' })) }) });
+    await useFeedStore.getState().load(f, { force: true });
+    expect(useFeedStore.getState().slots[f[0]?.url as string]).toMatchObject({ language: 'es', error: 'timeout' });
+  });
+
+  it('asks the function to read again ("fresh") only when the person pressed refresh', async () => {
+    const seen: Array<boolean | undefined> = [];
+    setDiscoverApi({
+      fetchFeeds: async (urls, opts) => {
+        seen.push(opts?.fresh);
+        return answer(urls);
+      },
+    });
+    const f = [ref('nasa')];
+    await useFeedStore.getState().load(f);
+    await useFeedStore.getState().load(f, { force: true });
+    expect(seen).toEqual([undefined, true]);
+  });
+
+  it('slows down for a minute when the function says "too many requests": nothing is asked, what is on screen stays, then it asks again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const f = [ref('nasa')];
+    let calls = 0;
+    setDiscoverApi({ fetchFeeds: async (urls) => answer(urls) });
+    await useFeedStore.getState().load(f);
+    const shown = useFeedStore.getState().slots[f[0]?.url as string]?.items;
+    setDiscoverApi({
+      fetchFeeds: async () => {
+        calls++;
+        throw new FeedsError('rate_limited');
+      },
+    });
+    await useFeedStore.getState().load(f, { force: true });
+    expect(calls).toBe(1);
+    expect(useFeedStore.getState().error).toBe('rate_limited');
+    expect(useFeedStore.getState().pausedUntil).toBeGreaterThan(Date.now());
+    expect(useFeedStore.getState().slots[f[0]?.url as string]?.items).toEqual(shown);
+    // pressing refresh again, or navigating, asks nothing
+    await useFeedStore.getState().load(f, { force: true });
+    await useFeedStore.getState().load([ref('quanta')]);
+    expect(calls).toBe(1);
+    vi.setSystemTime(Date.now() + RATE_LIMIT_PAUSE_MS + 1000);
+    await useFeedStore.getState().load(f, { force: true });
+    expect(calls).toBe(2);
+  });
+
+  it('retries a failed feed after a minute on its own, but not on every navigation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    let calls = 0;
+    setDiscoverApi({
+      fetchFeeds: async (urls) => {
+        calls++;
+        return { feeds: [], failed: urls.map((url) => ({ url, reason: 'refused' })) };
+      },
+    });
+    const f = [ref('nasa')];
+    await useFeedStore.getState().load(f);
+    await useFeedStore.getState().load(f);
+    expect(calls).toBe(1);
+    vi.setSystemTime(Date.now() + RETRY_AFTER_MS + 1000);
+    await useFeedStore.getState().load(f);
+    expect(calls).toBe(2);
+    await useFeedStore.getState().load(f, { force: true }); // the person's "Try again" always asks
+    expect(calls).toBe(3);
+  });
+
+  describe('a story’s full text, on demand', () => {
+    const entry = { id: 'abcd1234', feedUrl: ref('nasa').url };
+
+    it('asks for just that story, keeps its text, and does not ask twice', async () => {
+      const asked: Array<{ urls: string[]; opts: unknown }> = [];
+      setDiscoverApi({
+        fetchFeeds: async (urls, opts) => {
+          asked.push({ urls, opts });
+          return answer(urls, { items: [story('abcd1234', { contentHtml: '<p>Full text</p>', words: 400 })] });
+        },
+      });
+      await useFeedStore.getState().loadBody(entry);
+      expect(asked).toEqual([{ urls: [entry.feedUrl], opts: { limit: 25, full: ['abcd1234'] } }]);
+      expect(useFeedStore.getState().bodies.abcd1234).toEqual({ status: 'ready', html: '<p>Full text</p>' });
+      await useFeedStore.getState().loadBody(entry);
+      expect(asked).toHaveLength(1);
+    });
+
+    it('says "failed" when the text isn’t in the answer, when the request fails, or when there is no feed to ask — and a failure can be retried', async () => {
+      setDiscoverApi({ fetchFeeds: async (urls) => answer(urls, { items: [story('abcd1234', { contentHtml: '' })] }) });
+      await useFeedStore.getState().loadBody(entry);
+      expect(useFeedStore.getState().bodies.abcd1234).toEqual({ status: 'failed' });
+      setDiscoverApi({ fetchFeeds: async () => Promise.reject(new FeedsError('offline')) });
+      await useFeedStore.getState().loadBody(entry);
+      expect(useFeedStore.getState().bodies.abcd1234).toEqual({ status: 'failed' });
+      await useFeedStore.getState().loadBody({ id: 'saved123', feedUrl: '' });
+      expect(useFeedStore.getState().bodies.saved123).toEqual({ status: 'failed' });
+      setDiscoverApi({ fetchFeeds: async (urls) => answer(urls, { items: [story('abcd1234', { contentHtml: '<p>Now it works</p>' })] }) });
+      await useFeedStore.getState().loadBody(entry);
+      expect(useFeedStore.getState().bodies.abcd1234).toMatchObject({ status: 'ready' });
+    });
+
+    it('asks nothing while slowing down, and remembers only the last 30 stories', async () => {
+      useFeedStore.setState({ pausedUntil: Date.now() + 60_000 });
+      let calls = 0;
+      setDiscoverApi({
+        fetchFeeds: async (urls) => {
+          calls++;
+          return answer(urls);
+        },
+      });
+      await useFeedStore.getState().loadBody(entry);
+      expect(calls).toBe(0);
+      expect(useFeedStore.getState().bodies.abcd1234).toEqual({ status: 'failed' });
+      useFeedStore.setState({ pausedUntil: 0, bodies: {} });
+      for (let i = 0; i < 40; i++) await useFeedStore.getState().loadBody({ id: `story${String(i).padStart(3, '0')}`, feedUrl: entry.feedUrl });
+      const kept = Object.keys(useFeedStore.getState().bodies);
+      expect(kept).toHaveLength(30);
+      expect(kept[0]).toBe('story010');
+      expect(kept.at(-1)).toBe('story039');
+    });
   });
 });
 
@@ -237,5 +453,57 @@ describe('the in-memory API', () => {
       { url: 'https://example.com/broken.xml', reason: 'not_a_feed' },
       { url: 'https://unknown.example.org/feed', reason: 'not_found' },
     ]);
+  });
+});
+
+describe('feed store while offline', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    useFeedStore.getState().reset();
+  });
+  afterEach(() => {
+    setDiscoverApi(null);
+    connectivity.reset();
+    vi.restoreAllMocks();
+  });
+
+  it('asks for nothing, marks nothing as failed, and keeps what it has', async () => {
+    const { api, calls } = spy();
+    setDiscoverApi(api);
+    await useFeedStore.getState().load([ref('nasa')]);
+    const before = useFeedStore.getState().slots;
+    connectivity.markUnreachable();
+    await useFeedStore.getState().load([ref('nasa'), ref('the-verge')], { force: true });
+    expect(calls).toHaveLength(1);
+    expect(useFeedStore.getState().slots).toBe(before);
+    expect(useFeedStore.getState().pending).toBe(0);
+    expect(useFeedStore.getState().error).toBeNull();
+  });
+
+  it('reads again as soon as it is allowed to: a feed that only failed for lack of a connection is not held back for a minute', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const failing: DiscoverApi = {
+      fetchFeeds: async () => {
+        throw new FeedsError('offline');
+      },
+    };
+    setDiscoverApi(failing);
+    await useFeedStore.getState().load([ref('nasa')]);
+    expect(useFeedStore.getState().slots[ref('nasa').url]?.error).toBe('offline');
+    const { api, calls } = spy();
+    setDiscoverApi(api);
+    await useFeedStore.getState().load([ref('nasa')]); // a moment later, the connection is back
+    expect(calls).toHaveLength(1);
+    expect(useFeedStore.getState().slots[ref('nasa').url]?.error).toBeUndefined();
+    vi.useRealTimers();
+  });
+
+  it('a story’s full text is not requested while offline', async () => {
+    const { api, calls } = spy();
+    setDiscoverApi(api);
+    connectivity.markUnreachable();
+    await useFeedStore.getState().loadBody({ id: 'x', feedUrl: ref('nasa').url });
+    expect(calls).toHaveLength(0);
+    expect(useFeedStore.getState().bodies.x?.status).toBe('failed');
   });
 });

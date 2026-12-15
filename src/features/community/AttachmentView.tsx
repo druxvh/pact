@@ -1,6 +1,7 @@
 import { FileWarning } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui';
+import { useImageFallback } from '@/lib/offlineImage';
 import type { Attachment } from './types';
 import { getCommunityApi } from './useCommunityStore';
 
@@ -27,10 +28,11 @@ export function AttachmentView({ attachment }: { attachment: Attachment }) {
   }, [attachment.path]);
 
   const isVideo = attachment.type.startsWith('video/');
+  const img = useImageFallback(url);
   const ratio = attachment.width && attachment.height ? attachment.width / attachment.height : null;
   const box = ratio ? { aspectRatio: String(ratio), maxHeight: 320, maxWidth: Math.min(420, 320 * ratio) } : { maxHeight: 320, maxWidth: 420 };
 
-  if (failed) {
+  if (failed || (url && !isVideo && !img.show)) {
     return (
       <span className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg border border-dashed px-3 py-2 text-xs text-muted-foreground">
         <FileWarning className="size-4" aria-hidden="true" /> {attachment.name} couldn’t be loaded
@@ -57,7 +59,16 @@ export function AttachmentView({ attachment }: { attachment: Attachment }) {
         style={box}
         aria-label={`Open ${attachment.name}`}
       >
-        <img src={url} alt={attachment.name} loading="lazy" className="size-full object-cover" />
+        <img
+          src={url}
+          onError={img.onError}
+          alt={attachment.name}
+          width={attachment.width ?? undefined}
+          height={attachment.height ?? undefined}
+          loading="lazy"
+          decoding="async"
+          className="size-full object-cover"
+        />
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="xl" className="bg-black/90 p-2">

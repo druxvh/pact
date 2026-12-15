@@ -1,22 +1,26 @@
 import { MessageCircleMore, UserPlus, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Badge, Button, EmptyState } from '@/components/ui';
-import { ActivityThread } from '@/features/activity/ActivityThreads';
 import { threadFromSub, threadLink } from '@/features/activity/describe';
-import { useUnreadActivity } from '@/features/activity/hooks';
+import { useThreads, useUnreadActivity } from '@/features/activity/hooks';
 import { ConversationList } from '@/features/chat/ConversationList';
 import { FriendsDialog } from '@/features/chat/FriendsDialog';
 import { NewGroupDialog } from '@/features/chat/NewGroupDialog';
+import { PersonThread } from '@/features/chat/PersonThread';
 import { selectTotalUnread, useChatStore } from '@/features/chat/store';
 import { Thread } from '@/features/chat/Thread';
 import { CommunitiesView, inviteCodeFromSub } from '@/features/community/CommunitiesView';
 import { communityLinkFromSub } from '@/features/community/notifications';
 import { useCommunityUnreadTotal } from '@/features/community/useCommunityStore';
+import { FeatureOff, useFlag } from '@/lib/flags';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { useNavStore } from '@/store/useNavStore';
 import { ME_ID, useUserStore } from '@/store/useUserStore';
 
-/** The direct-message experience (friends and group chats), unchanged. */
+/**
+ * The direct-message experience: ONE list of conversations — the simulated friends and group chats together with the real people who have liked,
+ * commented on or replied about your notes and songs — and the open conversation beside it (a chat, or a real person's thread: the same screen).
+ */
 function DirectMessages() {
   const conversations = useChatStore((s) => s.conversations);
   const activeId = useChatStore((s) => s.activeId);
@@ -24,17 +28,18 @@ function DirectMessages() {
   const sub = useNavStore((s) => s.sub);
   const go = useNavStore((s) => s.go);
   const requests = useUserStore((s) => s.friendRequests);
+  const people = useThreads();
   const isDesktop = useMediaQuery('(min-width: 768px)');
 
   const [friendsOpen, setFriendsOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [mobileThread, setMobileThread] = useState(false);
-  /** A real person's note / song activity thread, when one is open (instead of a simulated chat). */
+  /** A real person's conversation, when one is open (instead of a simulated chat). */
   const [threadId, setThreadId] = useState<string | null>(null);
 
   const pendingRequests = requests.filter((r) => r.status === 'pending' && r.toId === ME_ID).length;
 
-  // Deep link: #/chat/<conversationId> (notifications use this), or #/chat/a:<personId> for a note / song activity thread.
+  // Deep link: #/chat/<conversationId> (notifications use this), or #/chat/a:<personId> for a real person's conversation.
   useEffect(() => {
     if (sub && conversations.some((c) => c.id === sub)) {
       setActive(sub);
@@ -56,6 +61,7 @@ function DirectMessages() {
   }, [isDesktop, activeId, conversations, setActive]);
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
+  const hasAny = conversations.length > 0 || people.length > 0;
 
   const open = (id: string) => {
     setActive(id);
@@ -70,13 +76,17 @@ function DirectMessages() {
     go('chat', threadLink(personId), { replace: true });
   };
 
-  // If the open conversation is deleted, fall back to the list.
-  useEffect(() => {
-    if (!active && !threadId) setMobileThread(false);
-  }, [active, threadId]);
+  // Going back to the list also forgets the link: otherwise the deep-link effect above (it re-runs whenever a chat changes) would pull you back in.
+  const backToList = () => {
+    setMobileThread(false);
+    go('chat', null, { replace: true });
+  };
 
-  const showList = isDesktop || !mobileThread;
-  const showThread = isDesktop || mobileThread;
+  // On a phone the thread shows only while there is something open (a deleted conversation falls back to the list). Derived, not an effect:
+  // an effect would run with the values of the render BEFORE a deep link took effect, and undo it.
+  const phoneThread = mobileThread && (active !== null || threadId !== null);
+  const showList = isDesktop || !phoneThread;
+  const showThread = isDesktop || phoneThread;
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 bg-background/40">
@@ -94,15 +104,15 @@ function DirectMessages() {
 
       {showThread &&
         (threadId ? (
-          <ActivityThread key={threadId} personId={threadId} onBack={() => setMobileThread(false)} />
+          <PersonThread key={threadId} personId={threadId} onBack={backToList} />
         ) : active ? (
-          <Thread key={active.id} conversation={active} onBack={() => setMobileThread(false)} />
+          <Thread key={active.id} conversation={active} onBack={backToList} />
         ) : (
           <div className="grid flex-1 place-items-center p-6">
             <EmptyState
               icon={MessageCircleMore}
-              title={conversations.length ? 'Pick a conversation' : 'No conversations yet'}
-              description={conversations.length ? 'Choose a chat on the left to read it.' : 'Add a friend by username and say hi.'}
+              title={hasAny ? 'Pick a conversation' : 'No conversations yet'}
+              description={hasAny ? 'Choose a chat on the left to read it.' : 'Add a friend by username and say hi.'}
               action={
                 <Button variant="primary" onClick={() => setFriendsOpen(true)}>
                   <UserPlus /> Add a friend
@@ -137,6 +147,7 @@ export function ChatView() {
   const conversations = useChatStore((s) => s.conversations);
   const unread = useChatStore(selectTotalUnread) + useUnreadActivity();
   const communityUnread = useCommunityUnreadTotal();
+  const communitiesOn = useFlag('communities'); // switched off by the owner (lib/flags): the tab says so — invite and notification links land on that message too
 
   // Notification and invite links choose their own tab.
   useEffect(() => {
@@ -174,13 +185,23 @@ export function ChatView() {
           >
             {t.icon}
             {t.label}
-            {t.id === 'dms' && unread > 0 && <Badge tone="brand">{unread}</Badge>}
+            {t.id === 'dms' && unread > 0 && <Badge tone="brand">{unread > 99 ? '99+' : unread}</Badge>}
             {t.id === 'communities' && communityUnread > 0 && <Badge tone="brand">{communityUnread > 99 ? '99+' : communityUnread}</Badge>}
           </button>
         ))}
       </div>
       <div id="chat-panel" role="tabpanel" aria-labelledby={`chat-tab-${tab}`} className="flex min-h-0 min-w-0 flex-1">
-        {tab === 'communities' ? <CommunitiesView /> : <DirectMessages />}
+        {tab === 'communities' ? (
+          communitiesOn ? (
+            <CommunitiesView />
+          ) : (
+            <div className="grid flex-1 place-items-center p-6">
+              <FeatureOff flag="communities" title="Communities are paused" className="border-0" />
+            </div>
+          )
+        ) : (
+          <DirectMessages />
+        )}
       </div>
     </div>
   );

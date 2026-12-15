@@ -3,8 +3,12 @@
  * injected `send`, and the network is an injected `Transport`. That makes the whole party lifecycle (join, ghost
  * cleanup, queue, ad-free sync, hub failover) unit-testable — see controller.test.ts.
  *
+ * Who everyone is: a party needs a signed-in pact account, and the tabs of this browser all join as that account (the
+ * `identity` dependency — the host page reads it from the stored session; a tab never gets to say who it is). Signed out =
+ * nobody can join, and a party that is already open ends.
+ *
  * Authority model, per room:
- *   • No live link (not signed in, no backend, or still connecting / reconnecting) → this controller IS the room
+ *   • No live link (no backend, or still connecting / reconnecting) → this controller IS the room
  *     for the tabs of this browser ("local mode").
  *   • Link live → the room's hub is the authority (see hub.ts; the transport elects it). We still apply your own
  *     actions immediately (so chat and playback feel instant) and forward them; everything the hub sends back
@@ -17,19 +21,23 @@ import {
   type AppStatus,
   type BackgroundToContent,
   type ChatMessage,
+  type Identity,
+  type JoinIntent,
+  type JoinRefusal,
   type LinkStatus,
   parseYouTubeId,
   type QueueItem,
   type ReactionEvent,
   type RoomState,
   type ServerMessage,
+  type TabParty,
 } from './protocol.ts';
 import type { Transport } from './realtime-client.ts';
 import { Room, type SerializedRoom } from './room.ts';
-import { cleanName, cleanRoom, parseContentMessage } from './sanitize.ts';
+import { cleanIdentity, cleanIntent, cleanRoom, makeIdentity, parseContentMessage } from './sanitize.ts';
 
-type Member = { room: string; peerId: string; name: string; lastSeen: number };
-type Pending = { room: string; name: string; at: number };
+type Member = { room: string; peerId: string; lastSeen: number } & Identity;
+type Pending = { room: string; at: number; intent?: JoinIntent };
 
 export type ControllerDeps = {
   now: () => number;
@@ -37,9 +45,21 @@ export type ControllerDeps = {
   send: (tabId: number, msg: BackgroundToContent) => void;
   /** null = no backend in this build: every party is local. */
   transport: Transport | null;
+  /** The signed-in account right now, which is who every tab joins as. `null` = signed out: nobody can join. */
+  identity: () => Identity | null;
   /** Called after any state change worth persisting. */
   onChange?: () => void;
 };
+
+export type JoinResult = { ok: true } | { ok: false; reason: JoinRefusal };
+
+const REFUSALS: Record<JoinRefusal, string> = {
+  'signed-out': 'Sign in to pact to start or join a party.',
+  'invalid-room': 'That room code isn’t valid.',
+  full: 'This room is full.',
+};
+
+const sameIdentity = (a: Identity, b: Identity) => a.name === b.name && a.username === b.username && a.avatar === b.avatar;
 
 export type PersistedController = {
   v: 1;
@@ -52,6 +72,9 @@ export type PersistedController = {
 export const STALE_MEMBER_MS = 70_000;
 /** How long a tab we opened for a party may take to load YouTube before we stop expecting it. */
 export const PENDING_TTL_MS = 120_000;
+
+/** A member's identity without its bookkeeping. */
+const whoIs = (m: Member): Identity => makeIdentity(m.name, m.username, m.avatar);
 
 export class PartyController {
   private readonly rooms = new Map<string, Room>();
@@ -98,10 +121,10 @@ export class PartyController {
         this.onHello(tabId);
         return;
       case 'vibeparty:join':
-        this.joinTab(tabId, msg.room, msg.name);
+        this.joinTab(tabId, msg.room);
         return;
       case 'vibeparty:ping':
-        if (!member) this.joinTab(tabId, msg.room, msg.name); // the host lost its state — heal
+        if (!member) this.joinTab(tabId, msg.room); // the host lost its state — heal
         return;
       case 'vibeparty:leave':
         this.leaveTab(tabId);
@@ -138,7 +161,7 @@ export class PartyController {
         return;
       }
       case 'vibeparty:chat': {
-        const message: ChatMessage = { id: this.deps.uuid(), peerId, name: member.name, text: msg.text, at: this.deps.now() };
+        const message: ChatMessage = { id: this.deps.uuid(), peerId, ...whoIs(member), text: msg.text, at: this.deps.now() };
         room.addChat(message);
         this.broadcast(room.id, { type: 'vibeparty:chat', message });
         this.deps.transport?.send({ t: 'chat', room: room.id, peerId, id: message.id, text: message.text, at: message.at });
@@ -200,7 +223,7 @@ export class PartyController {
     if (pending) {
       this.pending.delete(tabId);
       if (this.deps.now() - pending.at <= PENDING_TTL_MS) {
-        this.joinTab(tabId, pending.room, pending.name);
+        this.joinTab(tabId, pending.room, pending.intent ? { intent: pending.intent } : {});
         return;
       }
     }
@@ -233,14 +256,20 @@ export class PartyController {
 
   // ── joining & leaving ───────────────────────────────────────────────────────
 
-  /** Put a tab into a party (idempotent: calling it again for the same room just re-sends the state). */
-  joinTab(tabId: number, rawRoom: string, rawName: string): boolean {
+  private refuse(tabId: number, reason: JoinRefusal): JoinResult {
+    this.deps.send(tabId, { type: 'vibeparty:error', message: REFUSALS[reason], code: reason });
+    return { ok: false, reason };
+  }
+
+  /**
+   * Put a tab into a party as the signed-in account (idempotent: calling it again for the same room just re-sends the state).
+   * `intent` is passed on to the tab with the first `joined`, so it knows to show its panel.
+   */
+  joinTab(tabId: number, rawRoom: string, opts: { intent?: JoinIntent } = {}): JoinResult {
     const roomId = cleanRoom(rawRoom);
-    if (!roomId) {
-      this.deps.send(tabId, { type: 'vibeparty:error', message: 'That room code isn’t valid.' });
-      return false;
-    }
-    const name = cleanName(rawName);
+    if (!roomId) return this.refuse(tabId, 'invalid-room');
+    const who = this.deps.identity();
+    if (!who) return this.refuse(tabId, 'signed-out');
     const existing = this.members.get(tabId);
     if (existing && existing.room !== roomId) this.leaveTab(tabId, true);
 
@@ -252,34 +281,82 @@ export class PartyController {
 
     let member = this.members.get(tabId);
     if (member) {
-      member.name = name;
-      member.lastSeen = this.deps.now();
-      room.join(member.peerId, name);
+      member = { room: roomId, peerId: member.peerId, lastSeen: this.deps.now(), ...who };
+      this.members.set(tabId, member);
+      room.join(member.peerId, who);
     } else {
       const peerId = this.deps.uuid();
-      if (room.join(peerId, name) === 'full') {
+      if (room.join(peerId, who) === 'full') {
         if (room.size === 0) this.rooms.delete(roomId);
-        this.deps.send(tabId, { type: 'vibeparty:error', message: 'This room is full.' });
-        return false;
+        return this.refuse(tabId, 'full');
       }
-      member = { room: roomId, peerId, name, lastSeen: this.deps.now() };
+      member = { room: roomId, peerId, lastSeen: this.deps.now(), ...who };
       this.members.set(tabId, member);
     }
 
-    this.deps.transport?.send({ t: 'join', room: roomId, peerId: member.peerId, name });
-    this.sendJoined(tabId);
+    this.deps.transport?.send({ t: 'join', room: roomId, peerId: member.peerId, ...who });
+    this.sendJoined(tabId, opts.intent);
     this.broadcast(roomId, { type: 'vibeparty:presence', peers: room.peers() }, { tabId });
     this.changed();
-    return true;
+    return { ok: true };
   }
 
   /** A tab we're about to open (or reload) for a party: join it as soon as its content script says hello. */
-  expectTab(tabId: number, rawRoom: string, rawName: string): boolean {
+  expectTab(tabId: number, rawRoom: string, opts: { intent?: JoinIntent } = {}): JoinResult {
     const room = cleanRoom(rawRoom);
-    if (!room) return false;
-    this.pending.set(tabId, { room, name: cleanName(rawName), at: this.deps.now() });
+    if (!room) return { ok: false, reason: 'invalid-room' };
+    if (!this.deps.identity()) return { ok: false, reason: 'signed-out' }; // don't wait for a tab that could not be let in
+    this.pending.set(tabId, { room, at: this.deps.now(), ...(opts.intent ? { intent: opts.intent } : null) });
     this.changed();
-    return true;
+    return { ok: true };
+  }
+
+  /** Who the signed-in account is right now (the host page asks, before opening a tab for a party). `null` = signed out. */
+  currentIdentity(): Identity | null {
+    return this.deps.identity();
+  }
+
+  /**
+   * The account behind this browser changed — a new name or picture, or it signed out. Every tab in a party follows: members
+   * are re-announced under the new identity, and with no account left the parties end (a party needs someone to be).
+   */
+  refreshIdentity(): void {
+    const who = this.deps.identity();
+    if (!who) {
+      this.endAll();
+      return;
+    }
+    const touched = new Set<string>();
+    for (const [tabId, m] of this.members) {
+      if (sameIdentity(m, who)) continue;
+      this.members.set(tabId, { room: m.room, peerId: m.peerId, lastSeen: m.lastSeen, ...who });
+      this.rooms.get(m.room)?.join(m.peerId, who);
+      this.deps.transport?.send({ t: 'join', room: m.room, peerId: m.peerId, ...who });
+      touched.add(m.room);
+    }
+    for (const roomId of touched) {
+      const room = this.rooms.get(roomId);
+      if (room) this.broadcast(roomId, { type: 'vibeparty:presence', peers: room.peers() });
+    }
+    if (touched.size > 0) this.changed();
+  }
+
+  /** Signed out: every tab leaves its party and is told why. */
+  private endAll(): void {
+    this.pending.clear();
+    for (const tabId of [...this.members.keys()]) {
+      this.leaveTab(tabId);
+      this.deps.send(tabId, { type: 'vibeparty:error', message: 'You signed out of pact, so the party ended.', code: 'signed-out' });
+    }
+    this.changed();
+  }
+
+  /** The party this tab is in, as this host has it — the toolbar popup's "In party · N watching". */
+  tabParty(tabId: number): TabParty | null {
+    const m = this.members.get(tabId);
+    const room = m && this.rooms.get(m.room);
+    if (!m || !room) return null;
+    return { room: room.id, peers: room.peers(), ...this.linkOf(room.id) };
   }
 
   leaveTab(tabId: number, silent = false): void {
@@ -321,7 +398,7 @@ export class PartyController {
 
   /** The host restarted with members restored from storage: tell the transport who is here again. */
   announceMembers(): void {
-    for (const m of this.members.values()) this.deps.transport?.send({ t: 'join', room: m.room, peerId: m.peerId, name: m.name });
+    for (const m of this.members.values()) this.deps.transport?.send({ t: 'join', room: m.room, peerId: m.peerId, ...whoIs(m) });
   }
 
   /** A room's connection changed (connecting → live → reconnecting …). */
@@ -383,7 +460,15 @@ export class PartyController {
     const rooms: AppRoomStatus[] = [];
     for (const room of this.rooms.values()) {
       if (this.tabsIn(room.id).length === 0) continue;
-      rooms.push({ room: room.id, peers: room.size, queue: room.sortedQueue().length, playing: room.snapshot()?.playing ?? false, ...this.linkOf(room.id) });
+      rooms.push({
+        room: room.id,
+        peers: room.size,
+        members: room.peers(),
+        tabs: this.tabsIn(room.id),
+        queue: room.sortedQueue().length,
+        playing: room.snapshot()?.playing ?? false,
+        ...this.linkOf(room.id),
+      });
     }
     rooms.sort((a, b) => b.peers - a.peers);
     const { online, reason } = this.deps.transport?.availability() ?? { online: false, reason: 'unconfigured' as const };
@@ -411,11 +496,12 @@ export class PartyController {
       for (const [tabId, m] of d.members ?? []) {
         const roomId = cleanRoom(m?.room);
         if (typeof tabId !== 'number' || !roomId || !this.rooms.has(roomId) || typeof m.peerId !== 'string') continue;
-        this.members.set(tabId, { room: roomId, peerId: m.peerId, name: cleanName(m.name), lastSeen: Number.isFinite(m.lastSeen) ? m.lastSeen : 0 });
+        this.members.set(tabId, { room: roomId, peerId: m.peerId, lastSeen: Number.isFinite(m.lastSeen) ? m.lastSeen : 0, ...cleanIdentity(m) });
       }
       for (const [tabId, p] of d.pending ?? []) {
         const room = cleanRoom(p?.room);
-        if (typeof tabId === 'number' && room) this.pending.set(tabId, { room, name: cleanName(p.name), at: Number.isFinite(p.at) ? p.at : 0 });
+        const intent = cleanIntent(p?.intent);
+        if (typeof tabId === 'number' && room) this.pending.set(tabId, { room, at: Number.isFinite(p.at) ? p.at : 0, ...(intent ? { intent } : null) });
       }
       // Rooms nobody is in anymore aren't worth keeping.
       for (const id of [...this.rooms.keys()]) if (this.tabsIn(id).length === 0) this.rooms.delete(id);
@@ -433,11 +519,11 @@ export class PartyController {
     return ids;
   }
 
-  private sendJoined(tabId: number): void {
+  private sendJoined(tabId: number, intent?: JoinIntent): void {
     const m = this.members.get(tabId);
     const room = m && this.rooms.get(m.room);
     if (!m || !room) return;
-    this.deps.send(tabId, { type: 'vibeparty:joined', selfId: m.peerId, ...this.linkOf(m.room), state: room.state() });
+    this.deps.send(tabId, { type: 'vibeparty:joined', selfId: m.peerId, ...(intent ? { intent } : null), ...this.linkOf(m.room), state: room.state() });
   }
 
   private broadcast(roomId: string, msg: BackgroundToContent, except: { tabId?: number; peerId?: string } = {}): void {

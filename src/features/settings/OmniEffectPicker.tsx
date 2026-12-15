@@ -1,8 +1,10 @@
 import { Check, Search } from 'lucide-react';
 import { OmniFx } from '@/components/omnibox/OmniFx';
 import { OMNI_EFFECTS, type OmniEffectId, omniEffectById } from '@/lib/appearance/omniEffect';
+import { themeStyleById } from '@/lib/appearance/themeStyle';
 import { cn } from '@/lib/cn';
 import { useAppearanceStore } from '@/store/useAppearanceStore';
+import { SettingsRow } from './ui';
 
 /**
  * A little search pill with the effect actually running around it (the same engine as the real box, at half size, on the one shared
@@ -30,6 +32,17 @@ export function OmniEffectRow() {
   const effect = useAppearanceStore((s) => s.omniEffect);
   const setEffect = useAppearanceStore((s) => s.setOmniEffect);
   const current = omniEffectById(effect);
+  const style = themeStyleById(useAppearanceStore((s) => s.style));
+
+  // a style that draws no effect says so rather than showing previews that would not match the page; the choice is kept
+  if (style.noEffects) {
+    return (
+      <SettingsRow
+        label="Search bar effect"
+        description={`${style.label} keeps the search box plain. ${effect === 'none' ? 'Another style can show an effect round it.' : `Your ${current.label} effect comes back with another style.`}`}
+      />
+    );
+  }
 
   return (
     <div className="py-3">

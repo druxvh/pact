@@ -95,7 +95,16 @@ export function GifPicker({ onPick }: { onPick: (gif: Gif) => void }) {
                     className="block w-full overflow-hidden rounded-lg bg-muted outline-offset-2 transition-transform hover:scale-[1.02] focus-visible:scale-[1.02]"
                     aria-label={g.title || 'GIF'}
                   >
-                    <img src={g.preview} alt="" loading="lazy" referrerPolicy="no-referrer" width={g.width} height={g.height} className="h-auto w-full" />
+                    <img
+                      src={g.preview}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      width={g.width}
+                      height={g.height}
+                      className="h-auto w-full"
+                    />
                   </button>
                 </li>
               ))}

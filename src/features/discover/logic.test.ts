@@ -8,11 +8,14 @@ import {
   chunk,
   DIVERSITY_MS,
   describeFeedFailure,
+  displayTime,
+  EXCERPT_WORDS,
   feedIdFor,
   feedsForView,
   hostOf,
   initialsOf,
   isHttpsUrl,
+  languageName,
   normalizeFeedInput,
   pickHero,
   READ_CAP,
@@ -22,7 +25,9 @@ import {
   sanitizeDiscoverData,
   savedToEntry,
   searchEntries,
+  shortFailure,
   sourceHue,
+  titleKey,
   toArticle,
   toEntries,
   toFeedsResponse,
@@ -82,9 +87,11 @@ describe('small helpers', () => {
   it('reads hosts and read times', () => {
     expect(hostOf('https://www.theverge.com/a')).toBe('theverge.com');
     expect(hostOf('nope')).toBe('');
+    // an excerpt (the first paragraphs a feed shares) gets no read time: a 67-word teaser is not "1 min read"
     expect(readMinutes(0)).toBeNull();
-    expect(readMinutes(39)).toBeNull();
-    expect(readMinutes(40)).toBe(1);
+    expect(readMinutes(67)).toBeNull();
+    expect(readMinutes(EXCERPT_WORDS - 1)).toBeNull();
+    expect(readMinutes(EXCERPT_WORDS)).toBe(1);
     expect(readMinutes(460)).toBe(2);
     expect(readMinutes(2300)).toBe(10);
   });
@@ -110,10 +117,33 @@ describe('trusting nothing the network returns', () => {
     expect(toArticle({ ...article('abc123'), url: 'http://example.com/a' })).toBeNull();
     expect(toArticle({ ...article('abc123'), url: 'javascript:alert(1)' })).toBeNull();
     expect(toArticle({ ...article('abc123'), image: 'javascript:alert(1)' })?.image).toBeNull();
-    expect(toArticle({ ...article('abc123'), image: 'http://example.com/a.jpg' })?.image).toBeNull();
+    // pictures take the same safe path as the ones inside an article body: http is upgraded, anything private, internal or tracking is dropped
+    expect(toArticle({ ...article('abc123'), image: 'http://example.com/a.jpg' })?.image).toBe('https://example.com/a.jpg');
+    for (const bad of [
+      'https://127.0.0.1/a.jpg',
+      'https://192.168.0.1/a.jpg',
+      'https://intranet/a.jpg',
+      'https://localhost/a.jpg',
+      'https://example.com:8443/a.jpg',
+      'https://user:pw@example.com/a.jpg',
+      'https://example.com/pixel.gif',
+      'data:image/png;base64,AAAA',
+      7,
+    ])
+      expect(toArticle({ ...article('abc123'), image: bad })?.image, String(bad)).toBeNull();
     expect(toArticle({ ...article('abc123'), publishedAt: 'whenever' })?.publishedAt).toBeNull();
     expect(toArticle({ ...article('abc123'), words: -5 })?.words).toBe(0);
     expect(toArticle({ ...article('abc123'), words: 'many' })?.words).toBe(0);
+  });
+
+  it('reads when the server read a feed and the language it declares — and distrusts both', () => {
+    const feedOf = (extra: object) =>
+      toFeedsResponse({ ok: true, feeds: [{ url: 'https://example.com/feed', title: 'T', items: [], ...extra }], failed: [] })?.feeds[0];
+    expect(feedOf({ language: 'de', fetchedAt: NOW - 5 * 60_000 })).toMatchObject({ language: 'de', fetchedAt: NOW - 5 * 60_000 });
+    expect(feedOf({})).toEqual({ url: 'https://example.com/feed', title: 'T', items: [] }); // an older function version sends neither
+    expect(feedOf({ fetchedAt: Date.now() + 3_600_000 })?.fetchedAt).toBeLessThanOrEqual(Date.now()); // a wrong clock can't make stories look newer
+    for (const bad of ['english', 'EN', '', 'e', 'en-US', 5, null]) expect(feedOf({ language: bad })?.language, String(bad)).toBeUndefined();
+    for (const bad of [0, -1, 'x', Number.NaN, Number.POSITIVE_INFINITY, null]) expect(feedOf({ fetchedAt: bad })?.fetchedAt, String(bad)).toBeUndefined();
   });
 
   it('reads a whole response, and refuses anything else', () => {
@@ -216,14 +246,49 @@ describe('ranking', () => {
     expect(ranked.map((e) => e.id).sort()).toEqual(['same', 'x']);
   });
 
-  it('sorts undated stories as a week old, clamps the future, and is stable on ties', () => {
+  it('sorts undated stories as a week old, treats a little future as now and a lot of it as no date, and is stable on ties', () => {
     const undated = entry('undated', 'a', 1, { publishedAt: null });
-    const future = entry('future', 'b', 1, { publishedAt: new Date(NOW + 5 * 24 * HOUR).toISOString() });
+    const skewed = entry('skewed', 'b', 1, { publishedAt: new Date(NOW + 3 * HOUR).toISOString() }); // a time-zone slip
+    const scheduled = entry('scheduled', 'd', 1, { publishedAt: new Date(NOW + 5 * 24 * HOUR).toISOString() }); // not a publication date
     const recent = entry('recent', 'c', 2);
-    const ranked = rankEntries([undated, recent, future], NOW).map((e) => e.id);
-    expect(ranked[ranked.length - 1]).toBe('undated');
-    expect(ranked[0]).toBe('future'); // clamped to "now", not "in five days"
+    const ranked = rankEntries([undated, recent, skewed, scheduled], NOW).map((e) => e.id);
+    expect(ranked[0]).toBe('skewed'); // clamped to "now", not "in three hours"
+    expect(ranked[1]).toBe('recent');
+    // the scheduled one doesn't sit at the top for days: it sorts with the stories that have no date
+    expect(ranked.slice(2).sort()).toEqual(['scheduled', 'undated']);
     expect(rankEntries([], NOW)).toEqual([]);
+  });
+
+  it('shows a story’s date only when it is one: a little future is now, a lot of it is nothing', () => {
+    expect(displayTime(new Date(NOW - 5 * HOUR).toISOString(), NOW)).toBe(NOW - 5 * HOUR);
+    expect(displayTime(new Date(NOW + 2 * HOUR).toISOString(), NOW)).toBe(NOW);
+    expect(displayTime(new Date(NOW + 3 * 24 * HOUR).toISOString(), NOW)).toBeNull();
+    expect(displayTime('nonsense', NOW)).toBeNull();
+    expect(displayTime(null, NOW)).toBeNull();
+  });
+
+  it('keeps one copy of a story that two sources carry under different addresses, and the better one', () => {
+    const headline = 'Central bank holds interest rates steady as inflation cools';
+    const a = entry('a1', 'bbc', 3, { title: headline, url: 'https://bbc.example.com/a1' });
+    const b = entry('b1', 'guardian', 2.5, { title: `${headline}.`, url: 'https://guardian.example.com/b1', image: 'https://img.example.com/b.jpg' });
+    const c = entry('c1', 'npr', 1, { title: 'A different story about something else entirely', url: 'https://npr.example.com/c1' });
+    const ranked = rankEntries([a, b, c], NOW).map((e) => e.id);
+    expect(ranked).toHaveLength(2);
+    expect(ranked).toContain('b1'); // the copy with a picture wins, wherever it came from
+    expect(ranked).toContain('c1');
+    // …but the same headline weeks later is a different story, and a short generic title never merges anything
+    const later = entry('a2', 'bbc', 24 * 20, { title: headline, url: 'https://bbc.example.com/a2' });
+    expect(rankEntries([a, later], NOW)).toHaveLength(2);
+    const x = entry('x1', 'a', 2, { title: 'Weekly roundup' });
+    const y = entry('y1', 'b', 2, { title: 'Weekly roundup' });
+    expect(rankEntries([x, y], NOW)).toHaveLength(2);
+  });
+
+  it('reduces a headline to its words for comparing', () => {
+    expect(titleKey('Fed holds rates steady — again, markets react')).toBe(titleKey('“Fed holds rates steady - again; markets react.”'));
+    expect(titleKey('Café owners’ plans for the winter')).toBe(titleKey('Cafe owners plans for the winter'));
+    expect(titleKey('Short title')).toBe('');
+    expect(titleKey('')).toBe('');
   });
 });
 
@@ -298,8 +363,52 @@ describe('adding a feed by address', () => {
     expect(feedIdFor('https://a.example.com/feed')).toBe(feedIdFor('https://a.example.com/feed'));
     expect(feedIdFor('https://a.example.com/feed')).not.toBe(feedIdFor('https://b.example.com/feed'));
     expect(feedIdFor('https://a.example.com/feed')).toMatch(/^custom-[a-z0-9]{1,12}$/);
-    for (const r of ['not_a_feed', 'empty', 'not_found', 'refused', 'blocked', 'invalid_url', 'too_many_redirects', 'unreachable', 'whatever'])
+    for (const r of [
+      'not_a_feed',
+      'empty',
+      'not_found',
+      'refused',
+      'blocked',
+      'invalid_url',
+      'too_many_redirects',
+      'timeout',
+      'server_error',
+      'unreachable',
+      'whatever',
+    ])
       expect(describeFeedFailure(r).length).toBeGreaterThan(10);
+  });
+
+  it('says in a few words why a source in a list didn’t load, including when the whole request failed', () => {
+    const reasons = [
+      'not_a_feed',
+      'empty',
+      'not_found',
+      'refused',
+      'blocked',
+      'invalid_url',
+      'too_many_redirects',
+      'timeout',
+      'server_error',
+      'unreachable',
+      'rate_limited',
+      'offline',
+      'unauthorized',
+      'unavailable',
+      'whatever',
+    ];
+    for (const r of reasons) expect(shortFailure(r).length, r).toBeGreaterThan(5);
+    expect(new Set(reasons.map(shortFailure)).size).toBeGreaterThan(10);
+    expect(shortFailure('refused')).toBe('wouldn’t let pact read it');
+    expect(shortFailure('rate_limited')).toMatch(/minute/);
+  });
+
+  it('names a language in that language', () => {
+    expect(languageName('de')).toBe('Deutsch');
+    expect(languageName('es')).toBe('Español');
+    expect(languageName('fr')).toBe('Français');
+    expect(languageName('en')).toBe('English');
+    expect(languageName('zz')).toBe('ZZ'); // unknown → the code, never an error
   });
 });
 
@@ -361,6 +470,23 @@ describe('what is kept on the device', () => {
     expect(sanitizeDiscoverData(null)).toEqual({});
     expect(sanitizeDiscoverData([])).toEqual({});
     expect(sanitizeDiscoverData({ density: 'list', topic: 'saved' })).toEqual({ density: 'list', topic: 'saved' });
+  });
+
+  it('forgets sources the catalog no longer has, keeps feeds the person added, and reads the language choice', () => {
+    const custom = { id: 'custom-abc', url: 'https://blog.example.org/feed', name: 'Blog', addedAt: '2026-11-01T00:00:00Z' };
+    const out = sanitizeDiscoverData({
+      followedSources: ['bbc-news', 'a-list-apart', 'custom-abc', 'custom-gone', 'constructor', '__proto__'],
+      hiddenSources: ['a-list-apart', 'nasa'],
+      customFeeds: [custom],
+      language: 'de',
+    });
+    expect(out.followedSources).toEqual(['bbc-news', 'custom-abc']);
+    expect(out.hiddenSources).toEqual(['nasa']);
+    expect(out.language).toBe('de');
+    // with no list of added feeds in the data a custom-looking id can't be checked, so it stays
+    expect(sanitizeDiscoverData({ followedSources: ['custom-xyz', 'gone-source'] }).followedSources).toEqual(['custom-xyz']);
+    for (const bad of ['', 'English', 'en-US', 'a', 5, null]) expect(sanitizeDiscoverData({ language: bad }).language, String(bad)).toBeUndefined();
+    expect(sanitizeDiscoverData({ language: 'all' }).language).toBe('all');
   });
 
   it('caps custom feeds and sorts saved articles newest first', () => {

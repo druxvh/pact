@@ -1,6 +1,6 @@
-import { Check, Clock, Copy, Disc3, ExternalLink, Info, MessageCircle, RefreshCw, ShieldCheck, Users, X } from 'lucide-react';
+import { Check, Clock, Copy, Disc3, ExternalLink, Info, LogIn, MessageCircle, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Badge,
   Button,
@@ -19,25 +19,32 @@ import {
 } from '@/components/ui';
 import { useChatStore } from '@/features/chat/store';
 import { type ConnectionSummary, summarise } from '@/features/party/connection';
+import { clearHandoff, peekHandoff } from '@/features/party/handoff';
+import { MemberAvatar, MemberStack, PictureAvatar } from '@/features/party/PartyAvatar';
+import { describeMembers } from '@/features/party/people';
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from '@/features/party/roomCode';
 import { usePartyStore } from '@/features/party/store';
+import { identityFromProfile } from '@/features/party/vibeparty/identity';
 import { extractRoomCode, inviteText } from '@/features/party/vibeparty/invite';
-import { type AppRoomStatus, type AppStatus, type ConnectionMode, type OpenResult, VIBEPARTY_NAME_KEY } from '@/features/party/vibeparty/protocol';
+import type { AppRoomStatus, AppStatus, ConnectionMode, OpenResult } from '@/features/party/vibeparty/protocol';
 import { copyText } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
-import { sendToBackground, storeLocal } from '@/lib/ext';
+import { sendToBackground } from '@/lib/ext';
+import { FeatureOff, useFlag } from '@/lib/flags';
 import { relativeTime } from '@/lib/format';
 import { fadeUp, spring, stagger } from '@/lib/motion';
 import { isBackendConfigured } from '@/lib/supabase/client';
 import { notify } from '@/lib/toast';
 import { sendMessage } from '@/store/demoServer';
+import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
+import { useNavStore } from '@/store/useNavStore';
 import { useUiStore } from '@/store/useUiStore';
 import { findPerson, useUserStore } from '@/store/useUserStore';
 
 const STEPS = [
   [
     'Start in one click',
-    'Press “Watch together” under any YouTube video, or pick a room code here and press Open YouTube & join. pact copies an invite for you to send.',
+    'On a YouTube video, click the pact button in your browser’s toolbar and press “Watch together” — or use the button under the video. pact makes a room and copies an invite for you to send. (You can also pick a room code here and press Open YouTube & join.)',
   ],
   [
     'Friends join with the link or the code',
@@ -47,6 +54,7 @@ const STEPS = [
 ] as const;
 
 const GOOD_TO_KNOW = [
+  'Everyone appears as their pact account — display name, @username and profile picture. Change yours in Settings → Profile.',
   'The room code is the room’s password: anyone who has it can join, so share it only with people you want there.',
   'Nothing is stored: chat, the queue and who’s here exist only while someone is in the party. When the last person leaves, the room is gone.',
   'A party keeps running if you close pact’s tab — it ends when you leave it or close the YouTube tab.',
@@ -159,19 +167,61 @@ function ConnectionCard({ status, summary }: { status: AppStatus | null | undefi
         </li>
         <li className="flex gap-2">
           <span aria-hidden="true" className="mt-[7px] size-1 shrink-0 rounded-full bg-brand" />
-          Without an account, a party still works between the YouTube tabs in this browser.
+          What people in the room see of you is your account’s public profile: your display name, @username and picture — never your email.
         </li>
       </ul>
     </Card>
   );
 }
 
+// ── who you'll be ────────────────────────────────────────────────────────────
+
+/** The signed-in account as a party shows it: name, @username and picture — the same record the YouTube panel and the host use. */
+function useMyIdentity() {
+  const me = useUserStore((s) => s.currentUser);
+  const userId = useAuthStore((s) => s.user?.id);
+  return useMemo(
+    () => identityFromProfile({ userId, displayName: me.displayName, username: me.username, avatarPath: me.avatarPath }),
+    [userId, me.displayName, me.username, me.avatarPath],
+  );
+}
+
+function YouAs({ identity }: { identity: NonNullable<ReturnType<typeof useMyIdentity>> }) {
+  const go = useNavStore((s) => s.go);
+  return (
+    <div className="flex items-center gap-3 rounded-lg border bg-background/50 px-3 py-2.5">
+      <MemberAvatar who={identity} size="lg" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium leading-tight">{identity.name}</p>
+        <p className="truncate text-xs text-muted-foreground">{identity.username ? `@${identity.username} · ` : ''}how friends see you in a party</p>
+      </div>
+      <Button size="xs" variant="ghost" onClick={() => go('settings')}>
+        Edit profile
+      </Button>
+    </div>
+  );
+}
+
 // ── the page ─────────────────────────────────────────────────────────────────
 
+/** Switched off by the owner (lib/flags): the page says so in place of the page — none of its hooks (the status poll, the handoff) run. */
 export function PartyView() {
-  const profileName = useUserStore((s) => s.currentUser.displayName);
+  const on = useFlag('party');
+  if (on) return <PartyPage />;
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-4">
+      <PageHeader icon={Disc3} title="VibeParty" description="Watch YouTube in sync — with chat, reactions and a shared queue" />
+      <FeatureOff flag="party" title="Watch together is paused" />
+    </div>
+  );
+}
+
+function PartyPage() {
   const friendIds = useUserStore((s) => s.friendIds);
-  const { name, setName, recent, remember, forget, clearRecent } = usePartyStore();
+  const go = useNavStore((s) => s.go);
+  const signedIn = useAuthStore(selectSignedIn);
+  const identity = useMyIdentity();
+  const { recent, remember, forget, clearRecent } = usePartyStore();
   const status = useStatus();
   const summary = status ? summarise(status, isBackendConfigured) : null;
 
@@ -189,35 +239,55 @@ export function PartyView() {
     notify.info('Room code filled in from chat');
   }, []);
 
+  // …or from the panel on YouTube ("Send in pact"): the service worker left it in storage (never in the address bar).
+  useEffect(() => {
+    let alive = true;
+    void peekHandoff().then((room) => {
+      if (!alive || !room) return;
+      void clearHandoff();
+      setCode(room);
+      notify.info('Room code filled in from your party', 'Copy the invite, or send it to a friend.');
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const room = normalizeRoomCode(code);
   const valid = isValidRoomCode(room);
   const touched = code.length > 0;
-  const displayName = (name || profileName).trim() || 'guest';
   const friends = friendIds.map(findPerson).filter((p): p is NonNullable<typeof p> => Boolean(p));
-
-  // The YouTube panel can't read this page's storage: share the name so "Watch together" starts parties under it.
-  useEffect(() => {
-    void storeLocal({ [VIBEPARTY_NAME_KEY]: displayName });
-  }, [displayName]);
 
   const flash = (what: 'code' | 'invite') => {
     setCopied(what);
     window.setTimeout(() => setCopied(null), 1600);
   };
 
+  const askToSignIn = () =>
+    notify.action(
+      'Sign in to use VibeParty',
+      'Sign in',
+      () => useUiStore.getState().setSignInOpen(true),
+      'A party uses your pact account — it’s what friends see.',
+    );
+
   const start = async (target = room) => {
     if (!isValidRoomCode(target)) return;
+    if (!signedIn) {
+      askToSignIn();
+      return;
+    }
     setOpening(true);
     setUnavailable(false);
-    void storeLocal({ [VIBEPARTY_NAME_KEY]: displayName });
-    const res = await sendToBackground<OpenResult>({ type: 'vibeparty:open', room: target, name: displayName });
+    const res = await sendToBackground<OpenResult>({ type: 'vibeparty:open', room: target, intent: 'join' });
     setOpening(false);
     if (res === null) {
       setUnavailable(true);
       return;
     }
     if (!res.ok) {
-      notify.error('Couldn’t start the party', res.error);
+      if (res.reason === 'signed-out') askToSignIn();
+      else notify.error('Couldn’t start the party', res.error);
       return;
     }
     remember(target);
@@ -246,6 +316,22 @@ export function PartyView() {
 
       <motion.div variants={fadeUp}>
         <Card className="gap-5 p-5 sm:p-6">
+          {identity ? (
+            <YouAs identity={identity} />
+          ) : (
+            <div className="flex items-center gap-3 rounded-lg border bg-warning-soft px-3 py-2.5 text-[13px] text-warning-text" role="status">
+              <LogIn className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">
+                {signedIn
+                  ? 'Add your name and @username in Settings → Profile — they’re what friends see in a party.'
+                  : 'VibeParty uses your pact account, so friends see your name and picture. Sign in to start or join a party.'}
+              </span>
+              <Button size="xs" variant="outline" onClick={() => (signedIn ? go('settings') : useUiStore.getState().setSignInOpen(true))}>
+                {signedIn ? 'Open profile' : 'Sign in'}
+              </Button>
+            </div>
+          )}
+
           <div>
             <Label htmlFor="party-code">Room code</Label>
             <div className="flex items-center gap-2">
@@ -328,18 +414,6 @@ export function PartyView() {
             </p>
           </div>
 
-          <div className="max-w-xs">
-            <Label htmlFor="party-name">Your name in the party</Label>
-            <Input
-              id="party-name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              maxLength={24}
-              placeholder={profileName || 'guest'}
-              autoComplete="nickname"
-            />
-          </div>
-
           <div className="flex flex-wrap items-center gap-2">
             <Button size="lg" variant="primary" disabled={!valid} loading={opening} onClick={() => void start()}>
               <ExternalLink /> Open YouTube &amp; join
@@ -361,12 +435,13 @@ export function PartyView() {
               <DropdownTrigger disabled={!valid} className={buttonClass('outline', 'lg')}>
                 <MessageCircle /> Send to a friend
               </DropdownTrigger>
-              <DropdownContent align="start" className="w-56">
+              <DropdownContent align="start" className="w-60">
                 <DropdownLabel>Post the invite in chat</DropdownLabel>
                 {friends.length === 0 && <DropdownItem disabled>Add friends in Chat first</DropdownItem>}
                 {friends.map((p) => (
-                  <DropdownItem key={p.id} onClick={() => sendInvite(p.id)}>
-                    {p.displayName}
+                  <DropdownItem key={p.id} icon={<PictureAvatar name={p.displayName} src={p.avatarUrl} size="xs" />} onClick={() => sendInvite(p.id)}>
+                    <span className="block truncate">{p.displayName}</span>
+                    {p.username && <span className="block truncate text-[11px] text-muted-foreground">@{p.username}</span>}
                   </DropdownItem>
                 ))}
               </DropdownContent>
@@ -401,10 +476,17 @@ export function PartyView() {
                       {r.playing && <span className="absolute inline-flex size-full animate-ping rounded-full bg-brand opacity-60" />}
                       <span className={cn('relative inline-flex size-2 rounded-full', r.playing ? 'bg-brand' : 'bg-muted-foreground/40')} />
                     </span>
-                    <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium">#{r.room}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-xs font-medium">#{r.room}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{describeMembers(r.members)}</span>
+                    </span>
                     <RoomState room={r} />
-                    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular">
-                      <Users className="size-3.5" /> {r.peers}
+                    <span className="inline-flex shrink-0 items-center gap-1.5" title={`${r.peers} watching`}>
+                      <MemberStack members={r.members} size="xs" max={3} />
+                      <span className="sr-only">{r.peers} watching</span>
+                      <span aria-hidden="true" className="text-xs text-muted-foreground tabular">
+                        {r.peers}
+                      </span>
                     </span>
                     <Button size="xs" variant="soft" onClick={() => void start(r.room)}>
                       Go to tab

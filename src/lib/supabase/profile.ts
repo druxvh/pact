@@ -5,9 +5,12 @@
  * `useUserStore` so every screen that shows "me" keeps working unchanged.
  */
 import { create } from 'zustand';
+import { createCoalescer } from '@/lib/coalesce';
+import { connectivity, isOffline } from '@/lib/offline';
 import { type SocialLink, sanitizeLinks } from '@/lib/socialLinks';
 import { AVATAR_BUCKET, avatarUrl } from '@/lib/supabase/avatar';
 import { supabase } from '@/lib/supabase/client';
+import { classifyPullFailure, hasCachedProfile, isNetworkFailureMessage } from '@/lib/supabase/profileFailure';
 import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUserStore } from '@/store/useUserStore';
@@ -41,7 +44,47 @@ export const useProfileSync = create<{ ready: boolean }>(() => ({ ready: false }
 
 let applying = false;
 let last: ProfileRow | null = null;
-let timer: number | undefined;
+
+/**
+ * One waiter for "try again later", however many reads or writes failed meanwhile (each used to add its own listener: back online they all
+ * fired at once). It runs when the connection comes back and — for a failure that wasn't a lost connection, or one the app couldn't
+ * see (the browser still says "online") — after a growing pause, as long as we aren't known to be offline.
+ */
+function waiter(run: () => void, pauses: readonly number[]) {
+  let stop: (() => void) | null = null;
+  let tries = 0;
+  return {
+    arm() {
+      if (stop) return;
+      const off = connectivity.onBackOnline(fire);
+      const pause = pauses[Math.min(tries++, pauses.length - 1)] ?? 60_000;
+      const timer = window.setTimeout(() => {
+        if (!isOffline()) fire();
+      }, pause);
+      stop = () => {
+        off();
+        window.clearTimeout(timer);
+        stop = null;
+      };
+      function fire() {
+        stop?.();
+        run();
+      }
+    },
+    cancel() {
+      stop?.();
+    },
+    reset() {
+      tries = 0;
+    },
+  };
+}
+const RETRY_PAUSES = [30_000, 120_000, 300_000] as const;
+const pullAgain = waiter(() => {
+  const id = useAuthStore.getState().user?.id;
+  if (id) void pull(id);
+}, RETRY_PAUSES);
+const pushAgain = waiter(() => schedulePush(0), RETRY_PAUSES);
 
 const snapshot = (): ProfileRow => {
   const { currentUser: u, onboarded } = useUserStore.getState();
@@ -109,16 +152,20 @@ async function pull(userId: string): Promise<void> {
     error = created.error;
   }
   if (error || !data) {
-    // Opened offline (or the network dropped): that's not a problem to report — retry quietly once we're back online.
-    const offline = (typeof navigator !== 'undefined' && navigator.onLine === false) || /failed to fetch|network|load failed/i.test(error?.message ?? '');
-    if (offline) {
-      window.addEventListener('online', () => useAuthStore.getState().user?.id === userId && void pull(userId), { once: true });
-    } else {
-      notify.error('Couldn’t load your profile', 'You can keep working; we’ll retry when you reload.');
-    }
+    // Opened offline (or the network dropped, or the server answered badly): the profile this device already has stays on screen. Only a
+    // device with no copy and a server that refused is worth a message; everything else waits for the connection and tries again.
+    const user = useUserStore.getState();
+    const failure = classifyPullFailure({
+      offline: isOffline(),
+      message: error?.message ?? '',
+      hasCachedProfile: hasCachedProfile(user.currentUser, user.onboarded),
+    });
+    if (failure === 'toast') notify.error('Couldn’t load your profile', 'You can keep working; we’ll retry when you reload.');
+    else pullAgain.arm();
     useProfileSync.setState({ ready: true });
     return;
   }
+  pullAgain.reset();
   // The email is the sign-in's. (Read the private mirror first, fall back to the session's own address.)
   const priv = await supabase.from('profile_private').select('contact_email').eq('id', userId).maybeSingle<{ contact_email: string | null }>();
   const email = priv.data?.contact_email || useAuthStore.getState().user?.email || null;
@@ -149,6 +196,12 @@ async function push(): Promise<void> {
   }
   if (!error) {
     last = row;
+    pushAgain.reset();
+    return;
+  }
+  // No connection: the edit stays on this device (the screen keeps it) and goes up when the connection is back — no alarm, no revert.
+  if (isOffline() || isNetworkFailureMessage(error.message)) {
+    pushAgain.arm();
     return;
   }
   if (error.code === '23505') notify.error('That username is taken', 'Pick another one.');
@@ -159,9 +212,10 @@ async function push(): Promise<void> {
   await pull(user.id); // put the screen back to what's actually stored
 }
 
-function schedulePush(ms = 700) {
-  window.clearTimeout(timer);
-  timer = window.setTimeout(() => void push(), ms);
+/** Profile edits (typing a bio) go out one request per burst: 1.5 s after the last change, and at the latest 10 s after the first. */
+const pushSoon = createCoalescer(() => void push(), { wait: 1500, maxWait: 10_000 });
+function schedulePush(ms = 1500) {
+  pushSoon.schedule(ms);
 }
 
 /**
@@ -217,7 +271,9 @@ export function startProfileSync(): void {
   const onUser = (id: string | null) => {
     if (id === current) return;
     current = id;
-    window.clearTimeout(timer);
+    pushSoon.cancel();
+    pullAgain.cancel();
+    pushAgain.cancel();
     last = null;
     useProfileSync.setState({ ready: false });
     if (id) void pull(id);

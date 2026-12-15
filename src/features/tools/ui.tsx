@@ -2,6 +2,7 @@ import { Check, Copy } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { IconButton } from '@/components/ui';
+import { MAX_OUTPUT_SHOWN } from '@/features/tools/limits';
 import { copyText } from '@/lib/clipboard';
 import { cn } from '@/lib/cn';
 import { spring } from '@/lib/motion';
@@ -102,7 +103,14 @@ export function OutputBox({
       {error ? (
         <p className="font-sans text-[13px] text-destructive-text">{error}</p>
       ) : value ? (
-        <pre className="whitespace-pre-wrap break-all">{value}</pre>
+        <>
+          <pre className="whitespace-pre-wrap break-all">{value.length > MAX_OUTPUT_SHOWN ? value.slice(0, MAX_OUTPUT_SHOWN) : value}</pre>
+          {value.length > MAX_OUTPUT_SHOWN && (
+            <p className="mt-2 font-sans text-[11px] text-subtle-foreground">
+              Showing the first {MAX_OUTPUT_SHOWN.toLocaleString()} of {value.length.toLocaleString()} characters — Copy takes all of it.
+            </p>
+          )}
+        </>
       ) : (
         <p className="font-sans text-subtle-foreground">{placeholder}</p>
       )}

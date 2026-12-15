@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { summarise, worstRoom } from './connection';
 import type { AppRoomStatus, AppStatus } from './vibeparty/protocol';
 
-const room = (over: Partial<AppRoomStatus> = {}): AppRoomStatus => ({ room: 'friday-vibes', peers: 1, queue: 0, playing: false, mode: 'live', ...over });
+const room = (over: Partial<AppRoomStatus> = {}): AppRoomStatus => ({
+  room: 'friday-vibes',
+  peers: 1,
+  members: [],
+  tabs: [],
+  queue: 0,
+  playing: false,
+  mode: 'live',
+  ...over,
+});
 const status = (rooms: AppRoomStatus[] = [], over: Partial<AppStatus> = {}): AppStatus => ({
   hostRunning: true,
   idle: rooms.length === 0,
@@ -37,21 +46,25 @@ describe('connection summary', () => {
     expect(summarise(status([room({ mode: 'connecting' })]), true)).toMatchObject({ label: 'Connecting…', tone: 'neutral', retryable: false });
   });
 
-  it('a local room explains why it is local', () => {
+  it('a room that can’t reach anyone says why — in terms of the account, since a party needs one', () => {
     expect(summarise(status([room({ mode: 'local', reason: 'signed-out' })]), true)).toMatchObject({
-      label: 'This browser only',
+      tone: 'warning',
+      label: 'Signed out',
       hint: expect.stringMatching(/sign in/i),
     });
-    expect(summarise(status([room({ mode: 'local', reason: 'unconfigured' })]), false).hint).toMatch(/no account service/i);
+    expect(summarise(status([room({ mode: 'local', reason: 'unconfigured' })]), false)).toMatchObject({
+      label: 'Needs an account',
+      hint: expect.stringMatching(/no account service/i),
+    });
   });
 
   it('with no party running: Ready when live parties can work, otherwise why not', () => {
     expect(summarise(status(), true)).toMatchObject({ label: 'Ready', tone: 'neutral' });
     expect(summarise({ hostRunning: false, idle: true, online: false, rooms: [] }, true).label).toBe('Ready'); // no host yet: nothing to contradict the page
     expect(summarise(status([], { online: false, reason: 'signed-out' }), true)).toMatchObject({
-      label: 'This browser only',
+      label: 'Signed out',
       hint: expect.stringMatching(/sign in/i),
     });
-    expect(summarise(status(), false)).toMatchObject({ label: 'This browser only', hint: expect.stringMatching(/no account service/i) });
+    expect(summarise(status(), false)).toMatchObject({ label: 'Needs an account', hint: expect.stringMatching(/no account service/i) });
   });
 });

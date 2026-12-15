@@ -92,14 +92,17 @@ export interface CommunityApi {
   unreadCounts(): Promise<UnreadEntry[]>;
   /** Remember that you have seen everything in the channel up to `upTo` (the createdAt of the newest message you saw). */
   markRead(channel: { id: string; communityId: string }, upTo: string): Promise<void>;
-  /** New messages in any community you belong to. Returns the unsubscribe function. */
-  subscribeActivity(onMessage: (e: ActivityEvent) => void): () => void;
+  /**
+   * New messages in any community you belong to. Returns the unsubscribe function. The stream is optional: it is closed while the
+   * page has been hidden for a minute, and `onResume` is called once when it is open again (re-read the unread counts).
+   */
+  subscribeActivity(onMessage: (e: ActivityEvent) => void, onResume?: () => void): () => void;
   /** Ephemeral "is typing" signals from the other members of one community (never stored). */
   subscribeTyping(communityId: string, onTyping: (e: TypingEvent) => void): TypingChannel;
 
   /** Search GIFs (an empty query means "trending"). Rejects with `not_configured` when the server has no GIF provider key. */
   searchGifs(query: string, opts?: { next?: string | null }): Promise<GifPage>;
 
-  /** Live updates for one community. Returns the unsubscribe function. */
+  /** Live updates for one community (a `resync` event follows a stream that was closed while the page was hidden). Returns the unsubscribe function. */
   subscribe(communityId: string, onEvent: (e: CommunityEvent) => void): () => void;
 }

@@ -32,7 +32,16 @@ export const SOURCES: Readonly<Record<SourceId, SourceInfo>> = {
     label: 'YouTube Music',
     pageHosts: ['music.youtube.com'],
     trackHosts: ['music.youtube.com'],
-    artworkHosts: ['googleusercontent.com', 'ytimg.com', 'ggpht.com'],
+    // exact Google image hosts, not all of googleusercontent.com: `<ip>.bc.googleusercontent.com` is a rented VM anyone controls
+    artworkHosts: [
+      'lh3.googleusercontent.com',
+      'lh4.googleusercontent.com',
+      'lh5.googleusercontent.com',
+      'lh6.googleusercontent.com',
+      'yt3.googleusercontent.com',
+      'ytimg.com',
+      'ggpht.com',
+    ],
   },
   soundcloud: { label: 'SoundCloud', pageHosts: ['soundcloud.com'], trackHosts: ['soundcloud.com'], artworkHosts: ['sndcdn.com'] },
   'apple-music': { label: 'Apple Music', pageHosts: ['music.apple.com'], trackHosts: ['music.apple.com'], artworkHosts: ['mzstatic.com'] },

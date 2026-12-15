@@ -1,5 +1,6 @@
-import { Info, Keyboard } from 'lucide-react';
-import { Button } from '@/components/ui';
+import { ExternalLink, Info, Keyboard } from 'lucide-react';
+import { Button, buttonClass } from '@/components/ui';
+import { guidelinesUrl, privacyUrl, termsUrl } from '@/features/safety/links';
 import { SettingsRow, SettingsSection } from '@/features/settings/ui';
 import { HelpRows } from '@/features/tour/HelpRows';
 import { ArtCredits } from '@/features/ultramarine/ArtCredits';
@@ -26,6 +27,17 @@ export function AboutSection() {
         </Button>
       </SettingsRow>
       <HelpRows />
+      <SettingsRow label="Terms and guidelines" description="The rules for using pact, how your data is handled, and what is and isn’t allowed in communities.">
+        {[
+          { label: 'Terms', href: termsUrl() },
+          { label: 'Privacy', href: privacyUrl() },
+          { label: 'Community guidelines', href: guidelinesUrl() },
+        ].map((l) => (
+          <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer" className={buttonClass('outline', 'sm')}>
+            <ExternalLink /> {l.label}
+          </a>
+        ))}
+      </SettingsRow>
       <SettingsRow label="Image credits" description={<ArtCredits />} className="items-start py-3" />
     </SettingsSection>
   );

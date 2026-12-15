@@ -109,7 +109,76 @@ describe('roundness', () => {
     const store = await loadStore();
     const part = store.persist.getOptions().partialize?.(store.getState());
     expect(part).toHaveProperty('radius', 'md');
-    expect(store.persist.getOptions().version).toBe(4);
+    expect(store.persist.getOptions().version).toBe(5);
+    expect(part).toHaveProperty('styleTone', '');
+  });
+});
+
+describe('style tone', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('is none for a style without tones, and a style’s first (the default) tone is picked with it', async () => {
+    const store = await loadStore();
+    expect(store.getState().styleTone).toBe('');
+    store.getState().setStyle('dusk');
+    expect(store.getState().styleTone).toBe('');
+    store.getState().setStyle('ultramarine');
+    expect(store.getState().styleTone).toBe('blue');
+  });
+
+  it('only takes a tone the active style offers (anything else is its default), and the tone goes back to the default when the style changes', async () => {
+    const store = await loadStore();
+    store.getState().setStyleTone('black'); // Default has no tones
+    expect(store.getState().styleTone).toBe('');
+    store.getState().setStyle('ultramarine');
+    store.getState().setStyleTone('black');
+    expect(store.getState().styleTone).toBe('black');
+    store.getState().setStyleTone('red');
+    expect(store.getState().styleTone).toBe('blue');
+    store.getState().setStyleTone('black');
+    store.getState().setStyle('dusk');
+    expect(store.getState().styleTone).toBe('');
+    store.getState().setStyle('ultramarine');
+    expect(store.getState().styleTone).toBe('blue'); // not the black it was in before
+  });
+
+  it('picking the style that is already on keeps its tone, and Reset puts the tone back with everything else', async () => {
+    const store = await loadStore();
+    store.getState().setStyle('ultramarine');
+    store.getState().setStyleTone('black');
+    store.getState().setStyle('ultramarine');
+    expect(store.getState().styleTone).toBe('black');
+    store.getState().resetAppearance();
+    expect(store.getState().style).toBe('default');
+    expect(store.getState().styleTone).toBe('');
+  });
+
+  it('is persisted, and comes back as it was', async () => {
+    const store = await loadStore();
+    store.getState().setStyle('ultramarine');
+    store.getState().setStyleTone('black');
+    expect(JSON.parse(localStorage.getItem('pact-appearance') ?? '{}').state.styleTone).toBe('black');
+    expect((await loadStore()).getState().styleTone).toBe('black');
+  });
+
+  it('an install from before tones (v4) opens in the style’s own look: Ultramarine in Blue, every other style with none', async () => {
+    localStorage.setItem('pact-appearance', JSON.stringify({ state: { style: 'ultramarine', accent: { kind: 'custom', hex: '#3A3AFF' } }, version: 4 }));
+    expect((await loadStore()).getState().styleTone).toBe('blue');
+    localStorage.setItem('pact-appearance', JSON.stringify({ state: { style: 'dusk' }, version: 4 }));
+    expect((await loadStore()).getState().styleTone).toBe('');
+  });
+
+  it('a tone that is not the style’s (a hand-edited file, a tone left over from another style) is the style’s default', async () => {
+    for (const [style, tone, want] of [
+      ['ultramarine', 'black', 'black'],
+      ['ultramarine', 'neon', 'blue'],
+      ['ultramarine', 5, 'blue'],
+      ['dusk', 'black', ''],
+      ['default', 'blue', ''],
+    ] as const) {
+      localStorage.setItem('pact-appearance', JSON.stringify({ state: { style, styleTone: tone }, version: 5 }));
+      expect((await loadStore()).getState().styleTone, `${style} ${tone}`).toBe(want);
+    }
   });
 });
 

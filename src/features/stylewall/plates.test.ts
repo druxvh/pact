@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { styleWallpaperDef } from '@/lib/appearance/themeStyle';
 import { STYLEWALL_CREDITS } from './credits';
-import { classOfAlpha, DEFAULT_PLATE, PLATE_CLASS, PLATES, plateById } from './plates';
+import { classOfAlpha, DEFAULT_PLATE, PLATE_CLASS, PLATES, plateById, plateClassesFromRgba } from './plates';
 import { must } from './testUtil';
 
 const dir = resolve(__dirname, 'plates');
@@ -57,6 +57,8 @@ describe('engraving plates', () => {
       [240, 3],
     ] as const)
       expect(classOfAlpha(a)).toBe(c);
+    // a decoded image is RGBA: only the alpha byte of each pixel says what it is
+    expect([...plateClassesFromRgba([9, 9, 9, 0, 9, 9, 9, 96, 9, 9, 9, 176, 9, 9, 9, 255])]).toEqual([0, 1, 2, 3]);
     expect(must(PLATES.halo).fill).toBeLessThanOrEqual(1.05);
   });
 

@@ -12,9 +12,11 @@ const VERSION = 1;
 export const CACHE_MAX_ITEMS = 420;
 
 export type Slot = {
-  /** When the feed was last fetched successfully (ms). */
+  /** When the feed was last read successfully (ms) — by the server, as it reports, so "Updated 4m ago" is true even for a cached answer. */
   at: number;
   title: string;
+  /** The language the feed declares ("en"), when it says. */
+  language?: string;
   items: Article[];
   /** Set when the last attempt failed (the items shown are from an earlier one). */
   error?: string;
@@ -35,7 +37,7 @@ export function trimForCache(slots: SlotMap, maxItems = CACHE_MAX_ITEMS): SlotMa
     if (left <= 0) break;
     const items = slot.items.slice(0, left).map(slim);
     left -= items.length;
-    out[url] = { at: slot.at, title: slot.title, items };
+    out[url] = { at: slot.at, title: slot.title, ...(slot.language ? { language: slot.language } : {}), items };
   }
   return out;
 }
@@ -47,13 +49,14 @@ export function parseCache(raw: string | null): SlotMap {
     if (v?.v !== VERSION || typeof v.feeds !== 'object' || v.feeds === null) return {};
     const out: SlotMap = {};
     for (const [url, s] of Object.entries(v.feeds as Record<string, unknown>).slice(0, 200)) {
-      const o = (s ?? {}) as { at?: unknown; title?: unknown; items?: unknown };
+      const o = (s ?? {}) as { at?: unknown; title?: unknown; language?: unknown; items?: unknown };
       if (!url.startsWith('https://') || typeof o.at !== 'number' || !Number.isFinite(o.at) || !Array.isArray(o.items)) continue;
       const items = o.items
         .slice(0, 60)
         .map(toArticle)
         .filter((a): a is Article => a !== null);
-      out[url] = { at: o.at, title: typeof o.title === 'string' ? o.title.slice(0, 100) : '', items: items.map(slim) };
+      const language = typeof o.language === 'string' && /^[a-z]{2,3}$/.test(o.language) ? o.language : '';
+      out[url] = { at: o.at, title: typeof o.title === 'string' ? o.title.slice(0, 100) : '', ...(language ? { language } : {}), items: items.map(slim) };
     }
     return out;
   } catch {

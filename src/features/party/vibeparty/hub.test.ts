@@ -127,6 +127,28 @@ describe('RoomHub', () => {
       expect(second[0]?.msg).toMatchObject({ message: { name: 'Later' } });
     });
 
+    it('puts the sender’s @username and picture path on a message — from Presence, or from `join` until Presence arrives', () => {
+      const avatar = '8c2f7b8e-1d2a-4c3b-9a41-5d6e7f8091a2/ab12cd34ef56ab12.webp';
+      const { hub, people } = setup();
+      people([{ id: 'p-sam', name: 'Sam Okafor', username: 'sam', avatar }]);
+      const fromPresence = hub.handle('A', { t: 'chat', room: ROOM, peerId: 'p-sam', id: 'c1', text: 'hi', at: 1 });
+      expect(fromPresence[0]?.msg).toMatchObject({ message: { name: 'Sam Okafor', username: 'sam', avatar } });
+
+      hub.handle('A', { t: 'join', room: ROOM, peerId: 'late', name: 'Late One', username: 'late_one', avatar });
+      const fromJoin = hub.handle('A', { t: 'chat', room: ROOM, peerId: 'late', id: 'c2', text: 'hi', at: 2 });
+      expect(fromJoin[0]?.msg).toMatchObject({ message: { name: 'Late One', username: 'late_one', avatar } });
+
+      // a person with no @username / picture has neither field on the wire
+      const plain = hub.handle('A', { t: 'chat', room: ROOM, peerId: 'nobody', id: 'c3', text: 'hi', at: 3 });
+      expect(plain[0] && 'message' in plain[0].msg ? plain[0].msg.message : null).toStrictEqual({
+        id: 'c3',
+        peerId: 'nobody',
+        name: 'Someone',
+        text: 'hi',
+        at: 1_000_000,
+      });
+    });
+
     it('relays reactions to everyone but the origin', () => {
       const { hub, people } = setup();
       people([alex]);

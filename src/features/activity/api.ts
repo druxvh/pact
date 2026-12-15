@@ -2,7 +2,12 @@ import type { Track } from '@/features/nowplaying/track';
 import type { ActivityMessage, Comment, Engagement, FeedItem, MessageContext, Note, SubjectRef, Visibility } from './types';
 
 /** A live change the UI reacts to. */
-export type ActivityEvent = { type: 'message'; message: ActivityMessage } | { type: 'note'; ownerId: string } | { type: 'engagement'; ref: SubjectRef };
+export type ActivityEvent =
+  | { type: 'message'; message: ActivityMessage }
+  | { type: 'note'; ownerId: string }
+  | { type: 'engagement'; ref: SubjectRef }
+  /** The live stream was down for a while and is back (a dropped connection came back): re-read what may have been missed. */
+  | { type: 'resync' };
 
 /**
  * What the app needs from a backend for Activity. `supabaseApi` is the real thing (Supabase tables + RLS + Realtime);

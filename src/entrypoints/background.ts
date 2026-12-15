@@ -3,6 +3,7 @@ import { initNowPlayingBackground } from '@/features/nowplaying/background';
 import type { PublishResult } from '@/features/nowplaying/protocol';
 import { createHostBridge, initVibePartyBackground } from '@/features/party/vibeparty/background';
 import { registerTimerBackground } from '@/features/timer/background';
+import { registerExtensionEvents } from '@/lib/analytics/extEvents';
 
 /** Section keywords for the `pact <keyword>` omnibox shortcut. */
 const SECTIONS: Array<{ id: string; label: string; keywords: string[] }> = [
@@ -73,6 +74,8 @@ export default defineBackground({
   main() {
     registerTimerBackground();
     registerOmnibox();
+    // `ext_install` / `ext_update` for the usage counts: leaves a one-word note for the next new-tab page (see lib/analytics/extEvents)
+    registerExtensionEvents();
     // VibeParty and "Now playing" share one long-lived page (the offscreen document on Chromium) that holds the Supabase session.
     const host = createHostBridge();
     const nowPlaying = initNowPlayingBackground({

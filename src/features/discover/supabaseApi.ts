@@ -3,6 +3,7 @@
  * browsers can't read arbitrary feeds cross-origin, and this keeps the reader's IP address from every publisher.
  * Thin on purpose: validation of the response lives in `logic.ts`.
  */
+import { isOffline } from '@/lib/offline';
 import { supabase } from '@/lib/supabase/client';
 import { type DiscoverApi, FeedsError } from './api';
 import { toFeedsResponse } from './logic';
@@ -21,8 +22,10 @@ function toFeedsError(err: unknown): FeedsError {
 export const supabaseDiscoverApi: DiscoverApi = {
   async fetchFeeds(urls, opts) {
     if (!supabase) throw new FeedsError('unavailable', 'Accounts aren’t set up in this build.');
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new FeedsError('offline');
-    const { data, error } = await supabase.functions.invoke('feeds', { body: { urls, limit: opts?.limit } });
+    if (isOffline()) throw new FeedsError('offline');
+    const { data, error } = await supabase.functions.invoke('feeds', {
+      body: { urls, limit: opts?.limit, fresh: opts?.fresh ? true : undefined, full: opts?.full?.length ? opts.full : undefined },
+    });
     if (error) throw toFeedsError(error);
     if (data?.ok === false) throw new FeedsError(data.error === 'rate_limited' ? 'rate_limited' : 'unavailable');
     const response = toFeedsResponse(data);

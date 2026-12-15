@@ -1,5 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { defaultDim, GRADIENTS, legibility, MESHES, SOLIDS, shrinkPlan, suggestDim, wallpaperBackground, wallpaperLuminance } from './wallpaper';
+import {
+  defaultDim,
+  GRADIENTS,
+  isTint,
+  legibility,
+  MESHES,
+  SOLIDS,
+  shrinkPlan,
+  suggestDim,
+  VIDEO_ASSET_ID,
+  VIDEO_ASSET_IDS,
+  VIDEO_META_ASSET_ID,
+  VIDEO_POSTER_ASSET_ID,
+  type Wallpaper,
+  wallpaperBackground,
+  wallpaperLuminance,
+} from './wallpaper';
 
 describe('wallpaperBackground', () => {
   it('builds CSS for each colour-type wallpaper and nothing for none/image', () => {
@@ -95,5 +111,45 @@ describe('shrinkPlan — keeping a wallpaper picture backup-sized', () => {
     expect(shrinkPlan(900_000_000, 800, 600, 2_000_000, 0)).toBeNull(); // would shrink below 320 px
     expect(shrinkPlan(8_000_000, 4000, 3000, 2_000_000, 4)).toBeNull(); // out of attempts
     expect(shrinkPlan(0, 100, 100, 1, 0)).toBeNull();
+  });
+});
+
+describe('a video wallpaper', () => {
+  const TINT = `data:image/jpeg;base64,${'/9j/4AAQSkZJRgABAQAAAQABAAD'.repeat(4)}`;
+  const video = (over: Partial<Extract<Wallpaper, { kind: 'video' }>> = {}): Wallpaper => ({
+    kind: 'video',
+    name: 'clip.mp4',
+    v: 1,
+    luminance: 0.3,
+    tint: TINT,
+    ...over,
+  });
+
+  it('paints its blurred tint on <body> (what shows before the poster is read), and nothing when there is none', () => {
+    expect(wallpaperBackground(video())).toBe(`url("${TINT}") center / cover no-repeat`);
+    expect(wallpaperBackground(video({ tint: undefined }))).toBeNull();
+  });
+
+  it('never lets anything but a small base64 JPEG into the stylesheet', () => {
+    for (const tint of ['red', 'url(//evil)', `${TINT}")}body{x:y`, 'data:image/png;base64,AAAAAAAAAAAAAAAAAA', `data:image/jpeg;base64,${'A'.repeat(4000)}`]) {
+      expect(isTint(tint), tint.slice(0, 30)).toBe(false);
+      expect(wallpaperBackground(video({ tint }))).toBeNull();
+    }
+    expect(isTint(TINT)).toBe(true);
+  });
+
+  it('its brightness comes from the video itself (measured when it was saved), clamped', () => {
+    expect(wallpaperLuminance(video({ luminance: 0.42 }), null)).toBe(0.42);
+    expect(wallpaperLuminance(video({ luminance: 7 }), 0.1)).toBe(1);
+    expect(wallpaperLuminance(video({ luminance: Number.NaN }), 0.1)).toBeNull();
+  });
+
+  it('starts with more dim than a picture, since a moving image needs a calmer ground', () => {
+    expect(defaultDim('video')).toBeGreaterThan(defaultDim('image'));
+  });
+
+  it('keeps its three stored pieces under fixed ids, so there is at most one video per device and one delete removes it all', () => {
+    expect([...VIDEO_ASSET_IDS]).toEqual([VIDEO_ASSET_ID, VIDEO_POSTER_ASSET_ID, VIDEO_META_ASSET_ID]);
+    expect(new Set(VIDEO_ASSET_IDS).size).toBe(3);
   });
 });

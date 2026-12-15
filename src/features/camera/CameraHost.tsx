@@ -1,8 +1,10 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { lazyComponent } from '@/lib/lazyComponent';
 import { useUiStore } from '@/store/useUiStore';
 
 // The studio (and everything it pulls in) is its own chunk: it only loads the first time the camera is opened.
-const CameraStudio = lazy(() => import('@/features/camera/CameraStudio'));
+// (`lazyComponent`, not `React.lazy`: React holds a lazy component's content back for 300 ms after its fallback appears, even when the chunk is already here.)
+const CameraStudio = lazyComponent(() => import('@/features/camera/CameraStudio'));
 
 /**
  * Mount once in the app shell. Opens whenever `useUiStore.cameraOpen` is true (`!cam`, "Open camera" in the palette).
@@ -17,9 +19,5 @@ export function CameraHost() {
     if (open) setWanted(true);
   }, [open]);
   if (!wanted) return null;
-  return (
-    <Suspense fallback={null}>
-      <CameraStudio open={open} onOpenChange={setOpen} />
-    </Suspense>
-  );
+  return <CameraStudio open={open} onOpenChange={setOpen} />;
 }

@@ -8,10 +8,10 @@
 // link-local addresses are refused, DNS answers are checked, every redirect is re-checked); responses are size- and
 // time-limited; results are cached in `link_previews`.
 //
-// Known limit: DNS is resolved once to check it and again by fetch(); a hostile DNS server could answer differently the
+// DNS: if the runtime cannot look names up at all, only https addresses are fetched (otherwise every link would be refused). Known limit: DNS is resolved once to check it and again by fetch(); a hostile DNS server could answer differently the
 // second time (rebinding). Supabase Edge Functions run in an isolated network, which is the backstop.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { addressesArePublic, checkUrl, normalizeUrl, parsePage } from './lib.ts';
+import { addressesArePublic, checkUrl, dnsLookupUnavailable, normalizeUrl, overLimit, parsePage } from './lib.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -27,6 +27,26 @@ const MAX_REDIRECTS = 3;
 const CACHE_DAYS = 7;
 const IMAGE_TYPES: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 
+// Answers for a URL asked again soon are served from memory (skipping the database read); the table `link_previews` is the durable cache.
+const MEMORY_MS = 10 * 60_000;
+const MEMORY_MAX = 300;
+const memory = new Map<string, { at: number; body: unknown }>();
+function remember(key: string, body: unknown) {
+  memory.delete(key);
+  memory.set(key, { at: Date.now(), body });
+  while (memory.size > MEMORY_MAX) {
+    const oldest = memory.keys().next().value;
+    if (oldest === undefined) break;
+    memory.delete(oldest);
+  }
+}
+
+// A new link costs a fetch and (often) a stored thumbnail, so each person gets 20 of those per 5 minutes (answers from memory or the
+// `link_previews` cache are free). Per function instance — enough to stop one account filling the bucket, not a hard quota.
+const FETCH_MAX = 20;
+const FETCH_WINDOW_MS = 5 * 60_000;
+const fetches = new Map<string, number[]>();
+
 const admin = createClient(Deno.env.get('SUPABASE_URL') as string, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') as string, { auth: { persistSession: false } });
 
 async function sha256(text: string): Promise<string> {
@@ -34,13 +54,21 @@ async function sha256(text: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function resolvesPublic(host: string): Promise<boolean> {
+async function sha256Bytes(bytes: Uint8Array): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+/** Every address the name points to is public. If lookups can't be done in this runtime at all, only `https` is let through (see lib.ts). */
+async function resolvesPublic(host: string, https: boolean): Promise<boolean> {
   if (/^[\d.]+$/.test(host) || host.includes(':')) return true; // literal IPs were already checked by checkUrl
   try {
-    const [a, aaaa] = await Promise.all([Deno.resolveDns(host, 'A').catch(() => [] as string[]), Deno.resolveDns(host, 'AAAA').catch(() => [] as string[])]);
-    return addressesArePublic([...a, ...aaaa]);
-  } catch {
-    return false;
+    const settled = await Promise.allSettled([Deno.resolveDns(host, 'A'), Deno.resolveDns(host, 'AAAA')]);
+    const answers = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+    if (answers.length > 0) return addressesArePublic(answers);
+    return https && settled.every((r) => r.status === 'rejected' && dnsLookupUnavailable(r.reason));
+  } catch (err) {
+    return https && dnsLookupUnavailable(err);
   }
 }
 
@@ -49,7 +77,7 @@ async function safeFetch(start: string, accept: string): Promise<Response | null
   let url = start;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const check = checkUrl(url);
-    if (!check.ok || !(await resolvesPublic(check.url.hostname))) return null;
+    if (!check.ok || !(await resolvesPublic(check.url.hostname, check.url.protocol === 'https:'))) return null;
     const res = await fetch(check.url, {
       redirect: 'manual',
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -96,6 +124,11 @@ function concat(chunks: Uint8Array[], total: number): Uint8Array {
   return out;
 }
 
+/**
+ * Copy a thumbnail into our public bucket. The object's name carries a hash of its CONTENT (`<url hash>-<content hash>.<ext>`), so a name
+ * never changes what it holds and browsers/the CDN may keep it for a year (`cacheControl`); if the page's picture changes later the new
+ * copy simply gets a new name. Egress from this bucket is what every viewer of a link preview downloads.
+ */
 async function storeImage(imageUrl: string, key: string): Promise<string | null> {
   const res = await safeFetch(imageUrl, 'image/*');
   if (!res) return null;
@@ -107,8 +140,8 @@ async function storeImage(imageUrl: string, key: string): Promise<string | null>
   }
   const bytes = await readLimited(res, IMAGE_LIMIT);
   if (!bytes) return null;
-  const path = `${key}.${ext}`;
-  const { error } = await admin.storage.from('link-previews').upload(path, bytes, { contentType: type, upsert: true });
+  const path = `${key}-${(await sha256Bytes(bytes)).slice(0, 12)}.${ext}`;
+  const { error } = await admin.storage.from('link-previews').upload(path, bytes, { contentType: type, upsert: true, cacheControl: '31536000' });
   return error ? null : path;
 }
 
@@ -143,9 +176,17 @@ Deno.serve(async (req) => {
     image: r.image_path ? `${publicBase}${r.image_path}` : null,
   });
 
-  const { data: cached } = await admin.from('link_previews').select('title, description, site, image_path, fetched_at').eq('url_hash', key).maybeSingle();
-  if (cached && Date.now() - Date.parse(cached.fetched_at) < CACHE_DAYS * 86_400_000) return json(shape(cached));
+  const warm = memory.get(key);
+  if (warm && Date.now() - warm.at < MEMORY_MS) return json(warm.body);
 
+  const { data: cached } = await admin.from('link_previews').select('title, description, site, image_path, fetched_at').eq('url_hash', key).maybeSingle();
+  if (cached && Date.now() - Date.parse(cached.fetched_at) < CACHE_DAYS * 86_400_000) {
+    const body = shape(cached);
+    remember(key, body);
+    return json(body);
+  }
+
+  if (overLimit(fetches, auth.user.id, Date.now(), FETCH_MAX, FETCH_WINDOW_MS)) return json({ ok: false, reason: 'rate_limited' });
   const res = await safeFetch(target, 'text/html,application/xhtml+xml');
   if (!res) return json({ ok: false, reason: 'unreachable' });
   const type = (res.headers.get('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
@@ -168,5 +209,9 @@ Deno.serve(async (req) => {
 
   const row = { url_hash: key, url: target, title: info.title, description: info.description, site: info.site, image_path, fetched_at: new Date().toISOString() };
   await admin.from('link_previews').upsert(row, { onConflict: 'url_hash' });
-  return json(shape(row));
+  const body = shape(row);
+  remember(key, body);
+  // The previous copy of this page's thumbnail (an older name) is no longer referenced.
+  if (cached?.image_path && cached.image_path !== image_path) void admin.storage.from('link-previews').remove([cached.image_path]);
+  return json(body);
 });

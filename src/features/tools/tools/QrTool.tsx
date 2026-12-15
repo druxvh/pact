@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Button, GroupLabel, Input, Segmented, Select, Slider, Switch, Textarea } from '@/components/ui';
 import { contrastRatio, parseColor } from '@/features/tools/lib/color';
 import { type Ecc, type ModuleStyle, qrMatrix, qrPng, qrSvg, wifiPayload } from '@/features/tools/lib/qr';
+import { MAX_QR_BYTES } from '@/features/tools/limits';
 import { Field } from '@/features/tools/ui';
 import { spring } from '@/lib/motion';
 import { notify } from '@/lib/toast';
@@ -38,6 +39,9 @@ export function QrTool() {
 
   const { matrix, error } = useMemo(() => {
     if (!payload) return { matrix: null, error: null as string | null };
+    // checked first: encoding a multi-megabyte string only to find out it doesn't fit would freeze the page
+    if (payload.length > MAX_QR_BYTES || new TextEncoder().encode(payload).length > MAX_QR_BYTES)
+      return { matrix: null, error: 'That’s too much data for a QR code. Shorten it (a code holds up to about 2,900 characters).' };
     try {
       return { matrix: qrMatrix(payload, ecc), error: null as string | null };
     } catch {

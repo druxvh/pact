@@ -1,4 +1,5 @@
 import { LayoutGroup, motion } from 'motion/react';
+import { useAutoHide } from '@/app/autoHide';
 import { ProfileMenu } from '@/app/ProfileMenu';
 import { SECTIONS, type SectionMeta } from '@/app/routes';
 import { Logo } from '@/components/Logo';
@@ -44,34 +45,49 @@ function RailItem({ item, active, badge, onSelect }: { item: SectionMeta; active
   );
 }
 
-/** Desktop rail (≥ md). */
+/**
+ * Desktop rail (≥ md). With "Auto-hide sidebar" on it floats over the page and slides out of view until the pointer rests at the
+ * window's left edge (see app/autoHide); the bottom bar below `md` is `MobileNav` and never hides.
+ */
 export function Sidebar({ badges = {} }: { badges?: Badges }) {
   const section = useNavStore((s) => s.section);
   const go = useNavStore((s) => s.go);
   const main = SECTIONS.filter((s) => s.id !== 'settings');
   const settings = SECTIONS.find((s) => s.id === 'settings');
+  const hide = useAutoHide('sidebar');
 
   return (
-    <aside aria-label="Primary" className="hidden w-[68px] shrink-0 flex-col items-center border-r bg-background/70 py-3 md:flex">
-      <Tooltip content="pact" side="right">
-        <button type="button" aria-label="pact home" onClick={() => go('home')} className="mb-4 rounded-lg outline-offset-4">
-          <Logo />
-        </button>
-      </Tooltip>
+    <>
+      {hide.zone}
+      <aside
+        aria-label="Primary"
+        data-autohide={hide.state}
+        {...hide.chromeProps}
+        className={cn(
+          'hidden w-[68px] shrink-0 flex-col items-center border-r py-3 md:flex',
+          hide.active ? ['surface-glass', hide.floating] : 'bg-background/70',
+        )}
+      >
+        <Tooltip content="pact" side="right">
+          <button type="button" aria-label="pact home" onClick={() => go('home')} className="mb-4 rounded-lg outline-offset-4">
+            <Logo />
+          </button>
+        </Tooltip>
 
-      <LayoutGroup id="rail">
-        <nav aria-label="Sections" data-tour="sections" className="flex flex-1 flex-col items-center gap-1">
-          {main.map((item) => (
-            <RailItem key={item.id} item={item} active={section === item.id} badge={badges[item.id]} onSelect={() => go(item.id)} />
-          ))}
-        </nav>
+        <LayoutGroup id="rail">
+          <nav aria-label="Sections" data-tour="sections" className="flex flex-1 flex-col items-center gap-1">
+            {main.map((item) => (
+              <RailItem key={item.id} item={item} active={section === item.id} badge={badges[item.id]} onSelect={() => go(item.id)} />
+            ))}
+          </nav>
 
-        <div className="flex flex-col items-center gap-2">
-          {settings && <RailItem item={settings} active={section === 'settings'} onSelect={() => go('settings')} />}
-          <ProfileMenu />
-        </div>
-      </LayoutGroup>
-    </aside>
+          <div className="flex flex-col items-center gap-2">
+            {settings && <RailItem item={settings} active={section === 'settings'} onSelect={() => go('settings')} />}
+            <ProfileMenu />
+          </div>
+        </LayoutGroup>
+      </aside>
+    </>
   );
 }
 

@@ -1,6 +1,8 @@
-import { Equalizer } from '@/features/nowplaying/Equalizer';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { PlayingIcon } from '@/features/nowplaying/PlayingIcon';
 import { cn } from '@/lib/cn';
 import { hueFrom, initials } from '@/lib/format';
+import { useImageFallback } from '@/lib/offlineImage';
 
 const SIZES = {
   xs: 'size-5 text-[9px]',
@@ -13,13 +15,16 @@ const SIZES = {
 /** Corner radius scales with the avatar but never exceeds rounded-lg. */
 const RADIUS = { xs: 'rounded-sm', sm: 'rounded-md', md: 'rounded-lg', lg: 'rounded-lg', xl: 'rounded-lg' } as const;
 
-/** The "listening now" badge sits on the top-right corner (the presence dot is bottom-right): a brand-coloured disc that grows with the avatar. */
+/**
+ * The "listening now" badge sits on the top-right corner (the presence dot is bottom-right): the vinyl (PlayingIcon) at 12–20 px, set off from
+ * the picture by a ring in the card colour (a ring, not a border, so the record itself keeps the whole size).
+ */
 const LISTENING = {
-  xs: { disc: 'size-3 border', bars: 'xs' },
-  sm: { disc: 'size-3.5 border', bars: 'xs' },
-  md: { disc: 'size-4 border-2', bars: 'xs' },
-  lg: { disc: 'size-[18px] border-2', bars: 'xs' },
-  xl: { disc: 'size-5 border-2', bars: 'sm' },
+  xs: 'size-3 ring-1',
+  sm: 'size-3.5 ring-1',
+  md: 'size-4 ring-2',
+  lg: 'size-[18px] ring-2',
+  xl: 'size-5 ring-2',
 } as const;
 
 export type PresenceStatus = 'online' | 'away' | 'offline';
@@ -29,7 +34,7 @@ export type AvatarProps = {
   src?: string;
   size?: keyof typeof SIZES;
   status?: PresenceStatus;
-  /** Music is playing in this person's browser right now (see features/nowplaying): adds a small equalizer badge. */
+  /** Music is playing in this person's browser right now (see features/nowplaying): adds a small spinning-record badge. */
   listening?: boolean;
   className?: string;
 };
@@ -37,13 +42,18 @@ export type AvatarProps = {
 /** Deterministic gradient avatar — same name, same colour, everywhere. */
 export function Avatar({ name, src, size = 'md', status, listening, className }: AvatarProps) {
   const hue = hueFrom(name || '?');
+  const picture = useImageFallback(src);
   return (
     <span
       className={cn('relative inline-flex shrink-0 select-none items-center justify-center font-semibold text-white', RADIUS[size], SIZES[size], className)}
       style={{ background: `linear-gradient(135deg, oklch(0.6 0.15 ${hue}), oklch(0.46 0.16 ${(hue + 45) % 360}))` }}
       aria-hidden={status || listening ? undefined : true}
     >
-      {src ? <img src={src} alt="" className="size-full rounded-[inherit] object-cover" /> : initials(name)}
+      {src && picture.show ? (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={picture.onError} className="size-full rounded-[inherit] object-cover" />
+      ) : (
+        initials(name)
+      )}
       {status && (
         <span
           role="img"
@@ -57,14 +67,16 @@ export function Avatar({ name, src, size = 'md', status, listening, className }:
         />
       )}
       {listening && (
-        <span
-          role="img"
-          aria-label="Listening to music"
-          title="Listening now"
-          className={cn('absolute -right-1 -top-1 grid place-items-center rounded-full border-card bg-brand text-brand-foreground', LISTENING[size].disc)}
-        >
-          <Equalizer size={LISTENING[size].bars} />
-        </span>
+        // the shared tooltip (500 ms rest, fades in) instead of the browser's own `title` bubble, which pops up unstyled and late
+        <Tooltip content="Listening now" side="top">
+          <span
+            role="img"
+            aria-label="Listening to music"
+            className={cn('absolute -right-1 -top-1 grid place-items-center rounded-full ring-card', LISTENING[size])}
+          >
+            <PlayingIcon size="fill" />
+          </span>
+        </Tooltip>
       )}
     </span>
   );

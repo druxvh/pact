@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <title>pact party host</title>
+    <!-- Chromium only (an offscreen document). Firefox has no such API and hosts the same code in its background page, so it ships no copy. -->
+    <meta name="manifest.exclude" content="['firefox']" />
     <!--
       Never shown: Chromium loads this as an offscreen document (see src/features/party/vibeparty/host-page.ts). It exists
       because the Realtime connection of a watch party needs the Supabase session (localStorage) and must not be killed

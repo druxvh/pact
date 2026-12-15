@@ -4,8 +4,9 @@ import { OpenLink, WidgetCard, WidgetEmpty } from '@/features/home/widgets/Widge
 import { cn } from '@/lib/cn';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
-import { Equalizer } from './Equalizer';
 import { useLocalNow } from './localNow';
+import { MarqueeText } from './MarqueeText';
+import { PlayingIcon } from './PlayingIcon';
 import { useNowPlayingPrefs } from './prefs';
 import { SOURCE_IDS, sourceLabel } from './sources';
 import { TrackArt } from './TrackArt';
@@ -62,13 +63,13 @@ export function NowPlayingWidget() {
     <WidgetCard icon={Headphones} title="Now playing" action={<OpenLink to="settings" label="Settings" />}>
       {track ? (
         <div className="flex flex-1 flex-col justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="np-hover flex items-center gap-3">
             <TrackArt track={track} size={72} />
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] font-semibold leading-tight tracking-tight">{track.title}</p>
+              <MarqueeText text={track.title} className="text-[15px] font-semibold leading-tight tracking-tight" />
               <p className="mt-0.5 truncate text-[13px] text-muted-foreground">{track.artist || track.album || sourceLabel(track.source)}</p>
               <p className={cn('mt-1 flex items-center gap-1.5 text-xs', playing ? 'text-brand-text' : 'text-subtle-foreground')}>
-                <Equalizer size="xs" playing={playing} />
+                <PlayingIcon size={14} playing={playing} />
                 {playing ? 'Playing' : 'Paused'} · {sourceLabel(track.source)}
               </p>
             </div>

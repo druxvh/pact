@@ -14,6 +14,7 @@ import {
   IconButton,
   InputGroup,
 } from '@/components/ui';
+import { isSamplePerson, SampleTag } from '@/features/chat/sample';
 import { cn } from '@/lib/cn';
 import { spring } from '@/lib/motion';
 import { ME_ID } from '@/store/useUserStore';
@@ -117,6 +118,7 @@ export function InviteDialog({ open, onOpenChange, groupName, noun, members, sug
                     className="inline-flex items-center gap-1.5 rounded-lg border py-1 pl-1 pr-2.5 text-xs transition-colors hover:bg-accent"
                   >
                     <Avatar name={p.displayName} size="xs" />@{p.username}
+                    {isSamplePerson(p.id) && <SampleTag />}
                   </button>
                 ))}
               </div>

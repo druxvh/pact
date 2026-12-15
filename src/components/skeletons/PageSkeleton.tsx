@@ -4,8 +4,13 @@
  */
 import type { ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { activityFeedVisible } from '@/features/activity/feedPref';
+import { AdminSkeleton } from '@/features/admin/AdminSkeleton';
+import { useHomeLayoutStore } from '@/features/home/layout';
 import { cn } from '@/lib/cn';
+import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import type { Section } from '@/store/useNavStore';
+import { useSettingsStore } from '@/store/useSettingsStore';
 
 const sk = (className: string) => <Skeleton className={className} />;
 const times = <T,>(n: number, f: (i: number) => T): T[] => Array.from({ length: n }, (_, i) => f(i));
@@ -64,8 +69,13 @@ const PersonRow = ({ lines = 2, avatar = 'size-10' }: { lines?: number; avatar?:
 
 function HomeSkeleton() {
   // Same column as `HomeView` with the default layout: clock, search, shortcuts and four widgets, centred in the page.
+  // With Activity on, Home leaves the bottom 36px (`h-9`, the handle's) to its handle: the page ends where the skeleton does.
+  const signedIn = useAuthStore(selectSignedIn);
+  const pref = useSettingsStore((s) => s.activityFeed);
+  const layout = useHomeLayoutStore((s) => s.layout);
+  const activity = signedIn && activityFeedVisible(pref, layout);
   return (
-    <div className="flex h-full flex-col items-center overflow-hidden px-4">
+    <div className={cn('flex flex-col items-center overflow-hidden px-4', activity ? 'h-[calc(100%-2.25rem)]' : 'h-full')}>
       <div className="my-auto flex w-full max-w-5xl flex-col items-center gap-8 pb-[5vh] pt-6">
         <div className="flex h-[202px] flex-col items-center justify-center gap-3">
           <Skeleton className="h-[88px] w-[280px] max-w-[80vw]" />
@@ -488,6 +498,7 @@ const BY_SECTION: Record<Section, () => ReactNode> = {
   chat: ChatSkeleton,
   party: PartySkeleton,
   settings: SettingsSkeleton,
+  admin: AdminSkeleton,
 };
 
 export function PageSkeleton({ section, label }: { section: Section; label?: string }) {

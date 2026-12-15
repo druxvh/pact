@@ -8,22 +8,33 @@ export type RecentRoom = { code: string; at: number };
 const MAX_RECENT = 6;
 
 type PartyState = {
-  /** Name shown in parties. Empty = use your pact profile name. */
-  name: string;
   recent: RecentRoom[];
-  setName: (name: string) => void;
   /** Move (or add) a room to the top of the recent list. */
   remember: (code: string) => void;
   forget: (code: string) => void;
   clearRecent: () => void;
 };
 
+/** What is in storage is untrusted (an older build, a hand edit): keep only well-formed rooms. */
+export function sanitizeRecent(raw: unknown): RecentRoom[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: RecentRoom[] = [];
+  for (const r of raw) {
+    const code = typeof r?.code === 'string' ? normalizeRoomCode(r.code) : '';
+    const at = typeof r?.at === 'number' && Number.isFinite(r.at) ? r.at : 0;
+    if (!isValidRoomCode(code) || seen.has(code)) continue;
+    seen.add(code);
+    out.push({ code, at });
+    if (out.length >= MAX_RECENT) break;
+  }
+  return out;
+}
+
 export const usePartyStore = create<PartyState>()(
   persist(
     (set) => ({
-      name: '',
       recent: [],
-      setName: (name) => set({ name: name.slice(0, 24) }),
       remember: (raw) => {
         const code = normalizeRoomCode(raw);
         if (!isValidRoomCode(code)) return;
@@ -32,7 +43,13 @@ export const usePartyStore = create<PartyState>()(
       forget: (code) => set((s) => ({ recent: s.recent.filter((r) => r.code !== code) })),
       clearRecent: () => set({ recent: [] }),
     }),
-    { name: 'pact-party', version: 1 },
+    {
+      name: 'pact-party',
+      // v2: the "name in the party" setting is gone — a party uses your pact account's name, @username and picture. Rebuilding the
+      // object here drops the old `name` instead of carrying it around forever.
+      version: 2,
+      migrate: (persisted) => ({ recent: sanitizeRecent((persisted as { recent?: unknown } | null)?.recent) }) as PartyState,
+    },
   ),
 );
 

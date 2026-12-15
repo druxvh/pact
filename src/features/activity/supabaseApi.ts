@@ -2,7 +2,7 @@
  * The real data layer for Activity: the `status_notes`, `activity_likes`, `activity_comments` and `activity_messages` tables and
  * the `activity_feed` / `activity_engagement` functions (every rule — who may see what, expiry, rate limits, what a row may hold,
  * that a like or a comment can only come from its own trigger — is in the database:
- * supabase/migrations/20261120000000_activity.sql; this file only shapes requests), plus Realtime for live changes.
+ * supabase/migrations/20261120000000_activity.sql; this file only shapes requests), plus Realtime for the inbox.
  *
  * What comes back is cleaned before anyone sees it (`supabaseRows.ts`) and only ever rendered as text. Database refusals become
  * `ActivityError`s with a code the UI can act on; a project that hasn't had the migration yet answers `unavailable`.
@@ -18,7 +18,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isVisibility } from '@/features/nowplaying/protocol';
 import { cleanText, parseTrack } from '@/features/nowplaying/track';
 import { supabase } from '@/lib/supabase/client';
-import type { ActivityApi, ActivityEvent } from './api';
+import { realtimeHub } from '@/lib/supabase/realtimeGate';
+import type { ActivityApi } from './api';
 import {
   COMMENT_COLUMNS,
   contextForDb,
@@ -92,8 +93,6 @@ function cursor(before: string | undefined): string | null {
 
 const ENGAGEMENT_BATCH = 100;
 const ENGAGEMENT_MAX = 300;
-
-let channelSeq = 0;
 
 export function createSupabaseActivityApi(me: string): ActivityApi {
   const note = async () => {
@@ -312,41 +311,36 @@ export function createSupabaseActivityApi(me: string): ActivityApi {
     },
 
     // ── live changes ──
+    /**
+     * Only the inbox is live: messages written to me (likes, comments, replies). This is the one Realtime stream that stays open
+     * while the page is hidden — it is what makes the bell work — and it shares the "social" channel with Now playing's rows.
+     * Notes, hearts and comments of other people are NOT pushed: the store re-reads them about once a minute while the page is
+     * visible (store.ts), which is plenty for a 24-hour note and saves a channel and every event that would have fed it.
+     */
     subscribe(onEvent) {
       if (!supabase || !isId(me)) return () => {};
-      const c = supabase;
       let live = true;
-      const emit = (e: ActivityEvent | null) => {
-        if (!live || !e) return;
-        try {
-          onEvent(e);
-        } catch {
-          /* a listener's mistake must not close the channel */
-        }
-      };
-      const channel = c
-        .channel(`activity:${++channelSeq}`)
+      const off = realtimeHub.listen<{ new: unknown }>(
+        'social',
         // New things written to me. RLS only sends rows I could select; the filter keeps it to mine.
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_messages', filter: `recipient_id=eq.${me}` }, (p) => {
+        { event: 'INSERT', table: 'activity_messages', filter: `recipient_id=eq.${me}` },
+        (p) => {
+          if (!live) return;
           const message = parseMessageRow(p.new, me);
-          emit(message && message.recipientId === me ? { type: 'message', message } : null);
-        })
-        // Notes of the people I may see (RLS decides which events arrive). A removal carries only the owner's id.
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'status_notes' }, (p) => {
-          const row = (p.eventType === 'DELETE' ? p.old : p.new) as { user_id?: unknown } | null;
-          emit(row && isId(row.user_id) ? { type: 'note', ownerId: row.user_id } : null);
-        })
-        // Hearts given to my things: the counts changed.
-        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_likes', filter: `owner_id=eq.${me}` }, (p) => {
-          const r = p.new as { owner_id?: unknown; kind?: unknown; subject_key?: unknown } | null;
-          const ref: SubjectRef = { ownerId: String(r?.owner_id), kind: r?.kind === 'listening' ? 'listening' : 'note', key: String(r?.subject_key) };
-          emit(r && isRef(ref) && ref.ownerId === me ? { type: 'engagement', ref } : null);
-        })
-        .subscribe();
+          if (!message || message.recipientId !== me) return;
+          try {
+            onEvent({ type: 'message', message });
+          } catch {
+            /* a listener's mistake must not close the channel */
+          }
+        },
+        // (it also re-reads the inbox when a dropped connection has come back: a message written meanwhile was never delivered)
+        { essential: true, onResume: () => live && onEvent({ type: 'resync' }) },
+      );
       return () => {
         if (!live) return;
         live = false;
-        void c.removeChannel(channel);
+        off();
       };
     },
   };

@@ -2,6 +2,7 @@ import { Eraser, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button, IconButton, Textarea } from '@/components/ui';
 import { CASES, type CaseKind, LINES, type LineKind, reverseText, textStats } from '@/features/tools/lib/text';
+import { MAX_TEXT_CHARS, tooLong } from '@/features/tools/limits';
 import { CopyButton } from '@/features/tools/ui';
 import { formatMinutes } from '@/lib/format';
 
@@ -30,6 +31,7 @@ export function TextTool() {
   const [text, setText] = useState('');
   // A small undo stack: transforms are destructive, so keep what you had.
   const [past, setPast] = useState<string[]>([]);
+  const [tooBig, setTooBig] = useState(false);
 
   const apply = (fn: (s: string) => string) => {
     const next = fn(text);
@@ -58,7 +60,12 @@ export function TextTool() {
       <div className="relative">
         <Textarea
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            // a paste past the limit is refused whole (the text you had stays), with a message — not half-applied, not a frozen tab
+            const v = e.target.value;
+            setTooBig(v.length > MAX_TEXT_CHARS);
+            if (v.length <= MAX_TEXT_CHARS) setText(v);
+          }}
           rows={8}
           autoFocus
           placeholder="Paste or type text here…"
@@ -83,6 +90,12 @@ export function TextTool() {
           <CopyButton text={text} />
         </div>
       </div>
+
+      {tooBig && (
+        <p role="alert" className="rounded-lg bg-warning-soft px-3 py-2 text-[13px] text-warning-text">
+          {tooLong('This text', MAX_TEXT_CHARS)} What you pasted was longer, so it wasn’t added.
+        </p>
+      )}
 
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
         {stats.map(([label, value]) => (

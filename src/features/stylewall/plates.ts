@@ -41,6 +41,13 @@ export const DEFAULT_PLATE = 'halo';
 
 export const plateById = (id: string): PlateDef => PLATES[id] ?? (PLATES[DEFAULT_PLATE] as PlateDef);
 
+/** The class of every pixel of a decoded plate (`px` = RGBA, only alpha is read). */
+export function plateClassesFromRgba(px: ArrayLike<number>): Uint8Array {
+  const out = new Uint8Array(px.length >> 2);
+  for (let i = 0; i < out.length; i++) out[i] = classOfAlpha(px[i * 4 + 3] as number);
+  return out;
+}
+
 /** Decode a plate into one class byte per pixel (browser only: uses an <img> and a canvas). */
 export async function loadPlateClasses(def: PlateDef): Promise<Uint8Array> {
   const img = new Image();
@@ -56,8 +63,5 @@ export async function loadPlateClasses(def: PlateDef): Promise<Uint8Array> {
   const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx) throw new Error('no 2d context');
   ctx.drawImage(img, 0, 0);
-  const px = ctx.getImageData(0, 0, def.w, def.h).data;
-  const out = new Uint8Array(def.w * def.h);
-  for (let i = 0; i < out.length; i++) out[i] = classOfAlpha(px[i * 4 + 3] as number);
-  return out;
+  return plateClassesFromRgba(ctx.getImageData(0, 0, def.w, def.h).data);
 }

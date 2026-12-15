@@ -56,13 +56,16 @@ export function PagePreview({
   }, [doc, index]);
 
   useEffect(() => {
-    if (!width || !canvas.current) return;
+    const el = canvas.current;
+    if (!width || !el) return;
     let cancelled = false;
     const ac = new AbortController();
-    renderPage(doc, index, canvas.current, width, ac.signal).catch(() => !cancelled && setFailed(true));
+    renderPage(doc, index, el, width, ac.signal).catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
       ac.abort();
+      el.width = 0; // give the bitmap back when the preview closes or is replaced
+      el.height = 0;
     };
   }, [doc, index, width]);
 

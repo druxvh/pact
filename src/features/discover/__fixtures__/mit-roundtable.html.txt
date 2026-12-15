@@ -1,0 +1,28 @@
+<!-- structure of a real content:encoded body from mit-tech-review (feed fetched 2026-11-19, trimmed); every word is replaced by same-length filler so no publisher's text is stored here -->
+<p class="wp-block-paragraph"><strong><strong>Listen to the session lo remip sumdo</strong></strong></p>
+
+<figure data-media-title="Lorsitametc.Onsect etu Radip isc Ingelitse Ddoeiusmodt" class="wp-block-audio"><audio controls src="https://wp.technologyreview.com/wp-content/uploads/2026/11/Roundtables.Inside-the-Quest-for-Cognitive-Immortality.m4a"></audio></figure>
+
+<p class="wp-block-paragraph">Em po rincid id untut la boreetd oloremagna al iqu alor, emip sum-dolorsit ametconsectet ura dipisci ng elit se ddoe iusm odtem porin—cidi duntut labor. Eetdolo remagn Aali Qual Oremip sum dolors itamet con secteturadi Piscing Elitsedd oeiusmo dtempori ncidi du ntut labo reet dolor, emagnaali qualore mipsu mdolorsitam etc onsectetu rad ipiscing el its eddoe.</p>
+
+<p class="wp-block-paragraph"><strong>Iusmodte:</strong> <strong><a href="https://www.technologyreview.com/author/antonio-regalado/" target="_blank" rel="noreferrer noopener">Mporinc Ididuntu</a></strong>, Tlabor Eetdol, Oremagnaali, qua <strong>Lore Mips Umdolo</strong>, Rsitame Tconse</p>
+
+<figure class="wp-block-embed is-type-video is-provider-vimeo wp-block-embed-vimeo wp-embed-aspect-16-9 wp-has-aspect-ratio"><div class="wp-block-embed__wrapper">
+<iframe title="Ctetur adi Pisci nge Litseddoe Iusmodtempo" src="https://player.vimeo.com/video/1247719173?dnt=1&amp;app_id=122963" width="500" height="281" frameborder="0" allow="autoplay; fullscreen; picture-in-picture; clipboard-write; encrypted-media; web-share" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+</div></figure>
+
+<p class="wp-block-paragraph"><strong><em>Rincidid un Tutlabo, Reetdolo re, magn</em></strong></p>
+
+<p class="wp-block-paragraph"></p>
+
+<p class="wp-block-paragraph"><strong>Aaliqua Loremip:</strong></p>
+
+<ul class="wp-block-list">
+<li><a href="https://www.technologyreview.com/2026/10/15/1145819/six-wild-ideas-perpetuating-your-mind-cognitive-immortality/"><strong>Sum dolo rsita met consectetura dipi scin</strong></a></li>
+
+<li><a href="https://www.technologyreview.com/2026/03/30/1134780/r3-bio-brainless-human-clones-full-body-replacement-john-schloendorn-aging-longevity/" data-type="link" data-id="https://www.technologyreview.com/2026/03/30/1134780/r3-bio-brainless-human-clones-full-body-replacement-john-schloendorn-aging-longevity/"><strong>Gelits edd oeiusmod tempori ncid iduntut laboreetd olore magnaa</strong></a></li>
+
+<li><a href="https://www.technologyreview.com/2022/10/18/1061320/digital-clones-of-dead-people/" data-type="link" data-id="https://www.technologyreview.com/2022/10/18/1061320/digital-clones-of-dead-people/"><strong>Liqualorem ipsu mdol or “sitam” et con sect eturadipi sci ngelits. Edd oe iusmo?</strong></a></li>
+
+<li><a href="https://www.technologyreview.com/2024/08/16/1096808/arpa-h-jean-hebert-wants-to-replace-your-brain/" data-type="link" data-id="https://www.technologyreview.com/2024/08/16/1096808/arpa-h-jean-hebert-wants-to-replace-your-brain/"><strong>Dtem porincidid untut la boreetd olor emagn, aaliqu al oremip</strong></a></li>
+</ul>

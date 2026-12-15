@@ -28,8 +28,8 @@ export interface NowPlayingApi {
   readonly me: string;
   /** What these people (at most 100) are listening to right now — only the ones you may see, and only fresh rows. */
   fetch(ids: string[]): Promise<RemoteRow[]>;
-  /** Live changes for these people (at most 100). Returns the unsubscribe function. */
-  subscribe(ids: string[], onEvent: (e: RowEvent) => void): () => void;
+  /** Live changes for these people (at most 100). Returns the unsubscribe function. `onResume`: the stream was closed while the page was hidden and is open again — re-read the rows once. */
+  subscribe(ids: string[], onEvent: (e: RowEvent) => void, onResume?: () => void): () => void;
   /** Who may see my track. Rejects with `unavailable` when the database doesn't have the setting yet (the migration isn't applied). */
   getVisibility(): Promise<Visibility>;
   /** Changing it to `off` also deletes my row — in the database. */

@@ -15,6 +15,7 @@ export const GROUPS = [
   'suggestions',
   'pages',
   'actions',
+  'appearance',
   'tools',
   'commands',
   'notes',
@@ -33,6 +34,7 @@ export const GROUP_LABEL: Record<Group, string> = {
   suggestions: 'Suggestions',
   pages: 'Pages',
   actions: 'Actions',
+  appearance: 'Appearance',
   tools: 'Tools',
   commands: 'Your commands',
   notes: 'Notes',
@@ -118,6 +120,8 @@ export type OmniResult = {
   answer?: Answer;
   /** Greyed-out hint for results that need an account the user doesn't have. */
   locked?: boolean;
+  /** This option is the one that is on right now (the theme, style or effect in use): the row says "Current". */
+  current?: boolean;
   /** Frecency key; defaults to `id`, `null` opts out (answers, the web fallback). */
   frecencyKey?: string | null;
   /** Inline completion offered by Tab (`youtube`); `scope` turns it into a bang chip instead. */

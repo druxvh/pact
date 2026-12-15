@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { LIMITS, parseYouTubeId, watchUrlFor } from './protocol';
 import {
+  cleanAvatar,
+  cleanChatMessage,
   cleanEmoji,
+  cleanIdentity,
   cleanName,
+  cleanPeers,
   cleanRoom,
   cleanText,
+  cleanUsername,
   jsonBytes,
   parseAppMessage,
   parseClientEnvelope,
@@ -31,15 +36,17 @@ describe('text cleaning', () => {
   });
 
   it('truncates by code point so an emoji is never cut in half', () => {
-    const out = cleanText(`${'a'.repeat(23)}🔥🔥🔥`, LIMITS.name);
+    const out = cleanText(`${'a'.repeat(LIMITS.name - 1)}🔥🔥🔥`, LIMITS.name);
     expect(Array.from(out)).toHaveLength(LIMITS.name);
     expect(out.endsWith('🔥')).toBe(true);
     expect(out).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/); // no lone high surrogate
   });
 
-  it('falls back to "guest" and ignores non-strings', () => {
-    expect(cleanName('   ')).toBe('guest');
-    expect(cleanName(42)).toBe('guest');
+  it('a display name is never cut shorter than the account’s own limit (40), and there is no "guest" any more', () => {
+    expect(LIMITS.name).toBe(40);
+    expect(cleanName('x'.repeat(40))).toBe('x'.repeat(40));
+    expect(cleanName('   ')).toBe('Someone');
+    expect(cleanName(42)).toBe('Someone');
     expect(cleanText({}, 10)).toBe('');
   });
 });
@@ -88,11 +95,12 @@ describe('YouTube ids', () => {
 
 describe('content-script messages', () => {
   it('accepts well-formed messages and cleans their fields', () => {
-    expect(parseContentMessage({ type: 'vibeparty:join', room: 'Friday Vibes', name: '  Sam ' })).toEqual({
+    // who you are is never part of a join: a tab can't say it (the host knows the account)
+    expect(parseContentMessage({ type: 'vibeparty:join', room: 'Friday Vibes', name: '  Sam ', username: 'sam', avatar: 'x' })).toEqual({
       type: 'vibeparty:join',
       room: 'friday-vibes',
-      name: 'Sam',
     });
+    expect(parseContentMessage({ type: 'vibeparty:ping', room: 'Friday Vibes', name: 'Sam' })).toEqual({ type: 'vibeparty:ping', room: 'friday-vibes' });
     expect(parseContentMessage({ type: 'vibeparty:media', ev: 'seek', mediaTime: 12.5, playing: true, videoId: VID })).toEqual({
       type: 'vibeparty:media',
       ev: 'seek',
@@ -138,9 +146,33 @@ describe('content-script messages', () => {
 
   it('parses app messages', () => {
     expect(parseAppMessage({ type: 'vibeparty:app-status' })).toEqual({ type: 'vibeparty:app-status' });
-    expect(parseAppMessage({ type: 'vibeparty:open', room: 'amber-lofi-k7q2x9dm', name: 'A' })).toMatchObject({ room: 'amber-lofi-k7q2x9dm' });
+    expect(parseAppMessage({ type: 'vibeparty:open', room: 'amber-lofi-k7q2x9dm', name: 'A' })).toEqual({
+      type: 'vibeparty:open',
+      room: 'amber-lofi-k7q2x9dm',
+    });
     expect(parseAppMessage({ type: 'vibeparty:open', room: '', name: 'A' })).toBeNull();
     expect(parseAppMessage({ type: 'vibeparty:join', room: 'abcd' })).toBeNull();
+  });
+
+  it('parses the popup’s messages: a real tab id is required, an intent is one of two words', () => {
+    expect(parseAppMessage({ type: 'vibeparty:open', room: 'friday-vibes', tabId: 7, intent: 'start' })).toEqual({
+      type: 'vibeparty:open',
+      room: 'friday-vibes',
+      tabId: 7,
+      intent: 'start',
+    });
+    expect(parseAppMessage({ type: 'vibeparty:open', room: 'friday-vibes', intent: 'whatever' })).toEqual({ type: 'vibeparty:open', room: 'friday-vibes' });
+    for (const tabId of [-1, 1.5, '7', null, Number.NaN]) expect(parseAppMessage({ type: 'vibeparty:open', room: 'friday-vibes', tabId })).toBeNull(); // present but wrong: not "no tab"
+    for (const type of ['vibeparty:tab-status', 'vibeparty:tab-reveal', 'vibeparty:tab-leave'] as const) {
+      expect(parseAppMessage({ type, tabId: 4 })).toEqual({ type, tabId: 4 });
+      expect(parseAppMessage({ type })).toBeNull();
+      expect(parseAppMessage({ type, tabId: '4' })).toBeNull();
+    }
+  });
+
+  it('open-pact may carry the room to fill in on pact’s page — a malformed one is simply dropped', () => {
+    expect(parseContentMessage({ type: 'vibeparty:open-pact', room: 'Friday Vibes' })).toEqual({ type: 'vibeparty:open-pact', room: 'friday-vibes' });
+    expect(parseContentMessage({ type: 'vibeparty:open-pact', room: '!!' })).toEqual({ type: 'vibeparty:open-pact' });
   });
 });
 
@@ -280,8 +312,11 @@ describe('the room’s wire format', () => {
       type: 'vibeparty-host:join-tab',
       tabId: 3,
       room: 'friday-vibes',
-      name: 'Zed',
     });
+    expect(parseHostCommand({ type: 'vibeparty-host:expect-tab', tabId: 3, room: 'friday-vibes', intent: 'start' })).toMatchObject({ intent: 'start' });
+    expect(parseHostCommand({ type: 'vibeparty-host:identity' })).toEqual({ type: 'vibeparty-host:identity' });
+    expect(parseHostCommand({ type: 'vibeparty-host:tab-status', tabId: 3 })).toEqual({ type: 'vibeparty-host:tab-status', tabId: 3 });
+    expect(parseHostCommand({ type: 'vibeparty-host:tab-status' })).toBeNull();
     for (const bad of [
       null,
       {},
@@ -299,5 +334,119 @@ describe('the room’s wire format', () => {
     expect(parseContentMessage({ type: 'vibeparty:retry' })).toEqual({ type: 'vibeparty:retry' });
     expect(parseContentMessage({ type: 'vibeparty:open-pact', extra: 1 })).toEqual({ type: 'vibeparty:open-pact' });
     expect(parseAppMessage({ type: 'vibeparty:retry' })).toEqual({ type: 'vibeparty:retry' });
+  });
+});
+
+// ── who people are: name, @username, picture ─────────────────────────────────
+
+const UID = '8c2f7b8e-1d2a-4c3b-9a41-5d6e7f8091a2';
+const PATH = `${UID}/ab12cd34ef56ab12.webp`;
+
+describe('profile pictures are PATHS in our own bucket — never addresses', () => {
+  it('accepts exactly what the database allows in profiles.avatar_path: <user id>/<8–40 of a–z 0–9 _ ->.webp', () => {
+    expect(cleanAvatar(PATH)).toBe(PATH);
+    expect(cleanAvatar(`${UID}/abcdefgh.webp`)).toBe(`${UID}/abcdefgh.webp`);
+    expect(cleanAvatar(`${UID}/${'a'.repeat(40)}.webp`)).not.toBeNull();
+    expect(cleanAvatar(`${UID}/a_b-c_d-e1.webp`)).not.toBeNull();
+  });
+
+  it.each([
+    ['an address (this is what would reveal every member’s IP address)', 'https://evil.example/pixel.gif'],
+    ['a protocol-relative address', '//evil.example/p.webp'],
+    ['an address that ends in a valid-looking path', `https://evil.example/${PATH}`],
+    ['a path that climbs out of the folder', `${UID}/../../secret.webp`],
+    ['a path into someone else’s bucket', `../other/${PATH}`],
+    ['no folder', 'ab12cd34ef56ab12.webp'],
+    ['a folder that is not a user id', 'someone/ab12cd34ef56ab12.webp'],
+    ['an upper-case user id', `${UID.toUpperCase()}/ab12cd34ef56ab12.webp`],
+    ['another extension', `${UID}/ab12cd34ef56ab12.gif`],
+    ['a second extension', `${UID}/ab12cd34ef56ab12.webp.html`],
+    ['a query string', `${PATH}?x=https://evil.example`],
+    ['a fragment', `${PATH}#x`],
+    ['percent-encoding', `${UID}/ab12%2e%2e.webp`],
+    ['a nested folder', `${UID}/a/ab12cd34ef56ab12.webp`],
+    ['a name that is too short', `${UID}/abc.webp`],
+    ['a name that is too long', `${UID}/${'a'.repeat(41)}.webp`],
+    ['a trailing newline', `${PATH}\n`],
+    ['whitespace around it', ` ${PATH} `],
+    ['a backslash', `${UID}\\ab12cd34ef56ab12.webp`],
+    ['a data: URL', 'data:image/webp;base64,AAAA'],
+    ['an empty string', ''],
+  ])('refuses %s', (_why, value) => {
+    expect(cleanAvatar(value)).toBeNull();
+  });
+
+  it('refuses anything that is not a string', () => {
+    for (const v of [null, undefined, 0, 5, {}, [PATH], { toString: () => PATH }]) expect(cleanAvatar(v)).toBeNull();
+  });
+});
+
+describe('@usernames', () => {
+  it('are exactly what profiles.username allows: 3–20 of a–z, 0–9, underscore', () => {
+    for (const ok of ['abc', 'alex_99', 'a'.repeat(20), 'user_ab12cd34']) expect(cleanUsername(ok)).toBe(ok);
+    for (const bad of ['ab', 'a'.repeat(21), 'Alex', 'al ex', 'alex!', '@alex', 'alex\n', '', null, 5, 'éé_é']) expect(cleanUsername(bad)).toBeNull();
+  });
+});
+
+describe('an identity from the wire', () => {
+  it('keeps a valid name, @username and picture path — and only those fields', () => {
+    expect(cleanIdentity({ name: '  Alex Rivera ', username: 'alex', avatar: PATH, email: 'a@b.c', url: 'https://x' })).toStrictEqual({
+      name: 'Alex Rivera',
+      username: 'alex',
+      avatar: PATH,
+    });
+  });
+
+  it('drops an invalid @username or picture instead of trusting it, and never leaves an empty field behind', () => {
+    expect(cleanIdentity({ name: 'Sam', username: 'NOT VALID', avatar: 'https://evil.example/a.png' })).toStrictEqual({ name: 'Sam' });
+    expect(cleanIdentity({ name: 'Sam', username: null, avatar: null })).toStrictEqual({ name: 'Sam' });
+  });
+
+  it('cleans the name like any other text, and falls back to the @username, then to "Someone" — never to "guest"', () => {
+    expect(cleanIdentity({ name: `${RLO}Sam`, username: 'sam' }).name).toBe('Sam');
+    expect(cleanIdentity({ name: '   ', username: 'sam' }).name).toBe('sam');
+    expect(cleanIdentity({}).name).toBe('Someone');
+    for (const junk of [null, 'x', 5, [], undefined]) expect(cleanIdentity(junk)).toStrictEqual({ name: 'Someone' });
+  });
+
+  it('peers carry it through Presence, a hub state and a join — a member can’t smuggle an address in', () => {
+    const evil = { id: 'p-1', name: 'Mallory', username: 'mallory', avatar: 'https://evil.example/track.gif' };
+    const good = { id: 'p-2', name: 'Alex', username: 'alex', avatar: PATH };
+    expect(cleanPeers([evil, good])).toEqual([
+      { id: 'p-1', name: 'Mallory', username: 'mallory' },
+      { id: 'p-2', name: 'Alex', username: 'alex', avatar: PATH },
+    ]);
+    expect(parsePresenceMeta({ v: 1, seq: 1, hub: false, peers: [evil, good] })?.peers).toEqual(cleanPeers([evil, good]));
+    expect(parseServerMessage({ t: 'presence', room: 'friday-vibes', peers: [evil, good] })).toMatchObject({ peers: cleanPeers([evil, good]) });
+    expect(parseServerMessage({ t: 'state', room: 'friday-vibes', peers: [evil], queue: [], chat: [], media: null })).toMatchObject({
+      peers: [{ id: 'p-1', name: 'Mallory', username: 'mallory' }],
+    });
+    expect(parseClientMessage({ t: 'join', room: 'friday-vibes', peerId: 'abc-123', ...evil })).toEqual({
+      t: 'join',
+      room: 'friday-vibes',
+      peerId: 'abc-123',
+      name: 'Mallory',
+      username: 'mallory',
+    });
+    expect(parseClientMessage({ t: 'join', room: 'friday-vibes', peerId: 'abc-123', ...good })).toMatchObject({ name: 'Alex', username: 'alex', avatar: PATH });
+  });
+
+  it('chat messages carry the sender’s @username and picture path (so they still show after that person has left) — sanitised', () => {
+    expect(cleanChatMessage({ id: 'm1', peerId: 'p', name: 'Alex', username: 'alex', avatar: PATH, text: 'hi', at: 1 })).toEqual({
+      id: 'm1',
+      peerId: 'p',
+      name: 'Alex',
+      username: 'alex',
+      avatar: PATH,
+      text: 'hi',
+      at: 1,
+    });
+    expect(cleanChatMessage({ id: 'm1', peerId: 'p', name: 'Alex', avatar: '//evil.example/x.webp', text: 'hi', at: 1 })).toEqual({
+      id: 'm1',
+      peerId: 'p',
+      name: 'Alex',
+      text: 'hi',
+      at: 1,
+    });
   });
 });

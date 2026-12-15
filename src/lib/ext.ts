@@ -6,6 +6,8 @@
  * throwing, so UI code never has to sprinkle try/catch around extension calls.
  */
 import { browser } from 'wxt/browser';
+import { hasFaviconApi } from '@/lib/browserSupport';
+import { CONSENT, CONSENT_DECLINED_MESSAGE, requestDataConsent } from '@/lib/dataConsent';
 
 type Api = typeof browser;
 const api = browser as Api | undefined;
@@ -45,10 +47,11 @@ export async function getTopSites(): Promise<TopSite[]> {
 /**
  * Chromium's built-in favicon cache (needs the `favicon` permission). Private and
  * instant — unlike a third-party favicon service it never leaks the sites you visit.
- * Returns '' outside the extension so callers can show a letter tile instead.
+ * Returns '' outside the extension — and in Firefox, which has no such endpoint (no `favicon` permission, no `/_favicon/`) —
+ * so callers show the letter tile instead.
  */
 export function faviconUrl(pageUrl: string, size = 32): string {
-  if (!isExtension || !api?.runtime?.getURL) return '';
+  if (!hasFaviconApi || !isExtension || !api?.runtime?.getURL) return '';
   try {
     // WXT types only known public paths, but `/_favicon/` is a Chromium built-in endpoint.
     const getUrl = api.runtime.getURL.bind(api.runtime) as (path: string) => string;
@@ -115,26 +118,17 @@ export async function clearAlarm(name: string): Promise<void> {
   }
 }
 
-/** Show a system notification when running as an extension; otherwise a no-op. */
-export async function systemNotify(id: string, title: string, message: string): Promise<void> {
-  try {
-    await api?.notifications?.create(id, {
-      type: 'basic',
-      iconUrl: api.runtime.getURL('/icon/128.png'),
-      title,
-      message,
-    });
-  } catch {
-    /* notifications unavailable */
-  }
-}
-
 /**
  * Message the extension's background script. Resolves `null` when there is no extension runtime (the dev
  * server, a plain web page) or the background doesn't answer — callers decide how to explain that.
  */
 export async function sendToBackground<T>(message: unknown): Promise<T | null> {
   if (!isExtension || !api?.runtime?.sendMessage) return null;
+  // Starting or joining a watch party shares the video being watched with the room. Firefox lets a person decline that at install,
+  // so ask first (a no-op elsewhere). This is the first thing the click handler awaits, so the prompt still has its user action.
+  if ((message as { type?: unknown } | null)?.type === 'vibeparty:open' && !(await requestDataConsent(CONSENT.party))) {
+    return { ok: false, reason: 'unavailable', error: CONSENT_DECLINED_MESSAGE } as T;
+  }
   try {
     return ((await api.runtime.sendMessage(message)) as T | undefined) ?? null;
   } catch {

@@ -92,7 +92,9 @@ export function mountEffect(host: HTMLElement, canvas: HTMLCanvasElement, opts: 
    *  callback that only repeats the current size can never clear the canvas or reset an effect. */
   const layout = (): boolean => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const m = fx.margin;
+    // a whole number of pixels: the canvas is positioned at -m, so a fractional margin (a margin is `n * scale`, and the Home box is drawn at
+    // 0.75× or 1.25×) would snap to the screen differently from the box it surrounds and put the effect half a pixel off its border
+    const m = Math.round(fx.margin);
     let w: number;
     let h: number;
     let box: Box;
@@ -193,10 +195,18 @@ export function mountEffect(host: HTMLElement, canvas: HTMLCanvasElement, opts: 
   }
 
   const ro = new ResizeObserver(() => {
-    layout();
+    const resized = layout();
     if (opts.still) for (let i = 0; i < 70; i++) draw(1 / 30, false);
+    // Giving a canvas a new size clears it, and the next tick may be a frame away: paint straight away (a zero-length step), so a box that is
+    // changing size every frame — the window being dragged, or the Home search bar moving to another size — never shows the effect blank.
+    else if (resized && visible && !(import.meta.env.DEV && frozen)) draw(0, focused());
   });
   ro.observe(host);
+  // a window moved to a screen with another pixel density can keep its CSS size; `layout` ignores a resize that changes nothing (the key includes the density)
+  const onWindowResize = () => {
+    if (layout() && opts.still) for (let i = 0; i < 70; i++) draw(1 / 30, false);
+  };
+  window.addEventListener('resize', onWindowResize);
   const io =
     typeof IntersectionObserver === 'undefined'
       ? null
@@ -225,6 +235,7 @@ export function mountEffect(host: HTMLElement, canvas: HTMLCanvasElement, opts: 
     destroy: () => {
       unsub();
       ro.disconnect();
+      window.removeEventListener('resize', onWindowResize);
       io?.disconnect();
       eventHost.removeEventListener('input', onInput, true);
       eventHost.removeEventListener('keydown', onKey, true);

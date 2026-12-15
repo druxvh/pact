@@ -7,8 +7,14 @@ const VID = 'dQw4w9WgXcQ';
 
 describe('invite links', () => {
   it('builds a watch link that carries the code, and falls back to the home page', () => {
-    expect(inviteLink(ROOM, VID)).toBe(`https://www.youtube.com/watch?v=${VID}&pact=${ROOM}`);
-    expect(inviteLink(ROOM, null)).toBe(`https://www.youtube.com/?pact=${ROOM}`);
+    expect(inviteLink(ROOM, VID)).toBe(`https://www.youtube.com/watch?v=${VID}#pact=${ROOM}`);
+    expect(inviteLink(ROOM, null)).toBe(`https://www.youtube.com/#pact=${ROOM}`);
+  });
+
+  it('puts the code in the fragment, which is never sent to YouTube, and still reads the older ?pact= links', () => {
+    expect(new URL(inviteLink(ROOM, VID)).search).not.toContain('pact');
+    expect(readInviteCode(inviteLink(ROOM, VID))).toBe(ROOM);
+    expect(readInviteCode(`https://www.youtube.com/watch?v=${VID}&pact=${ROOM}`)).toBe(ROOM);
   });
 
   it('invite text keeps the "room code:" line pact’s chat recognises, plus the link', () => {

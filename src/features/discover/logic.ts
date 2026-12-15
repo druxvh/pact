@@ -1,5 +1,6 @@
 /** Pure helpers for Discover: ranking, search, source selection, validation and the limits on what is kept. All unit-tested. */
 import { CATALOG, isTopicId, SOURCE_BY_ID, type Source, sourcesForTopic, TOPIC_FOLLOW_SOURCES, type TopicId } from './catalog';
+import { safeImageSrc } from './sanitize';
 import type { Article, CustomFeed, Density, Entry, FeedRef, FeedsResponse, SavedArticle, SourceRef, View } from './types';
 
 export const SAVED_CAP = 200;
@@ -8,6 +9,12 @@ export const CUSTOM_FEED_CAP = 20;
 export const FOLLOW_CAP = 300;
 /** The `feeds` function takes at most this many URLs per request. */
 export const URLS_PER_REQUEST = 12;
+/**
+ * How many feeds the page asks for per request. Smaller than the limit on purpose: a request is only as fast as its slowest feed,
+ * so with groups of six the first stories appear as soon as the quickest group answers, and one slow publisher holds up
+ * at most five others. (The function reads five at a time anyway.)
+ */
+export const FEEDS_PER_REQUEST = 6;
 /** How many items to ask for from every feed. */
 export const ITEMS_PER_FEED = 25;
 const HOUR = 3_600_000;
@@ -49,8 +56,14 @@ export function hostOf(url: string): string {
   }
 }
 
+/**
+ * A story's text this short is an excerpt — the first paragraphs a feed shares, not the article. The reader says so and points to the
+ * rest, and no read time is promised for it (an 80-word teaser of a long piece is not "1 min read").
+ */
+export const EXCERPT_WORDS = 220;
+
 /** "N min read" — only when the feed carries the full text (otherwise there's nothing honest to estimate from). */
-export const readMinutes = (words: number): number | null => (words >= 40 ? Math.max(1, Math.round(words / 230)) : null);
+export const readMinutes = (words: number): number | null => (words >= EXCERPT_WORDS ? Math.max(1, Math.round(words / 230)) : null);
 
 export const isHttpsUrl = (v: unknown): v is string => {
   if (typeof v !== 'string' || v.length > 2000) return false;
@@ -80,7 +93,8 @@ export function toArticle(raw: unknown): Article | null {
     url: r.url,
     summary: text(r.summary, 400),
     contentHtml: text(r.contentHtml, 60_000),
-    image: isHttpsUrl(r.image) ? r.image : null,
+    // pictures go through the same check the reader's body uses: https, no credentials, a public-looking host, no counters
+    image: safeImageSrc(typeof r.image === 'string' ? r.image : null),
     author: text(r.author, 100),
     publishedAt: isoOrNull(r.publishedAt),
     categories: Array.isArray(r.categories)
@@ -101,7 +115,10 @@ export function toFeedsResponse(raw: unknown): FeedsResponse | null {
   const feeds: FeedsResponse['feeds'] = [];
   for (const f of r.feeds.slice(0, 40)) {
     if (typeof f !== 'object' || f === null || !isHttpsUrl((f as { url?: unknown }).url)) continue;
-    const { url, title, items } = f as { url: string; title?: unknown; items?: unknown };
+    const { url, title, items, language, fetchedAt } = f as { url: string; title?: unknown; items?: unknown; language?: unknown; fetchedAt?: unknown };
+    const lang = typeof language === 'string' && /^[a-z]{2,3}$/.test(language) ? language : '';
+    // when the server read the feed; never in the future (a wrong clock must not make everything look newer than it is)
+    const at = typeof fetchedAt === 'number' && Number.isFinite(fetchedAt) && fetchedAt > 0 ? Math.min(Math.floor(fetchedAt), Date.now()) : 0;
     feeds.push({
       url,
       title: text(title, 100),
@@ -111,6 +128,8 @@ export function toFeedsResponse(raw: unknown): FeedsResponse | null {
             .map(toArticle)
             .filter((a): a is Article => a !== null)
         : [],
+      ...(lang ? { language: lang } : {}),
+      ...(at ? { fetchedAt: at } : {}),
     });
   }
   const failed = Array.isArray(r.failed)
@@ -182,24 +201,76 @@ export function feedsForView(view: View, f: Following): FeedRef[] {
 export const toEntries = (feed: FeedRef, items: readonly Article[]): Entry[] =>
   items.map((a) => ({ ...a, source: { id: feed.id, name: feed.name, site: feed.site }, feedUrl: feed.url }));
 
+/** The feeds' function never sends a date more than this far ahead of the clock (a time-zone slip at most); an older cache or another backend might. */
+const MAX_FUTURE_MS = 26 * HOUR;
+
+/**
+ * When a story counts as published, for ordering: its date; a little in the future (clock or time-zone slop) counts as now; far in
+ * the future (a scheduled post, a typo in the year) or no date at all counts as a week old, so it can't sit at the top for days.
+ */
 const timeOf = (e: { publishedAt: string | null }, now: number): number => {
   const t = e.publishedAt ? Date.parse(e.publishedAt) : Number.NaN;
-  return Number.isNaN(t) ? now - 7 * 24 * HOUR : Math.min(t, now);
+  return Number.isNaN(t) || t > now + MAX_FUTURE_MS ? now - 7 * 24 * HOUR : Math.min(t, now);
 };
+
+/**
+ * The date to show next to a story, as a timestamp, or null when it has none worth showing: invalid, or so far in the future that
+ * it isn't a publication date. A date a little ahead of the clock is shown as now.
+ */
+export function displayTime(publishedAt: string | null, now = Date.now()): number | null {
+  const t = publishedAt ? Date.parse(publishedAt) : Number.NaN;
+  if (Number.isNaN(t) || t > now + MAX_FUTURE_MS) return null;
+  return Math.min(t, now);
+}
 
 /** How far each further story from the same source is pushed back, so one prolific feed can't fill the page. */
 export const DIVERSITY_MS = 45 * 60_000;
+
+/**
+ * A headline reduced to its words — "Fed holds rates steady" and “Fed holds rates steady.” give the same key — or '' when it is too
+ * short or too generic to say two stories are one ("Weekly roundup").
+ */
+export function titleKey(title: string): string {
+  const words = title
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
+  return words.length >= 25 && words.split(' ').length >= 4 ? words : '';
+}
+
+/** Of two copies of one story, the one worth showing: with a picture, then with more text. */
+const betterCopy = (a: Entry, b: Entry): boolean => (!!a.image !== !!b.image ? !!a.image : a.words > b.words);
+
+/** The same story twice: the same address, or the same headline from two places within three days of each other (wire stories, cross-posts). */
+function dedupe(entries: readonly Entry[], now: number): Entry[] {
+  const ids = new Set<string>();
+  const byTitle = new Map<string, number>();
+  const kept: Entry[] = [];
+  for (const e of entries) {
+    if (ids.has(e.id)) continue;
+    ids.add(e.id);
+    const key = titleKey(e.title);
+    const at = key ? byTitle.get(key) : undefined;
+    const twin = at === undefined ? undefined : kept[at];
+    if (twin && Math.abs(timeOf(twin, now) - timeOf(e, now)) < 72 * HOUR) {
+      if (at !== undefined && betterCopy(e, twin)) kept[at] = e;
+      continue;
+    }
+    if (key) byTitle.set(key, kept.length);
+    kept.push(e);
+  }
+  return kept;
+}
 
 /**
  * One list from many feeds: newest first, with each source's n-th story treated as n × 45 minutes older than it really is
  * (so the page interleaves publishers instead of showing 25 stories from the one that posts most), duplicates removed.
  */
 export function rankEntries(entries: readonly Entry[], now = Date.now()): Entry[] {
-  const seen = new Set<string>();
   const perSource = new Map<string, Entry[]>();
-  for (const e of entries) {
-    if (seen.has(e.id)) continue;
-    seen.add(e.id);
+  for (const e of dedupe(entries, now)) {
     const list = perSource.get(e.source.id);
     if (list) list.push(e);
     else perSource.set(e.source.id, [e]);
@@ -279,7 +350,7 @@ export function feedIdFor(url: string): string {
   return `custom-${(h >>> 0).toString(36)}`;
 }
 
-/** What went wrong when a feed couldn't be loaded, in words. */
+/** What went wrong when a feed couldn't be loaded, in words ("Add a feed" shows these). */
 export function describeFeedFailure(reason: string): string {
   switch (reason) {
     case 'not_a_feed':
@@ -295,8 +366,56 @@ export function describeFeedFailure(reason: string): string {
       return 'That address can’t be used.';
     case 'too_many_redirects':
       return 'That address keeps redirecting.';
+    case 'timeout':
+      return 'That site took too long to answer. Try again in a moment.';
+    case 'server_error':
+      return 'That site is having trouble right now. Try again in a moment.';
     default:
       return 'That site didn’t answer. Try again in a moment.';
+  }
+}
+
+/** The same, as a few words for a list of sources that didn't load ("NPR News — didn’t answer"). */
+export function shortFailure(reason: string): string {
+  switch (reason) {
+    case 'not_a_feed':
+      return 'isn’t a feed any more';
+    case 'empty':
+      return 'has no stories';
+    case 'not_found':
+      return 'feed address not found';
+    case 'refused':
+      return 'wouldn’t let pact read it';
+    case 'blocked':
+    case 'invalid_url':
+      return 'address can’t be used';
+    case 'too_many_redirects':
+      return 'keeps redirecting';
+    case 'timeout':
+      return 'took too long';
+    case 'server_error':
+      return 'site error';
+    case 'rate_limited':
+      return 'too many refreshes — try again in a minute';
+    case 'offline':
+      return 'you appear to be offline';
+    case 'unauthorized':
+      return 'sign in again to load it';
+    default:
+      return 'didn’t answer';
+  }
+}
+
+/** Reasons that describe a whole request failing (the function or the connection), not one feed — the page says those once, not per source. */
+export const REQUEST_LEVEL_REASONS: readonly string[] = ['offline', 'unauthorized', 'rate_limited', 'unavailable'];
+
+/** A language code as people write it in their own language: "de" → "Deutsch", "es" → "Español". */
+export function languageName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: 'language' }).of(code);
+    return name && name !== code ? name.charAt(0).toLocaleUpperCase(code) + name.slice(1) : code.toUpperCase();
+  } catch {
+    return code.toUpperCase();
   }
 }
 
@@ -356,6 +475,8 @@ export type DiscoverData = {
   read: string[];
   density: Density;
   topic: View;
+  /** Which language the page shows: every one ('all') or one code ("en"). Only offered when a view has stories in more than one. */
+  language: string;
 };
 
 /** Persisted data is just JSON in localStorage (or a backup file): coerce every field, drop what doesn't fit, enforce the caps. Fields missing from `raw` are left out. */
@@ -363,9 +484,7 @@ export function sanitizeDiscoverData(raw: unknown): Partial<DiscoverData> {
   if (typeof raw !== 'object' || raw === null) return {};
   const r = raw as Record<string, unknown>;
   const out: Partial<DiscoverData> = {};
-  if (Array.isArray(r.followedSources)) out.followedSources = strings(r.followedSources, FOLLOW_CAP);
   if (Array.isArray(r.followedTopics)) out.followedTopics = capList(r.followedTopics.filter(isTopicId), (t) => t, 12);
-  if (Array.isArray(r.hiddenSources)) out.hiddenSources = strings(r.hiddenSources, FOLLOW_CAP);
   if (Array.isArray(r.read)) out.read = strings(r.read, READ_CAP, 40);
   if (Array.isArray(r.customFeeds)) {
     const feeds: CustomFeed[] = [];
@@ -381,6 +500,10 @@ export function sanitizeDiscoverData(raw: unknown): Partial<DiscoverData> {
     }
     out.customFeeds = capList(feeds, (c) => c.id, CUSTOM_FEED_CAP);
   }
+  // Sources the catalog no longer has (it is curated and changes between versions) are forgotten instead of counting forever.
+  const exists = (id: string) => Object.hasOwn(SOURCE_BY_ID, id) || (out.customFeeds ? out.customFeeds.some((c) => c.id === id) : id.startsWith('custom-'));
+  if (Array.isArray(r.followedSources)) out.followedSources = strings(r.followedSources, FOLLOW_CAP).filter(exists);
+  if (Array.isArray(r.hiddenSources)) out.hiddenSources = strings(r.hiddenSources, FOLLOW_CAP).filter(exists);
   if (Array.isArray(r.saved)) {
     const saved = r.saved.map(toSavedArticle).filter((s): s is SavedArticle => s !== null);
     out.saved = capList(
@@ -391,5 +514,6 @@ export function sanitizeDiscoverData(raw: unknown): Partial<DiscoverData> {
   }
   if (r.density === 'grid' || r.density === 'list') out.density = r.density;
   if (r.topic === 'foryou' || r.topic === 'saved' || isTopicId(r.topic)) out.topic = r.topic;
+  if (typeof r.language === 'string' && /^(?:all|[a-z]{2,3})$/.test(r.language)) out.language = r.language;
   return out;
 }

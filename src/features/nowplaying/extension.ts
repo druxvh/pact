@@ -3,6 +3,7 @@
  * (the dev server, the harness pages), where there are no extension permissions or storage areas.
  */
 import { browser } from 'wxt/browser';
+import { CONSENT, withConsent } from '@/lib/dataConsent';
 import { isExtension } from '@/lib/ext';
 import { CONFIG_KEY, CURRENT_KEY, type LocalNow, type NowPlayingConfig, parseConfig, parseCurrent } from './protocol';
 import { MUSIC_MATCH_PATTERNS } from './sources';
@@ -11,13 +12,15 @@ import { MUSIC_MATCH_PATTERNS } from './sources';
 export const canDetect: boolean = isExtension && typeof browser?.permissions?.request === 'function';
 
 const patterns = [...MUSIC_MATCH_PATTERNS];
+/** The player pages — and, on Firefox, the person's OK to share the track (its data-collection switch), asked for in the same prompt. */
+const wanted = () => withConsent({ origins: patterns }, CONSENT.nowPlaying);
 const sessionArea = () => (browser.storage as { session?: typeof browser.storage.local }).session ?? browser.storage.local;
 
 /** Has the browser granted the player pages right now? */
 export async function hasMusicAccess(): Promise<boolean> {
   if (!canDetect) return false;
   try {
-    return await browser.permissions.contains({ origins: patterns });
+    return await browser.permissions.contains(wanted());
   } catch {
     return false;
   }
@@ -29,14 +32,14 @@ export async function hasMusicAccess(): Promise<boolean> {
  */
 export function requestMusicAccess(): Promise<boolean> {
   if (!canDetect) return Promise.resolve(false);
-  return browser.permissions.request({ origins: patterns }).catch(() => false);
+  return browser.permissions.request(wanted()).catch(() => false);
 }
 
 /** Give the permission back (turning the feature off). */
 export async function dropMusicAccess(): Promise<void> {
   if (!canDetect) return;
   try {
-    await browser.permissions.remove({ origins: patterns });
+    await browser.permissions.remove({ origins: patterns }); // the data-collection switch is the person's to keep or clear in about:addons
   } catch {
     /* already gone */
   }

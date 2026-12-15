@@ -23,7 +23,10 @@
 export const PROTOCOL_VERSION = 3;
 
 export const LIMITS = {
-  name: 24,
+  /** A pact display name is at most 40 characters (the database says so) — a name is never cut shorter in a party. */
+  name: 40,
+  /** `profiles.username`: 3–20 of a–z, 0–9, `_`. */
+  username: 20,
   chat: 500,
   title: 120,
   emoji: 16,
@@ -45,7 +48,7 @@ export const WIRE = {
   serverBytes: 192 * 1024,
   /** What the hub aims for when it builds a `state` for a joiner (oldest chat is dropped first). */
   stateBytes: 128 * 1024,
-  /** Presence payload: a handful of {id, name} pairs. */
+  /** Presence payload: a handful of peers (an id, a name, a @username and a picture path each). */
   presenceBytes: 8 * 1024,
 } as const;
 
@@ -53,7 +56,15 @@ export const topicFor = (room: string) => `party:${room}`;
 
 // ── shared data shapes ───────────────────────────────────────────────────────
 
-export type PeerInfo = { id: string; name: string };
+/**
+ * How a member appears in a room: their pact account's public identity — taken from the signed-in profile, never typed per party.
+ * `avatar` is the object PATH of the profile picture in this project's public `avatars` bucket (`<user id>/<random>.webp`), never
+ * a URL: whoever receives it builds the address itself, and only ever for that bucket (see `cleanAvatar` / `avatarSrc`), so a
+ * member can't make the others' browsers fetch something from a server it controls.
+ */
+export type Identity = { name: string; username?: string; avatar?: string };
+
+export type PeerInfo = { id: string } & Identity;
 
 export type QueueItem = {
   id: string;
@@ -71,6 +82,9 @@ export type ChatMessage = {
   id: string;
   peerId: string;
   name: string;
+  /** The sender's @username and picture, as the room knew them when it was sent — so they still show once that person has left. */
+  username?: string;
+  avatar?: string;
   text: string;
   at: number;
 };
@@ -117,7 +131,7 @@ export type ConnectionMode = 'local' | 'connecting' | 'live' | 'reconnecting' | 
 export type LinkReason =
   /** This build has no Supabase project configured. */
   | 'unconfigured'
-  /** Not signed in to pact: live parties need an account. */
+  /** Not signed in to pact (a party needs the account — this is only seen if the session ends while a party is open). */
   | 'signed-out'
   /** The server refused the channel (not signed in properly, or the project's Realtime policies aren't applied). */
   | 'denied'
@@ -131,7 +145,8 @@ export type LinkStatus = { mode: ConnectionMode; reason?: LinkReason; message?: 
 export type ContentToBackground =
   /** A content script just loaded. If its tab is in a party, the background re-sends `joined`. */
   | { type: 'vibeparty:hello' }
-  | { type: 'vibeparty:join'; room: string; name: string }
+  /** Join (or start) a room. Who you are comes from the signed-in account, which only the party host can vouch for — never from this message. */
+  | { type: 'vibeparty:join'; room: string }
   | { type: 'vibeparty:leave' }
   | { type: 'vibeparty:media'; ev: MediaEventName; mediaTime: number; playing: boolean; videoId: string | null }
   /** "Tell me where the room's video is" — after an ad, or once the player has loaded. */
@@ -142,14 +157,29 @@ export type ContentToBackground =
   | { type: 'vibeparty:queue:vote'; id: string }
   | { type: 'vibeparty:queue:remove'; id: string }
   /** Keep-alive; also re-joins if the background lost its state. */
-  | { type: 'vibeparty:ping'; room: string; name: string }
+  | { type: 'vibeparty:ping'; room: string }
   /** "Try the connection again now" (the panel's Retry button). */
   | { type: 'vibeparty:retry' }
-  /** Open pact's own page (to sign in) — content scripts can't open extension pages themselves. */
-  | { type: 'vibeparty:open-pact' };
+  /**
+   * Open pact's own page — content scripts can't open extension pages themselves. Without a room it opens VibeParty (where the
+   * sign-in prompt is); with one, VibeParty opens with that room's code filled in so an invite can be sent from there.
+   */
+  | { type: 'vibeparty:open-pact'; room?: string };
+
+/** Why the host answered a join with "no" (and what the panel should offer instead). */
+export type JoinRefusal = 'signed-out' | 'invalid-room' | 'full';
+
+/** What a join / open was for: `start` = this tab made the room (its video's position goes into it), `join` = it joined one that exists. */
+export type JoinIntent = 'start' | 'join';
 
 export type BackgroundToContent =
-  | ({ type: 'vibeparty:joined'; state: RoomState; selfId: string } & LinkStatus)
+  | ({
+      type: 'vibeparty:joined';
+      state: RoomState;
+      selfId: string;
+      /** Set only on the first `joined` after someone asked for this tab to start / join a party (the toolbar popup, pact's page): show the panel. */
+      intent?: JoinIntent;
+    } & LinkStatus)
   | { type: 'vibeparty:left' }
   | { type: 'vibeparty:media'; from: string | null; media: MediaSnapshot }
   | { type: 'vibeparty:chat'; message: ChatMessage }
@@ -157,15 +187,38 @@ export type BackgroundToContent =
   | { type: 'vibeparty:queue'; items: QueueItem[] }
   | { type: 'vibeparty:presence'; peers: PeerInfo[] }
   | ({ type: 'vibeparty:status'; room: string | null } & LinkStatus)
-  | { type: 'vibeparty:error'; message: string }
+  | { type: 'vibeparty:error'; message: string; code?: JoinRefusal }
+  /** Show the panel (un-minimize it) — the toolbar popup's "Open panel". */
+  | { type: 'vibeparty:reveal' }
   /** Background → tab: "is your content script alive?" (used before deciding to reload a YouTube tab). */
   | { type: 'vibeparty:probe' };
 
 // ── pact page ⇄ background ───────────────────────────────────────────────────
 
-export type AppToBackground = { type: 'vibeparty:app-status' } | { type: 'vibeparty:open'; room: string; name: string } | { type: 'vibeparty:retry' };
+export type AppToBackground =
+  | { type: 'vibeparty:app-status' }
+  /**
+   * Join `room` in a YouTube tab. With a `tabId` (the toolbar popup: the tab it is showing) exactly that tab is used and the panel
+   * opens over it; without one pact's page gets a YouTube tab found or opened for it.
+   */
+  | { type: 'vibeparty:open'; room: string; tabId?: number; intent?: JoinIntent }
+  | { type: 'vibeparty:retry' }
+  /** "Is this tab in a party, and who is in it?" (the toolbar popup). */
+  | { type: 'vibeparty:tab-status'; tabId: number }
+  /** The popup's "Open panel" / "Leave" for a tab. */
+  | { type: 'vibeparty:tab-reveal'; tabId: number }
+  | { type: 'vibeparty:tab-leave'; tabId: number };
 
-export type AppRoomStatus = { room: string; peers: number; queue: number; playing: boolean } & LinkStatus;
+export type AppRoomStatus = {
+  room: string;
+  peers: number;
+  /** Who is in it (what the room's roster says — each YouTube tab in a party is one entry). */
+  members: PeerInfo[];
+  /** The browser tabs of this browser that are in it (so "go to it" can focus one instead of moving another tab into the room). */
+  tabs: number[];
+  queue: number;
+  playing: boolean;
+} & LinkStatus;
 
 export type AppStatus = {
   /** False when no host is running (no party has been started): `online` / `reason` are then unknown — pact's page knows its own sign-in state. */
@@ -178,7 +231,11 @@ export type AppStatus = {
   rooms: AppRoomStatus[];
 };
 
-export type OpenResult = { ok: true; reusedTab: boolean } | { ok: false; error: string };
+export type OpenResult = { ok: true; reusedTab: boolean } | { ok: false; error: string; reason?: JoinRefusal | 'unavailable' };
+
+/** The party a YouTube tab is in, as the host has it. */
+export type TabParty = { room: string; peers: PeerInfo[] } & LinkStatus;
+export type TabStatus = { party: TabParty | null };
 
 // ── background ⇄ party host ──────────────────────────────────────────────────
 // The party host is the long-lived extension page that owns the controller and the Realtime connection (an offscreen
@@ -188,9 +245,12 @@ export type OpenResult = { ok: true; reusedTab: boolean } | { ok: false; error: 
 export type HostCommand =
   | { type: 'vibeparty-host:content'; tabId: number; message: unknown }
   | { type: 'vibeparty-host:tab-closed'; tabId: number }
-  | { type: 'vibeparty-host:join-tab'; tabId: number; room: string; name: string }
-  | { type: 'vibeparty-host:expect-tab'; tabId: number; room: string; name: string }
+  | { type: 'vibeparty-host:join-tab'; tabId: number; room: string; intent?: JoinIntent }
+  | { type: 'vibeparty-host:expect-tab'; tabId: number; room: string; intent?: JoinIntent }
   | { type: 'vibeparty-host:status' }
+  | { type: 'vibeparty-host:tab-status'; tabId: number }
+  /** "Who would you join as?" — the host is the source of truth for the signed-in account. `null` = signed out. */
+  | { type: 'vibeparty-host:identity' }
   | { type: 'vibeparty-host:retry' }
   | { type: 'vibeparty-host:ping' };
 
@@ -202,7 +262,7 @@ export type HostEvent =
 // ── party host ⇄ the room (Realtime broadcast + presence) ────────────────────
 
 export type ClientMessage =
-  | { t: 'join'; room: string; peerId: string; name: string }
+  | ({ t: 'join'; room: string; peerId: string } & Identity)
   | { t: 'leave'; room: string; peerId: string }
   | { t: 'media'; room: string; peerId: string; ev: MediaEventName; mediaTime: number; playing: boolean; videoId: string | null }
   | { t: 'chat'; room: string; peerId: string; id: string; text: string; at: number }
@@ -232,8 +292,18 @@ export type PresenceMeta = {
 
 // ── storage keys ─────────────────────────────────────────────────────────────
 
-/** Display name shared by the pact page and the YouTube overlay (the overlay can't read pact's localStorage). chrome.storage.local. */
-export const VIBEPARTY_NAME_KEY = 'vibeparty:name';
+/**
+ * Who is signed in, for the YouTube panel and the toolbar popup (neither can read pact's localStorage): the account's display name,
+ * @username and picture path, written by pact's pages (features/party/identitySync.ts) and removed on sign-out. chrome.storage.local.
+ * It is only a hint for what to show — joining always asks the party host, which checks the real session.
+ */
+export const VIBEPARTY_IDENTITY_KEY = 'vibeparty:identity';
+/** The same record in the extension origin's localStorage, where the party host (an offscreen page with no `chrome.storage`) can read it. */
+export const VIBEPARTY_IDENTITY_MIRROR_KEY = 'pact-party-identity';
+/** The name field VibeParty used to have (chrome.storage.local). Names come from the account now; the old value is removed. */
+export const VIBEPARTY_LEGACY_NAME_KEY = 'vibeparty:name';
+/** A room code on its way from the YouTube panel to pact's VibeParty page (`{ room, at }`, chrome.storage.local) — kept out of the address bar. */
+export const VIBEPARTY_HANDOFF_KEY = 'vibeparty:handoff';
 /** The host's stable identity (localStorage of the extension origin): lets a reconnecting browser reclaim its place in a room. */
 export const VIBEPARTY_CLIENT_KEY = 'pact-party-client';
 /** The host's persisted controller state (localStorage of the extension origin): tabs keep their peer ids if the host restarts. */

@@ -11,6 +11,7 @@
  *   • demo people (ids that aren't account ids) are served from `demo.ts`, never from the network.
  */
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import { visiblePoll } from '@/lib/visiblePoll';
 import { isUserId, type NowPlayingApi, type RemoteRow, type RowEvent } from './api';
 import { DEMO_LISTENING } from './demo';
 import type { Track } from './track';
@@ -20,7 +21,8 @@ export const TTL_MS = 120_000;
 const SWEEP_MS = 10_000;
 const POLL_MS = 45_000;
 const SETTLE_MS = 250;
-const REFRESH_GAP_MS = 5000;
+/** Coming back to the page re-reads the rows, but not more often than this. */
+const REFRESH_GAP_MS = 30_000;
 /** Realtime's filter takes at most 100 values, and so does the database function. */
 export const MAX_WATCHED = 100;
 
@@ -49,10 +51,8 @@ export function createNowPlayingStore(
     let unsubscribe: (() => void) | null = null;
     let subscribedKey = '';
     let settle: ReturnType<typeof setTimeout> | undefined;
-    let sweep: ReturnType<typeof setInterval> | undefined;
-    let poll: ReturnType<typeof setInterval> | undefined;
-    let lastRefresh = 0;
-    let removeListeners: (() => void) | null = null;
+    let stopSweep: (() => void) | null = null;
+    let stopPoll: (() => void) | null = null;
     /** Bumped by `reset`, so an answer that arrives after it is thrown away. */
     let epoch = 0;
     let unavailableUntil = 0;
@@ -78,7 +78,6 @@ export function createNowPlayingStore(
     const refresh = async (wanted: string[]) => {
       const api = getApi();
       if (!api || wanted.length === 0 || now() < unavailableUntil) return;
-      lastRefresh = now();
       const mine = epoch;
       let found: RemoteRow[];
       try {
@@ -102,14 +101,12 @@ export function createNowPlayingStore(
 
     const stop = () => {
       clearTimeout(settle);
-      clearInterval(sweep);
-      clearInterval(poll);
-      sweep = poll = undefined;
+      stopSweep?.();
+      stopPoll?.();
+      stopSweep = stopPoll = null;
       unsubscribe?.();
       unsubscribe = null;
       subscribedKey = '';
-      removeListeners?.();
-      removeListeners = null;
     };
 
     const sync = () => {
@@ -124,31 +121,22 @@ export function createNowPlayingStore(
       if (key !== subscribedKey) {
         const previous = new Set(subscribedKey.split(',').filter(Boolean));
         unsubscribe?.();
-        unsubscribe = api.subscribe(wanted, apply);
+        unsubscribe = api.subscribe(wanted, apply, () => void refresh(ids()));
         subscribedKey = key;
         const added = wanted.filter((id) => !previous.has(id));
         if (added.length > 0) void refresh(added);
       }
-      sweep ??= setInterval(() => {
-        const t = now();
-        const expired = Object.entries(get().rows).filter(([id, r]) => isUserId(id) && r.expiresAt <= t);
-        if (expired.length > 0) putRows(Object.fromEntries(expired.map(([id]) => [id, null])));
-      }, SWEEP_MS);
-      poll ??= setInterval(() => {
-        if (visible()) void refresh(ids());
-      }, POLL_MS);
-      if (!removeListeners && typeof document !== 'undefined') {
-        // Coming back to the page: catch up on whatever Realtime missed while it was in the background.
-        const back = () => {
-          if (visible() && now() - lastRefresh >= REFRESH_GAP_MS) void refresh(ids());
-        };
-        document.addEventListener('visibilitychange', back);
-        window.addEventListener('focus', back);
-        removeListeners = () => {
-          document.removeEventListener('visibilitychange', back);
-          window.removeEventListener('focus', back);
-        };
-      }
+      // Nothing here runs while the page is hidden; coming back sweeps at once and re-reads (below).
+      stopSweep ??= visiblePoll(
+        () => {
+          const t = now();
+          const expired = Object.entries(get().rows).filter(([id, r]) => isUserId(id) && r.expiresAt <= t);
+          if (expired.length > 0) putRows(Object.fromEntries(expired.map(([id]) => [id, null])));
+        },
+        SWEEP_MS,
+        { resumeAfterMs: 0, visible },
+      );
+      stopPoll ??= visiblePoll(() => refresh(ids()), POLL_MS, { resumeAfterMs: REFRESH_GAP_MS, visible });
     };
 
     const schedule = () => {

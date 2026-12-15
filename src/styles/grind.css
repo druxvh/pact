@@ -1,0 +1,1494 @@
+/* ───────────────────────────── Style: Grind ─────────────────────────────
+   For the person who is fully locked in. Raw, loud and brutally functional: industrial print, not an interface mood — a Swiss grid,
+   shop-floor signage, a time-card clock. Ink black and bone paper, ONE loud colour (safety yellow) and one signal colour kept for
+   danger and overdue (hazard vermilion). No gradients, no glows, no blur, no soft shadows, no pastels, no sparkles.
+
+   What it is made of:
+     1. Ink (#0b0b0b) and bone (#ece8dc), the same two things inverted: dark is black surfaces with bone text and frames, light is
+        bone paper with black text and frames. Yellow blocks with black text are the selected / primary thing in dark; in light the
+        block is black with a yellow legend.
+     2. Square corners everywhere (the bundle sets roundness "none"; round things — avatars, dots, the switch — are squared here), 2px
+        solid frames, hard 4px offset shadows with no blur, and a 1px graph-paper grid on the page.
+     3. Type: Big Shoulders Stencil (condensed Chicago signage, cut as a stencil) for the clock, the timer digits, page titles and big
+        numbers; Archivo (a blunt Swiss grotesque) for everything you read; IBM Plex Mono for data. Labels are bold capitals with
+        tight tracking, and numerals are tabular everywhere.
+     4. Buttons are labelled physical keys — a frame, a hard shadow, and pressed = 2px translate. Fields are boxed with a heavy
+        bottom edge; the focus is a heavy underline.
+     5. Hazard tape (45° yellow / black) ONLY where it means something: an overdue task, a destructive confirm, a timer in its last
+        minute. Nothing else is striped.
+     6. Features that are real, not decoration: the day-burn strip under the Home clock (features/home/GrindDayBar), the Day Grid
+        wallpaper (features/stylewall/scenes/daygrid), the segmented focus bar (features/timer/GrindFocusBar).
+
+   Keyed on <html data-style="grind"> (written by lib/appearance/apply.ts and public/theme-init.js); nothing here applies to the other
+   styles. The bundle (accent #F5C400, Archivo + IBM Plex Mono, roundness none) is applied by the appearance store, so the accent still
+   flows through the normal accent pipeline: `--brand` is the fill, `--brand-foreground` the ink on it. In light mode the accent as
+   TEXT is ink (never yellow on bone), so `--brand-text` is overridden below. Rename the style in lib/appearance/themeStyle.ts.
+
+   Specificity: the accent pipeline writes `html:root{…}` / `html.dark{…}` (0,1,1) after this file; anything here that must beat it
+   uses `html[data-style='grind']:root` / `html.dark[data-style='grind']` (0,2,1). Unlayered CSS also beats Tailwind's `@layer
+   utilities`, which is how the rules below override a utility class without !important.
+
+   Motion: this style adds none of its own beyond the 2px key press, a skeleton slab that blinks (a hard on / off, never a shimmer) and the
+   wallpaper's blinking minute; the clock colon's pulse is switched off, and the blink, the spin and the pulse are stilled under "Reduced"
+   in Settings (the OS setting is handled in globals.css). */
+
+/* ───── Palette: ink and bone, one yellow, one vermilion ───── */
+html[data-style='grind']:root {
+  --background: #ece8dc;
+  --foreground: #0b0b0b;
+  --card: #f6f3ea;
+  --card-foreground: #0b0b0b;
+  --popover: #fbf9f2;
+  --popover-foreground: #0b0b0b;
+  --muted: #e1ddcf;
+  --muted-foreground: #4a4943;
+  --subtle-foreground: #55544c;
+  --secondary: #d8d3c2;
+  --secondary-foreground: #0b0b0b;
+  --accent: rgb(11 11 11 / 8%);
+  --accent-foreground: #0b0b0b;
+  --border: rgb(11 11 11 / 34%);
+  --input: #0b0b0b;
+  --scrollbar-thumb: #3b3a35;
+
+  /* The soft tint is a highlighter stroke; ink text on it (the accent as text is ink on bone, see below) stays ≥ 12:1 for the yellow. */
+  --brand-soft: color-mix(in oklab, var(--brand) 42%, transparent);
+
+  /* ink: frames, hard shadows, solid rules, text on a bone block. paper: what a block of ink is lettered in. */
+  --gr-ink: #0b0b0b;
+  --gr-paper: #f6f3ea;
+  --gr-shadow: #0b0b0b;
+  --gr-focus: #0b0b0b;
+  /* the selected / primary block: a black key with a yellow legend (the legend is the accent, lightened if a dark one was picked) */
+  --gr-block: #0b0b0b;
+  --gr-block-ink: oklch(from var(--brand) max(l, 0.84) c h);
+  /* a black key's shadow would only make it a bigger black blob, so on bone it casts the loud colour */
+  --gr-key-shadow: var(--brand);
+  /* the head of a burn (the hour you are in, the minute you are in): the loud colour on ink, bone on black */
+  --gr-head: var(--brand);
+  /* hazard tape: yellow and black, the same in both themes (it is a safety colour, not a theme colour) */
+  --gr-hazard: #f5c400;
+  --gr-hazard-ink: #0b0b0b;
+  --gr-stripes: repeating-linear-gradient(-45deg, var(--gr-hazard) 0 7px, var(--gr-hazard-ink) 7px 14px);
+  /* the page's graph paper */
+  --gr-grid: rgb(11 11 11 / 7%);
+  --gr-grid-major: rgb(11 11 11 / 13%);
+
+  /* One signal colour, kept for danger and overdue; "good" is plain ink, there is no green. */
+  --destructive: #ff4b1f;
+  --destructive-foreground: #0b0b0b;
+  --destructive-text: #a51e0a;
+  --destructive-soft: rgb(255 75 31 / 22%);
+  --success: #0b0b0b;
+  --success-text: #0b0b0b;
+  --success-soft: rgb(11 11 11 / 8%);
+  --warning: #f5c400;
+  --warning-text: #0b0b0b;
+  --warning-soft: rgb(245 196 0 / 42%);
+
+  /* Printed: nothing blurs. `0 0 #0000` stays valid inside a shadow list. Cards get their hard shadow in the rules below. */
+  --elev-1: 0 0 #0000;
+  --elev-2: 3px 3px 0 var(--gr-shadow);
+  --elev-3: 4px 4px 0 var(--gr-shadow);
+  --elev-pop: 4px 4px 0 var(--gr-shadow);
+  --elev-brand: 4px 4px 0 var(--gr-shadow);
+  --ambient-1: transparent;
+  --ambient-2: transparent;
+
+  /* How much of the wallpaper the page lets through its cards: none. The wallpaper is the page; a card is a card. */
+  --sw-card: 100%;
+  --sw-blur: 0px;
+  --sw-scrim: 0.3;
+  --sw-scrim-edge: 0;
+}
+
+/* The accent as TEXT on bone is ink (yellow on bone is 1.3:1), and so is the focus ring. They are NOT in the :root block above on purpose: that would
+   out-rank the accent pipeline's own `html.dark` values too, and on black they are the pipeline's (yellow, adapted to this style's surfaces). */
+html[data-style='grind']:root:not(.dark) {
+  --brand-text: #0b0b0b;
+  --ring: #0b0b0b;
+}
+
+html.dark[data-style='grind'] {
+  --background: #0b0b0b;
+  --foreground: #efece2;
+  --card: #141413;
+  --card-foreground: #efece2;
+  --popover: #1b1b19;
+  --popover-foreground: #efece2;
+  --muted: #1d1d1b;
+  --muted-foreground: #b4b0a3;
+  --subtle-foreground: #a09c90;
+  --secondary: #272724;
+  --secondary-foreground: #efece2;
+  --accent: rgb(239 236 226 / 10%);
+  --accent-foreground: #efece2;
+  --border: rgb(239 236 226 / 30%);
+  --input: #efece2;
+  --scrollbar-thumb: #85827a;
+
+  /* On black the accent's own text colour (--brand-text, adapted by the accent pipeline to THIS style's surfaces) and ring are left to the
+     pipeline: yellow for the bundle's accent, whatever was picked after it. */
+  --brand-soft: color-mix(in oklab, var(--brand) 8%, transparent);
+
+  --gr-ink: #efece2;
+  --gr-paper: #0b0b0b;
+  --gr-shadow: #6f6d63;
+  --gr-focus: var(--brand);
+  /* …and the block is the accent itself with black lettering */
+  --gr-block: var(--brand);
+  --gr-block-ink: var(--brand-foreground);
+  --gr-key-shadow: var(--gr-shadow);
+  --gr-head: #efece2;
+  --gr-grid: rgb(239 236 226 / 6%);
+  --gr-grid-major: rgb(239 236 226 / 11%);
+
+  --destructive: #ff4b1f;
+  --destructive-foreground: #0b0b0b;
+  --destructive-text: #ff7a57;
+  --destructive-soft: rgb(255 75 31 / 20%);
+  --success: #efece2;
+  --success-text: #efece2;
+  --success-soft: rgb(239 236 226 / 10%);
+  --warning: #f5c400;
+  --warning-text: #f5c400;
+  --warning-soft: rgb(245 196 0 / 16%);
+
+  --elev-1: 0 0 #0000;
+  --elev-2: 3px 3px 0 var(--gr-shadow);
+  --elev-3: 4px 4px 0 var(--gr-shadow);
+  --elev-pop: 4px 4px 0 var(--gr-shadow);
+  --elev-brand: 4px 4px 0 var(--gr-shadow);
+  --ambient-1: transparent;
+  --ambient-2: transparent;
+}
+
+/* ───── Page: graph paper (a wallpaper — the style's own Day Grid, or one you chose — replaces it) ───── */
+html[data-style='grind'] .bg-ambient,
+html[data-style='grind'] .bg-dots,
+html[data-style='grind'] [data-glow] {
+  display: none;
+}
+html[data-style='grind']:not([data-wallpaper]) body {
+  background-image:
+    linear-gradient(var(--gr-grid-major) 1px, transparent 1px), linear-gradient(90deg, var(--gr-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--gr-grid) 1px, transparent 1px), linear-gradient(90deg, var(--gr-grid) 1px, transparent 1px);
+  background-size: 96px 96px, 96px 96px, 24px 24px, 24px 24px;
+}
+
+/* No blur and no glass anywhere: what floats is a plain sheet of the page colour. */
+html[data-style='grind'] [class*='backdrop-blur'],
+html[data-style='grind'] .surface-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-style='grind'] .surface-glass {
+  background: var(--background);
+}
+html[data-style='grind'] [class*='drop-shadow'] {
+  filter: none;
+}
+/* the modal scrim is a flat veil of ink, not a blur */
+html[data-style='grind'] [class*='fixed'][class*='inset-0'][class*='bg-black/'] {
+  background-color: rgb(11 11 11 / 72%);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ───── Selection: a yellow highlighter stroke; focus: a heavy bar ───── */
+html[data-style='grind'] ::selection {
+  background: var(--brand);
+  color: var(--brand-foreground);
+}
+html[data-style='grind'] :focus-visible {
+  outline: 3px solid var(--gr-focus);
+  outline-offset: 3px;
+}
+/* a field (and the select's trigger) takes a heavy underline instead of a ring: the box stays, a bar grows under it */
+html[data-style='grind']
+  :is(input, textarea, select, [role='combobox']):not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):focus-visible {
+  outline: none;
+  box-shadow: 0 5px 0 0 var(--gr-focus);
+}
+html[data-style='grind'] :is(input, textarea)[class*='bg-transparent']:focus-visible {
+  box-shadow: none;
+}
+html[data-style='grind'] :is(form, div)[class*='focus-within:border-ring']:focus-within {
+  border-color: var(--gr-ink);
+  box-shadow: 0 5px 0 0 var(--gr-focus);
+}
+
+/* ───── Scrollbars: a slab of ink ───── */
+html[data-style='grind'] * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+@supports selector(::-webkit-scrollbar) {
+  html[data-style='grind'] * {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  html[data-style='grind'] *::-webkit-scrollbar {
+    width: 9px;
+    height: 9px;
+    background: transparent;
+  }
+  html[data-style='grind'] *::-webkit-scrollbar-track {
+    background: transparent;
+    border-left: 1px solid var(--border);
+  }
+  html[data-style='grind'] *::-webkit-scrollbar-thumb {
+    background-color: var(--scrollbar-thumb);
+    border: 2px solid var(--background);
+  }
+  html[data-style='grind'] *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  html[data-style='grind'] .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ───── Type ─────
+   The face that shouts: Big Shoulders Stencil. Hooks: [data-display] (the Home clock, the timer digits), page titles, dialog titles, big numbers. */
+html[data-style='grind'] {
+  --gr-display: var(--pact-font-display, 'Big Shoulders Stencil Display Variable', Impact, 'Arial Narrow Bold', sans-serif);
+}
+html[data-style='grind'] body {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+html[data-style='grind'] [data-display] {
+  font-family: var(--gr-display);
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: normal;
+  text-transform: uppercase;
+}
+/* The stencil's digits are proportional (a 1 is half the width of a 0), so every digit of a clock sits in a fixed cell
+   (features/home/GrindDigits for Home, AnimatedDigits' own slots for the timer) and the clock never shifts as the minutes turn. */
+html[data-style='grind'] [data-display] [data-cell] {
+  display: inline-block;
+  width: 0.5em;
+  text-align: center;
+}
+/* the colon is a stack of two squares in the accent, not a glyph; it stays steady (a blink belongs to the wallpaper's minute) */
+html[data-style='grind'] [data-display] :is([data-colon], .animate-pulse) {
+  color: var(--brand-text);
+  animation: none;
+}
+
+/* Page titles and dialog titles: stencil capitals, the title of a page sits on a heavy rule */
+html[data-style='grind'] [data-page-header] h1,
+html[data-style='grind'] :is([role='dialog'], [role='alertdialog']) :is(h2, h3)[id]:first-of-type {
+  font-family: var(--gr-display);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  line-height: 0.95;
+}
+html[data-style='grind'] [data-page-header] h1 {
+  font-size: 44px;
+}
+html[data-style='grind'] :is([role='dialog'], [role='alertdialog']) :is(h2, h3)[id]:first-of-type {
+  font-size: 28px;
+}
+
+/* Micro-labels: bold capitals, tight tracking — card titles, settings headings, field labels, table heads */
+html[data-style='grind']
+  :is(
+    section.bg-card > header > h2,
+    section[aria-labelledby] > header > h2,
+    h2[class*='text-[13px]'][class*='font-semibold'],
+    label.block.text-xs,
+    p.block.text-xs.font-medium,
+    th
+  ) {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] :is(.uppercase, [class*='tracking-widest'], [class*='tracking-wider']) {
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+/* data is set in the mono: counts, times, ids */
+html[data-style='grind'] :is(.font-mono, kbd, code, pre, samp) {
+  font-family: var(--font-mono);
+}
+
+/* Big numbers (Home widgets' counts, stats, the quote's source) are stencil too */
+html[data-style='grind'] [class*='text-4xl'].font-light,
+html[data-style='grind'] .tabular[class*='text-4xl'] {
+  font-family: var(--gr-display);
+  font-weight: 800;
+  font-size: 64px;
+  line-height: 0.9;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+/* Counts and streaks: the Focus stats, the board's progress and a note's title are stencil too */
+html[data-style='grind'] p.tabular[class*='text-xl'][class*='font-semibold'] {
+  font-family: var(--gr-display);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 0.95;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] span.tabular.w-9[class*='text-right'] {
+  width: auto;
+  min-width: 3.25rem;
+  font-family: var(--gr-display);
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--foreground);
+}
+html[data-style='grind'] input[class*='text-2xl'][class*='font-semibold'] {
+  font-family: var(--gr-display);
+  font-size: 40px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+}
+
+/* ───── Frames: 2px solid ink, square, and a hard 4px shadow on anything that was raised ───── */
+html[data-style='grind'] .bg-card.border,
+html[data-style='grind'] .bg-popover.border {
+  border: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] .bg-card.border[class*='shadow-'] {
+  box-shadow: 4px 4px 0 var(--gr-shadow);
+}
+html[data-style='grind'] section.bg-card[class*='cursor-pointer']:hover,
+html[data-style='grind'] .bg-card.border[class*='hover:shadow']:hover {
+  translate: -2px -2px;
+  box-shadow: 6px 6px 0 var(--gr-shadow);
+  border-color: var(--gr-ink);
+}
+html[data-style='grind'] .spotlight::before {
+  display: none;
+}
+
+/* Popovers, menus, listboxes, dialogs, toasts: a frame and a hard shadow */
+html[data-style='grind'] :is([role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox']) {
+  border: 2px solid var(--gr-ink);
+  box-shadow: 5px 5px 0 var(--gr-shadow);
+}
+html[data-style='grind'] [data-sonner-toast] {
+  border: 2px solid var(--gr-ink) !important;
+  box-shadow: 4px 4px 0 var(--gr-shadow) !important;
+}
+
+/* ───── Controls ───── */
+/* Buttons are labelled physical keys: a frame, a hard shadow, bold capitals; pressed = 2px down and across, the shadow collapses. */
+html[data-style='grind'] [data-variant]:not([data-variant='link']) {
+  border-radius: 0;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] [data-variant]:is([data-variant='primary'], [data-variant='secondary'], [data-variant='outline'], [data-variant='soft'], [data-variant='destructive']) {
+  border: 2px solid var(--gr-ink);
+  box-shadow: 3px 3px 0 var(--gr-shadow);
+  filter: none;
+  transition-property: translate, box-shadow, background-color, color, opacity;
+  transition-duration: 70ms;
+}
+html[data-style='grind'] [data-variant]:is([data-variant='primary'], [data-variant='secondary'], [data-variant='outline'], [data-variant='soft'], [data-variant='destructive']):active:not(:disabled) {
+  translate: 2px 2px;
+  box-shadow: 1px 1px 0 var(--gr-shadow);
+  scale: 1;
+}
+html[data-style='grind'] [data-variant]:active:not(:disabled) {
+  scale: 1;
+}
+html[data-style='grind'] [data-variant]:disabled {
+  opacity: 1;
+  box-shadow: none;
+  border-style: dashed;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+html[data-style='grind'] [data-variant][data-variant='primary']:not(:disabled) {
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+  border-color: var(--gr-ink);
+  box-shadow: 3px 3px 0 var(--gr-key-shadow);
+}
+html[data-style='grind'] [data-variant='primary']:hover:not(:disabled) {
+  background: var(--gr-block);
+  filter: none;
+  translate: -1px -1px;
+  box-shadow: 4px 4px 0 var(--gr-key-shadow);
+}
+html[data-style='grind'] [data-variant][data-variant='primary']:active:not(:disabled) {
+  translate: 2px 2px;
+  box-shadow: 1px 1px 0 var(--gr-key-shadow);
+}
+html[data-style='grind'] [data-variant='secondary'] {
+  background: var(--card);
+  color: var(--foreground);
+}
+html[data-style='grind'] [data-variant='secondary']:hover:not(:disabled) {
+  background: var(--secondary);
+}
+html[data-style='grind'] [data-variant='outline'] {
+  background: transparent;
+  color: var(--foreground);
+  border-color: var(--gr-ink);
+}
+html[data-style='grind'] [data-variant='outline']:hover:not(:disabled) {
+  background: var(--accent);
+}
+html[data-style='grind'] [data-variant='soft'] {
+  background: var(--brand-soft);
+  color: var(--foreground);
+}
+html[data-style='grind'] [data-variant='soft']:hover:not(:disabled) {
+  background: var(--brand);
+  color: var(--brand-foreground);
+}
+html[data-style='grind'] [data-variant='destructive'] {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+html[data-style='grind'] [data-variant='destructive']:hover:not(:disabled) {
+  background: var(--destructive);
+  filter: none;
+  translate: -1px -1px;
+  box-shadow: 4px 4px 0 var(--gr-shadow);
+}
+/* a flat button (ghost, danger) is text with an ink bar under it on hover */
+html[data-style='grind'] [data-variant='ghost']:hover,
+html[data-style='grind'] [data-variant='ghost'][data-popup-open] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+html[data-style='grind'] [data-variant='danger']:hover {
+  background: var(--destructive-soft);
+}
+html[data-style='grind'] [data-variant='link'] {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+  color: var(--foreground);
+  font-weight: 700;
+}
+/* the timer's big key */
+html[data-style='grind'] button[class*='size-[72px]'] {
+  border: 3px solid var(--gr-ink);
+  box-shadow: 5px 5px 0 var(--gr-key-shadow);
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+  filter: none;
+}
+html[data-style='grind'] button.bg-success {
+  color: var(--background);
+}
+
+/* Fields: boxed, square, a heavy bottom edge. Ink on the page colour reads as a slot cut into the card. */
+html[data-style='grind']
+  :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']), textarea, select, [role='combobox']):not(
+    [class*='bg-transparent']
+  ) {
+  background-color: var(--background);
+  color: var(--foreground);
+  border: 2px solid var(--gr-ink);
+  border-bottom-width: 4px;
+  border-radius: 0;
+  box-shadow: none;
+}
+html[data-style='grind'] :is(input, textarea):not([class*='bg-transparent'])::placeholder {
+  color: var(--subtle-foreground);
+  opacity: 1;
+}
+html[data-style='grind'] :is(input, textarea, select, [role='combobox'])[aria-invalid='true'] {
+  border-color: var(--destructive-text);
+}
+html[data-style='grind'] :is(input, textarea, select, [role='combobox']):disabled {
+  border-style: dashed;
+  background: transparent;
+}
+
+/* Switch: a square channel and a square slug — ink on the channel when off, yellow with a black slug when on */
+html[data-style='grind'] [role='switch'] {
+  border: 2px solid var(--gr-ink);
+  border-radius: 0;
+  background: var(--muted);
+  padding: 2px;
+}
+html[data-style='grind'] [role='switch'][data-checked] {
+  background: var(--brand);
+}
+html[data-style='grind'] [role='switch'] > span {
+  width: 12px;
+  height: 12px;
+  border-radius: 0;
+  background: var(--gr-ink);
+  box-shadow: none;
+}
+html[data-style='grind'] [role='switch'][data-checked] > span {
+  background: var(--brand-foreground);
+  translate: 16px 0;
+}
+
+/* Checkboxes (the note preview's task lists): a big square with a heavy frame that fills with ink and draws an X */
+html[data-style='grind'] input[type='checkbox']:not(.sr-only) {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1.25em;
+  height: 1.25em;
+  margin: 0;
+  border: 2px solid var(--gr-ink);
+  border-radius: 0;
+  background: var(--background);
+  accent-color: var(--gr-ink);
+}
+html[data-style='grind'] input[type='checkbox']:not(.sr-only)::before {
+  content: '';
+  width: 0.85em;
+  height: 0.85em;
+  background: var(--gr-ink);
+  clip-path: polygon(10% 0, 50% 40%, 90% 0, 100% 10%, 60% 50%, 100% 90%, 90% 100%, 50% 60%, 10% 100%, 0 90%, 40% 50%, 0 10%);
+  transform: scale(0);
+}
+html[data-style='grind'] input[type='checkbox']:not(.sr-only):checked {
+  background: var(--brand);
+}
+html[data-style='grind'] input[type='checkbox']:not(.sr-only):checked::before {
+  transform: scale(1);
+  background: var(--brand-foreground);
+}
+
+/* …and the tick-to-finish box in the Today widget draws the same X where the stock look shows a tick */
+html[data-style='grind'] button[aria-label^='Mark'][aria-label$='as done'] {
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--gr-ink);
+  background: var(--background);
+}
+html[data-style='grind'] button[aria-label^='Mark'][aria-label$='as done'] > svg {
+  display: none;
+}
+html[data-style='grind'] button[aria-label^='Mark'][aria-label$='as done']::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: var(--gr-ink);
+  clip-path: polygon(10% 0, 50% 40%, 90% 0, 100% 10%, 60% 50%, 100% 90%, 90% 100%, 50% 60%, 10% 100%, 0 90%, 40% 50%, 0 10%);
+  opacity: 0;
+}
+html[data-style='grind'] button[aria-label^='Mark'][aria-label$='as done']:is(:hover, :focus-visible) {
+  background: var(--brand);
+}
+html[data-style='grind'] button[aria-label^='Mark'][aria-label$='as done']:is(:hover, :focus-visible)::before {
+  opacity: 1;
+  background: var(--brand-foreground);
+}
+
+/* Segmented control: a ruled row of capitals; the chosen cell is a solid block (the sliding indicator, cut in instantly) */
+html[data-style='grind'] [role='tablist'][class*='bg-muted'] {
+  background: transparent;
+  border: 2px solid var(--gr-ink);
+  border-radius: 0;
+  padding: 0;
+  gap: 0;
+}
+html[data-style='grind'] [role='tablist'][class*='bg-muted'] > [role='tab'] {
+  border-radius: 0;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+html[data-style='grind'] [role='tablist'][class*='bg-muted'] > [role='tab'] + [role='tab'] {
+  border-left: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] [role='tablist'][class*='bg-muted'] > span[class*='ring-1'] {
+  background: var(--gr-block);
+  box-shadow: none;
+  border-radius: 0;
+  transition: none;
+}
+html[data-style='grind'] [role='tablist'][class*='bg-muted'] > [role='tab'][data-active] {
+  color: var(--gr-block-ink);
+}
+/* a row of tabs that is not a segmented control (the board and notebook bar): capitals, and the chosen one is a framed block */
+html[data-style='grind'] [role='tablist']:not([class*='bg-muted']) > [role='tab'] {
+  border-radius: 0;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] [role='tablist']:not([class*='bg-muted']) > [role='tab']:has(> span.absolute[class*='bg-card'])[aria-selected='true'] {
+  color: var(--gr-block-ink);
+}
+/* tabs that mark the chosen one with an underline (Chat): a heavy bar in ink on bone, in the loud colour on black */
+html[data-style='grind'] [role='tab'][class*='border-b-2'] {
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] [role='tab'][class*='border-b-2'][aria-selected='true'] {
+  border-bottom-width: 4px;
+  border-bottom-color: var(--gr-block);
+  color: var(--foreground);
+}
+html[data-style='grind'] [role='tab'] > span.absolute[class*='group-pill'],
+html[data-style='grind'] [role='tablist']:not([class*='bg-muted']) > [role='tab'] > span.absolute[class*='bg-card'] {
+  background: var(--gr-block);
+  border: 2px solid var(--gr-ink);
+  box-shadow: 2px 2px 0 var(--gr-shadow);
+  border-radius: 0;
+}
+/* a tab that paints its own selected block (Discover's topic chips) gets the same one */
+html[data-style='grind'] [role='tab'][class*='data-[active]:bg-foreground'][data-active],
+html[data-style='grind'] [class~='bg-foreground'][class~='text-background'] {
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+  border-radius: 0;
+}
+
+/* Menus and listboxes: the highlighted row is a solid block */
+html[data-style='grind'] :is([role='menuitem'], [role='option'], [role='menuitemradio'], [role='menuitemcheckbox']) {
+  border-radius: 0;
+}
+html[data-style='grind'] :is([role='menuitem'], [role='option'], [role='menuitemradio'], [role='menuitemcheckbox'])[data-highlighted] {
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+}
+html[data-style='grind'] :is([role='menuitem'], [role='option'])[data-highlighted] :is(span, svg, p, div, kbd) {
+  color: inherit;
+}
+
+/* The search palette (⌘K and Home's drop-down): the chosen result is a solid block */
+html[data-style='grind'] [role='option'][aria-selected='true']:has(> span.absolute[class*='bg-accent']) {
+  color: var(--gr-block-ink);
+}
+html[data-style='grind'] [role='option'][aria-selected='true'] > span.absolute[class*='bg-accent'] {
+  background: var(--gr-block);
+  border-radius: 0;
+}
+html[data-style='grind'] [role='option'][aria-selected='true'] > span.absolute[class*='bg-accent'] > span {
+  display: none;
+}
+html[data-style='grind'] [role='option'][aria-selected='true']:has(> span.absolute[class*='bg-accent']) :is(span, svg, p, mark):not(.absolute) {
+  color: inherit;
+}
+
+/* Tooltips: a plain ink label, the way a sign is lettered */
+html[data-style='grind'] .popup-motion[data-side][class*='gap-2'][class*='px-2'][class*='py-1']:not([role]) {
+  background: var(--gr-ink);
+  color: var(--gr-paper);
+  border: 2px solid var(--gr-ink);
+  border-radius: 0;
+  box-shadow: 3px 3px 0 var(--gr-shadow);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] .popup-motion[data-side][class*='gap-2'][class*='px-2'][class*='py-1']:not([role]) kbd {
+  color: inherit;
+  border-color: currentColor;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Badges are labels cut from tape, not pills */
+html[data-style='grind'] :is(span, div)[class*='h-5'][class*='shrink-0'][class*='rounded-sm'][class*='px-1.5'][class*='text-[11px]'] {
+  border: 1.5px solid currentColor;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] :is(span, div)[class*='h-5'][class*='shrink-0'][class*='rounded-sm'][class*='px-1.5'][class*='text-[11px]'].bg-brand-soft {
+  border-color: var(--gr-ink);
+}
+/* keys: a keycap with its bottom edge */
+html[data-style='grind'] kbd {
+  border: 1.5px solid var(--gr-ink);
+  border-radius: 0;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 2px 0 var(--gr-ink);
+  font-weight: 600;
+}
+html[data-style='grind'] [data-variant] kbd {
+  color: inherit;
+  background: transparent;
+  border-color: currentColor;
+  box-shadow: none;
+}
+
+/* Everything that was round is square: avatars, dots, pills, bars */
+html[data-style='grind'] [class*='rounded-full'] {
+  border-radius: 0;
+}
+/* identity tiles are generated from a hue; here they are a solid block of ink with the initials in paper (a photo still shows on top) */
+html[data-style='grind'] .text-white[style*='linear-gradient(135deg, oklch('] {
+  background: var(--gr-ink) !important;
+  color: var(--gr-paper);
+}
+html[data-style='grind'] .text-white[style*='linear-gradient(135deg, oklch('] > img {
+  filter: grayscale(1) contrast(1.15);
+}
+
+/* Bars and sliders: a framed track, a flat fill, a fader knob */
+html[data-style='grind'] [class*='rounded-full'][class*='bg-muted'][class*='overflow-hidden'],
+html[data-style='grind'] [class*='rounded-full'][class*='bg-muted'][class*='h-1.5'] {
+  height: 12px;
+  border: 2px solid var(--gr-ink);
+  background: var(--background);
+}
+html[data-style='grind'] [class*='from-brand'][class*='to-success'] {
+  background-image: none;
+  background-color: var(--brand);
+}
+html[data-style='grind'] [class*='bg-brand'][class*='h-full'][class*='rounded-full'] {
+  background: var(--brand);
+}
+html[data-style='grind'] [class*='size-4'][class*='border-brand'][class*='bg-background'] {
+  width: 12px;
+  height: 24px;
+  border: 2px solid var(--gr-ink);
+  background: var(--gr-ink);
+  box-shadow: none;
+}
+
+/* ───── Chrome: the rail, the top bar and the tab bar are ruled in ink ───── */
+html[data-style='grind'] aside[aria-label='Primary'] {
+  border-right: 2px solid var(--gr-ink);
+  background: var(--background);
+}
+html[data-style='grind'] header.border-b {
+  border-bottom: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] nav[aria-label='Sections'].border-t {
+  border-top: 2px solid var(--gr-ink);
+  background: var(--background);
+}
+/* the current section is a solid block (no glow, no side marker) */
+html[data-style='grind'] aside[aria-label='Primary'] button[aria-current='page'] {
+  color: var(--gr-block-ink);
+}
+html[data-style='grind'] aside[aria-label='Primary'] button[aria-current='page'] > span[class*='bg-brand-soft'] {
+  background: var(--gr-block);
+  border: 2px solid var(--gr-ink);
+  box-shadow: none;
+  border-radius: 0;
+}
+html[data-style='grind'] aside [class*='-left-3'][class*='bg-brand'] {
+  display: none;
+}
+html[data-style='grind'] aside[aria-label='Primary'] button:not([aria-current='page']):hover {
+  background: var(--accent);
+  border-radius: 0;
+}
+html[data-style='grind'] nav[aria-label='Sections'].border-t button[aria-current='page'] {
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+}
+html[data-style='grind'] nav[aria-label='Sections'].border-t button > span.absolute[class*='h-0.5'] {
+  display: none;
+}
+/* unread badges and the "listening" disc are squares with a hard edge */
+html[data-style='grind'] [class*='ring-background'][class*='bg-brand'] {
+  border-radius: 0;
+  box-shadow: none;
+  border: 2px solid var(--gr-ink);
+}
+
+/* ───── Page titles: a stencil headline on a heavy rule ───── */
+html[data-style='grind'] [data-page-header] {
+  padding-bottom: 14px;
+  border-bottom: 4px solid var(--gr-ink);
+}
+html[data-style='grind'] [data-page-header] p {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+html[data-style='grind'] [data-page-header] > div:first-child > div[class*='bg-brand-soft'] {
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--gr-ink);
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+  box-shadow: 3px 3px 0 var(--gr-shadow);
+}
+html[data-style='grind'] [data-page-header] > div:first-child > div[class*='bg-brand-soft'] svg {
+  color: inherit;
+  width: 24px;
+  height: 24px;
+}
+
+/* ───── Card titles are tape: a label cut from a strip of ink ───── */
+html[data-style='grind']
+  :is(section.bg-card > header > h2, main[data-section='settings'] section[aria-labelledby] > header > h2) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 9px 3px 8px;
+  background: var(--gr-ink);
+  color: var(--gr-paper);
+}
+html[data-style='grind'] :is(section.bg-card > header > h2, section[aria-labelledby] > header > h2) svg {
+  color: inherit;
+}
+html[data-style='grind'] main[data-section='settings'] section[aria-labelledby] > header > svg {
+  display: none;
+}
+
+/* ───── Home ───── */
+html[data-style='grind'] [data-greeting] {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--foreground);
+}
+html[data-style='grind'] [data-greeting] .text-subtle-foreground {
+  color: var(--foreground);
+}
+/* the clock: as big as the window allows, in stencil, tight */
+html[data-style='grind'] [data-display] > span[class*='text-[clamp(64px'] {
+  font-size: clamp(128px, 22vw, 280px);
+  line-height: 0.84;
+}
+html[data-style='grind'] [data-display] > span[class*='text-[clamp(44px'] {
+  font-size: clamp(80px, 11vw, 136px);
+  line-height: 0.86;
+}
+html[data-style='grind'] [data-display] > span[class*='uppercase'] {
+  font-family: var(--font-mono);
+  font-size: clamp(18px, 2.2vw, 28px);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--foreground);
+}
+html[data-style='grind'] [data-display] .mx-\[0\.04em\] {
+  margin-inline: 0.02em;
+}
+
+/* Settings → Home → Clock size = Large keeps the search box on the page. Grind's digits are up to 280px tall at Medium and the day bar sits
+   under them, so those two frames are ~405px before anything is scaled: with the top bar, the gap and the box itself (~176px) and the bar the
+   Activity tab keeps at the foot of Home (36px), Large (×1.3) needs a window ~750px tall to leave the search box in view. On a shorter one the
+   frames' size is held back by the window's height (features/home/homeSize.css reads `--clock-cap-h` for exactly this, and a cap only ever stops
+   growth): at 1366×650 Large draws like a 1.04 step, at 1280×720 like 1.2, under 650px like Medium. Medium and Small are never touched (every
+   cap is ≥ 1, and no cap here is looser than homeSize.css's own at the heights where both apply). */
+@media (max-height: 759px) {
+  html[data-style='grind'] .home-clock-zoom {
+    --clock-cap-h: 1.2;
+  }
+}
+@media (max-height: 719px) {
+  html[data-style='grind'] .home-clock-zoom {
+    --clock-cap-h: 1.1;
+  }
+}
+@media (max-height: 679px) {
+  html[data-style='grind'] .home-clock-zoom {
+    --clock-cap-h: 1.04;
+  }
+}
+@media (max-height: 649px) {
+  html[data-style='grind'] .home-clock-zoom {
+    --clock-cap-h: 1;
+  }
+}
+
+/* the day-burn strip under the clock: a label, a percentage, the time that is left, and one cell per hour */
+html[data-style='grind'] [data-day-burn] {
+  width: min(640px, 100%);
+  margin: 26px auto 0;
+  text-align: left;
+}
+html[data-style='grind'] [data-burn-head] {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 10px;
+}
+html[data-style='grind'] [data-burn-title] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+html[data-style='grind'] [data-burn-title]::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: var(--brand);
+  border: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] [data-burn-percent] {
+  font-family: var(--gr-display);
+  font-size: 44px;
+  font-weight: 800;
+  line-height: 0.8;
+  letter-spacing: 0.01em;
+}
+html[data-style='grind'] [data-burn-left] {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+html[data-style='grind'] [data-burn-left] > span {
+  margin-right: 6px;
+  font-family: var(--gr-display);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  vertical-align: -2px;
+}
+html[data-style='grind'] [data-burn-cells] {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  padding: 6px;
+  border: 2px solid var(--gr-ink);
+  background: var(--card);
+  box-shadow: 4px 4px 0 var(--gr-shadow);
+}
+html[data-style='grind'] [data-burn-cell] {
+  position: relative;
+  height: 22px;
+  border: 2px solid var(--gr-ink);
+  background: var(--background);
+}
+html[data-style='grind'] [data-burn-cell] > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--gr-block);
+}
+/* the hour you are in: its burned part is the loud colour on ink (bone on black), the head of the burn */
+html[data-style='grind'] [data-burn-cell][data-state='now'] > span {
+  background: var(--gr-head);
+}
+html[data-style='grind'] [data-burn-axis] {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--muted-foreground);
+}
+
+/* the analog dial: a heavy rim, bar ticks and blunt hands — a station clock, not a watch face */
+html[data-style='grind'] svg[role='img']:has(> [data-tick]) > circle:first-child {
+  fill: var(--card);
+  stroke: var(--gr-ink);
+  stroke-width: 5;
+}
+html[data-style='grind'] svg[role='img'] [data-tick='major'] {
+  stroke: var(--gr-ink);
+  stroke-opacity: 1;
+  stroke-width: 5;
+  stroke-linecap: butt;
+}
+html[data-style='grind'] svg[role='img'] [data-tick='minor'] {
+  stroke: var(--gr-ink);
+  stroke-opacity: 0.55;
+  stroke-width: 2;
+  stroke-linecap: butt;
+}
+html[data-style='grind'] svg[role='img']:has(> [data-tick]) > line:not([data-tick]) {
+  stroke-linecap: butt;
+}
+html[data-style='grind'] svg[role='img']:has(> [data-tick]) > line.stroke-brand:not([data-tick]) {
+  stroke: var(--gr-block);
+}
+html[data-style='grind'] svg[role='img']:has(> [data-tick]) > circle.fill-brand {
+  fill: var(--gr-ink);
+}
+html[data-style='grind'] svg[role='img']:has(> [data-tick]) > circle.fill-card {
+  fill: var(--gr-paper);
+}
+
+/* the shortcut tiles: flat, labelled in capitals */
+html[data-style='grind'] .tile-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] ul[aria-label='Shortcuts'] a {
+  border-radius: 0;
+}
+html[data-style='grind'] ul[aria-label='Shortcuts'] a:hover {
+  background: var(--accent);
+}
+html[data-style='grind'] ul[aria-label='Shortcuts'] a > span:first-child {
+  border-radius: 0;
+  border: 2px solid var(--gr-ink);
+  box-shadow: 3px 3px 0 var(--gr-shadow);
+}
+html[data-style='grind'] ul[aria-label='Shortcuts'] a:hover > span:first-child {
+  translate: -1px -1px;
+  box-shadow: 4px 4px 0 var(--gr-shadow);
+}
+html[data-style='grind'] ul[aria-label='Shortcuts'] a:active > span:first-child {
+  translate: 2px 2px;
+  box-shadow: 1px 1px 0 var(--gr-shadow);
+}
+
+/* the search box: a boxed slot with a hard shadow; focus grows the shadow and turns it to the focus colour */
+html[data-style='grind'] form[role='search'] {
+  border: 3px solid var(--gr-ink);
+  background: var(--card);
+  box-shadow: 5px 5px 0 var(--gr-shadow);
+  transition: none;
+}
+html[data-style='grind'] form[role='search']:focus-within {
+  border-color: var(--gr-ink);
+  box-shadow: 8px 8px 0 var(--gr-focus);
+}
+html[data-style='grind'] form[role='search'] button[type='submit'] {
+  border: 2px solid var(--gr-ink);
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+  box-shadow: 2px 2px 0 var(--gr-key-shadow);
+}
+html[data-style='grind'] form[role='search'] button[type='submit']:disabled {
+  background: transparent;
+  color: var(--muted-foreground);
+  box-shadow: none;
+  border-style: dashed;
+  opacity: 1;
+}
+html[data-style='grind'] form[role='search'] button[type='submit']:active:not(:disabled) {
+  translate: 2px 2px;
+  box-shadow: none;
+  scale: 1;
+}
+html[data-style='grind'] [data-hint] {
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+
+/* ───── Focus: the ring becomes a plate with giant digits and a segmented bar, one cell per minute ───── */
+html[data-style='grind'] [data-ring] {
+  width: min(640px, 100%);
+  aspect-ratio: auto;
+  padding: 22px 16px 24px;
+  border: 3px solid var(--gr-ink);
+  background: var(--background);
+  box-shadow: 6px 6px 0 var(--gr-shadow);
+}
+html[data-style='grind'] [data-ring] > svg,
+html[data-style='grind'] [data-ring] > [data-glow] {
+  display: none;
+}
+html[data-style='grind'] [data-ring] > div:last-child {
+  position: relative;
+  inset: auto;
+  width: 100%;
+}
+html[data-style='grind'] [data-ring] [role='timer'] {
+  font-size: clamp(96px, 20vw, 196px);
+  line-height: 0.9 !important;
+}
+html[data-style='grind'] [data-ring] [role='timer'] > span:not([data-colon]) {
+  width: 0.5em;
+  height: 1em;
+}
+html[data-style='grind'] [data-ring] [role='timer'] > [data-colon] {
+  width: 0.3em;
+  padding-bottom: 0.04em;
+}
+html[data-style='grind'] [data-ring] [role='timer'] * {
+  filter: none !important;
+}
+/* the bar: one cell per minute, filled as the minutes pass; the last minute is hazard tape on what is left */
+html[data-style='grind'] [data-focus-bar] {
+  width: 100%;
+  margin-top: 14px;
+}
+html[data-style='grind'] [data-focus-cells] {
+  display: grid;
+  gap: 3px;
+  padding: 6px;
+  border: 2px solid var(--gr-ink);
+  background: var(--card);
+}
+html[data-style='grind'] [data-focus-cells] > span {
+  position: relative;
+  height: 26px;
+  border: 2px solid var(--gr-ink);
+  background: var(--background);
+}
+html[data-style='grind'] [data-focus-cells] > span > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--gr-block);
+}
+html[data-style='grind'] [data-focus-cells] > span[data-state='now'] > span {
+  background: var(--gr-head);
+}
+html[data-style='grind'] [data-focus-bar][data-low] [data-focus-cells] > span:not([data-state='done']) {
+  background: var(--gr-stripes);
+}
+html[data-style='grind'] [data-focus-bar][data-low] [data-focus-cells] > span[data-state='now'] > span {
+  background: var(--gr-ink);
+}
+html[data-style='grind'] [data-focus-meta] {
+  margin: 8px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+html[data-style='grind'] [data-focus-meta] > span {
+  color: var(--foreground);
+}
+/* the ring plate is the card's own face: no second frame inside the first */
+html[data-style='grind'] [data-ring] {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 8px 0 4px;
+}
+/* the cycle dots (focus sessions before a long break) are squares you can count */
+html[data-style='grind'] [role='img'][aria-label*='focus sessions before a long break'] > span[class*='size-2.5'] {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] [role='img'][aria-label*='focus sessions before a long break'] > span:not([class*='size-2.5']) {
+  white-space: nowrap;
+}
+
+/* ───── Kanban: bays and tickets; overdue is hazard tape along the top edge ───── */
+html[data-style='grind'] section[role='region'][aria-roledescription='column'] {
+  background: var(--muted);
+  border: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] section[role='region'][aria-roledescription='column'][class*='bg-brand-soft'] {
+  background: var(--brand-soft);
+  border-style: dashed;
+  box-shadow: none;
+}
+html[data-style='grind'] section[role='region'][aria-roledescription='column'] > header {
+  padding-bottom: 8px;
+  margin-bottom: 4px;
+  border-bottom: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] [data-dragging] {
+  translate: -3px -3px;
+  box-shadow: 8px 8px 0 var(--gr-focus);
+  border-color: var(--gr-ink);
+}
+html[data-style='grind'] [data-overdue] {
+  padding-top: 20px;
+}
+html[data-style='grind'] [data-overdue]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 10px;
+  background: var(--gr-stripes);
+  border-bottom: 2px solid var(--gr-ink);
+}
+/* "Today" on Home: an overdue row carries the same tape down its left edge */
+html[data-style='grind'] li[data-bucket='overdue'] {
+  position: relative;
+  padding-left: 16px;
+}
+html[data-style='grind'] li[data-bucket='overdue']::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 9px;
+  background: var(--gr-stripes);
+  border-right: 2px solid var(--gr-ink);
+}
+
+/* ───── Settings: the section list is a column of capitals; the current one is a solid block ───── */
+html[data-style='grind'] nav[aria-label='Settings sections'] button {
+  border-radius: 0;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+html[data-style='grind'] nav[aria-label='Settings sections'] button[aria-current='true'] {
+  background: var(--gr-block);
+  color: var(--gr-block-ink);
+}
+html[data-style='grind'] nav[aria-label='Settings sections'] {
+  border-bottom-color: var(--gr-ink);
+}
+
+/* ───── Links: underlined, heavily; the accent as a link colour is the page's ink ───── */
+html[data-style='grind'] a:where([class*='text-brand-text']) {
+  text-decoration-line: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+html[data-style='grind'] .prose-pact a {
+  text-decoration-thickness: 2px;
+  text-decoration-color: currentColor;
+  font-weight: 700;
+}
+
+/* ───── Tiles, icons, pictures ───── */
+/* the icon tile beside a title or an item is a small framed block */
+html[data-style='grind'] :is(div, span)[class*='grid'][class*='place-items-center'][class*='bg-brand-soft'][class*='size-'] {
+  border: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] :is(div, span)[class*='grid'][class*='place-items-center'][class*='bg-success-soft'][class*='size-'] {
+  border: 2px solid var(--gr-ink);
+}
+/* identity tiles (people, communities, boards, sources) are a solid ink block with their initials — never a hue gradient */
+html[data-style='grind'] [style*='linear-gradient(135deg, oklch('] {
+  background: var(--gr-ink) !important;
+  color: var(--gr-paper);
+}
+html[data-style='grind'] div[aria-hidden='true'][style*='linear-gradient(135deg, oklch('] > span {
+  color: var(--gr-paper) !important;
+  font-family: var(--gr-display);
+  font-weight: 800;
+  opacity: 1;
+}
+/* a publication's mark and the picture that stands in for a missing cover (Discover) are ink blocks with the initials in paper: no tint, no wash, no dotted fade */
+html[data-style='grind'] span[aria-hidden='true'][style*='--h'][class*='inline-grid'] {
+  background: var(--gr-ink);
+  color: var(--gr-paper);
+}
+html[data-style='grind'] div[aria-hidden='true'][style*='--h'][class*='select-none'][class*='overflow-hidden'] {
+  background: var(--gr-ink);
+}
+html[data-style='grind'] div[aria-hidden='true'][style*='--h'][class*='select-none'][class*='overflow-hidden'] > span.absolute {
+  display: none;
+}
+html[data-style='grind'] div[aria-hidden='true'][style*='--h'][class*='select-none'][class*='overflow-hidden'] > span.relative {
+  color: var(--gr-paper);
+  font-family: var(--gr-display);
+  font-size: 64px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+/* a photo is a photocopy until you point at it */
+html[data-style='grind'] img[referrerpolicy='no-referrer'][class*='object-cover'] {
+  filter: grayscale(1) contrast(1.1);
+}
+html[data-style='grind'] :is(a, article, div):hover > img[referrerpolicy='no-referrer'][class*='object-cover'],
+html[data-style='grind'] :is(a, article, div):hover > div > img[referrerpolicy='no-referrer'][class*='object-cover'],
+html[data-style='grind'] [class*='group/card']:hover img[referrerpolicy='no-referrer'][class*='object-cover'] {
+  filter: none;
+}
+html[data-style='grind'] [class*='group/card'] {
+  border-radius: 0;
+}
+
+/* ───── Empty states, errors, gates ───── */
+html[data-style='grind'] [data-empty] {
+  border: 2px dashed var(--gr-ink);
+  background: var(--card);
+}
+html[data-style='grind'] [data-empty-icon] {
+  animation: none;
+}
+html[data-style='grind'] [role='alert'] span[class*='bg-destructive-soft'][class*='size-12'] {
+  border: 2px solid var(--gr-ink);
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+}
+html[data-style='grind'] div:has(> [data-gate-icon]) {
+  padding: 28px 24px;
+  border: 2px solid var(--gr-ink);
+  background: var(--card);
+  box-shadow: 5px 5px 0 var(--gr-shadow);
+}
+
+/* ───── Destructive confirm: hazard tape across the top of the sheet ───── */
+html[data-style='grind'] [role='alertdialog']:has([data-variant='destructive'])::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 14px;
+  background: var(--gr-stripes);
+  border-bottom: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] [role='alertdialog']:has([data-variant='destructive']) {
+  position: relative;
+  padding-top: 34px;
+}
+
+/* ───── Skeletons: a flat slab that blinks, never a shimmer ───── */
+html[data-style='grind'] .animate-shimmer {
+  background-image: none;
+  background-color: var(--secondary);
+  animation: gr-blink 1.4s steps(1, end) infinite;
+}
+@keyframes gr-blink {
+  50% {
+    opacity: 0.45;
+  }
+}
+html[data-style='grind'][data-motion='reduced'] :is(.animate-shimmer, svg.animate-spin, .animate-pulse, [data-empty-icon]) {
+  animation: none;
+}
+
+/* ───── Markdown ───── */
+html[data-style='grind'] .prose-pact :is(h1, h2, h3, h4) {
+  font-family: var(--gr-display);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  line-height: 1;
+}
+html[data-style='grind'] .prose-pact h1 {
+  font-size: 2.4em;
+}
+html[data-style='grind'] .prose-pact h2 {
+  font-size: 1.9em;
+}
+html[data-style='grind'] .prose-pact h3 {
+  font-size: 1.5em;
+}
+html[data-style='grind'] .prose-pact blockquote {
+  border-left: 6px solid var(--gr-ink);
+  color: var(--foreground);
+  font-weight: 500;
+}
+html[data-style='grind'] .prose-pact hr {
+  border-top: 4px solid var(--gr-ink);
+}
+html[data-style='grind'] .prose-pact :is(code, pre) {
+  background: var(--muted);
+  border: 2px solid var(--gr-ink);
+  border-radius: 0;
+}
+html[data-style='grind'] .prose-pact pre code {
+  border: 0;
+}
+html[data-style='grind'] .prose-pact :is(th, td) {
+  border: 2px solid var(--gr-ink);
+}
+html[data-style='grind'] .prose-pact th {
+  background: var(--gr-ink);
+  color: var(--gr-paper);
+}
+html[data-style='grind'] .prose-pact img {
+  border: 2px solid var(--gr-ink);
+  border-radius: 0;
+}
+html[data-style='grind'] .prose-pact li.task-list-item:has(input:checked) {
+  color: var(--muted-foreground);
+}
+
+/* ───── The pact mark: a flat block with the "p." in it, no gloss ───── */
+html[data-style='grind'] [data-logo] {
+  filter: none;
+}
+html[data-style='grind'] [data-logo] rect {
+  rx: 0;
+  ry: 0;
+  fill: var(--brand);
+}
+html[data-style='grind'] [data-logo] rect + rect {
+  display: none;
+}
+
+/* ───── The wallpaper (features/stylewall paints it; this is how the page sits on it) ─────
+   Home is the poster: the grid shows. Every other page is for work, so the grid steps back behind a heavier veil of the page colour. */
+html[data-style='grind']:has(main:not([data-section='home'])) {
+  --sw-scrim: 0.62;
+}
+/* no vignette: the page is a flat sheet, and an edge scrim of 0 would only be an invisible gradient */
+html[data-style='grind'] .stylewall-vignette {
+  display: none;
+}
+html[data-style='grind'][data-wallpaper] .bg-card,
+html[data-style='grind'][data-wallpaper] [class*='bg-card/'] {
+  background-color: var(--card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-style='grind'][data-wallpaper] [class*='bg-muted/'] {
+  background-color: var(--muted);
+}
+html[data-style='grind'][data-wallpaper] [class*='bg-background/'] {
+  background-color: var(--background);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html[data-style='grind'][data-wallpaper] [class*='bg-popover/'] {
+  background-color: var(--popover);
+}
+html[data-style='grind']:not([data-wallpaper]) [class*='bg-card/'] {
+  background-color: var(--card);
+}
+/* Words that sit straight on the page (the greeting, the shortcut labels, the hint) get a plate of the page colour, so the grid never costs them legibility */
+html[data-style='grind'][data-wallpaper='style'] :is([data-greeting], [data-hint]) {
+  display: table;
+  margin-inline: auto;
+  padding: 3px 10px;
+  background: var(--background);
+}
+html[data-style='grind'][data-wallpaper='style'] .tile-label {
+  width: auto;
+  max-width: 100%;
+  padding: 1px 6px;
+  background: var(--background);
+}
+
+/* Settings → Animations = Reduced also stills what moves on its own (the OS setting is handled in globals.css) */
+html[data-style='grind'][data-motion='reduced'] [data-ring] [role='timer'] > * {
+  transition: none;
+}
+
+/* Now playing's vinyl badge (features/nowplaying) is a round, spinning record with soft highlights; Grind prints it as a still square plate: an ink
+   frame round a solid accent label, and "live" is a steady hard-edged halo behind it (this style's only motion is the skeleton's blink). */
+html[data-style='grind'] :is(.np-vinyl, .np-vinyl::before, .np-disc) {
+  border-radius: 0;
+}
+html[data-style='grind'] :is(.np-disc, .np-vinyl[data-detail] > .np-disc) {
+  box-sizing: border-box;
+  background: var(--brand);
+  border: 2px solid var(--np-disc);
+  box-shadow: none;
+  animation: none;
+}
+html[data-style='grind'] .np-vinyl[data-state='live']::before {
+  animation: none;
+  opacity: 0.35;
+  transform: scale(1.3);
+}
+
+/* The sparks that fly off a heart (Activity) are square here, like every other dot */
+html[data-style='grind'] .act-heart > i {
+  border-radius: 0;
+}

@@ -1,6 +1,6 @@
-import { ArrowDown, ArrowLeft, Disc3, MoreHorizontal, Trash2, Users } from 'lucide-react';
+import { Disc3, MoreHorizontal, Trash2, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Avatar,
   AvatarGroup,
@@ -19,12 +19,13 @@ import { Composer } from '@/features/chat/Composer';
 import { MessageBubble } from '@/features/chat/MessageBubble';
 import { PersonHover } from '@/features/chat/PersonHover';
 import { buildRows } from '@/features/chat/rows';
+import { isSampleConversation, SampleTag } from '@/features/chat/sample';
 import { useChatStore } from '@/features/chat/store';
+import { DateChip, JumpToLatest, ThreadHeader, useStickToBottom } from '@/features/chat/ThreadParts';
 import type { Conversation, Message } from '@/features/chat/types';
 import { PersonAvatar } from '@/features/nowplaying/PersonAvatar';
 import { generateRoomCode } from '@/features/party/roomCode';
-import { cn } from '@/lib/cn';
-import { spring } from '@/lib/motion';
+import { useFlag } from '@/lib/flags';
 import { scrollToElement } from '@/lib/scroll';
 import { notify } from '@/lib/toast';
 import { sendMessage } from '@/store/demoServer';
@@ -57,39 +58,20 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
     .filter((p): p is Person => Boolean(p));
   const peer = !isGroup ? others[0] : undefined;
   const title = isGroup ? (conversation.name ?? 'Group') : (peer?.displayName ?? 'Conversation');
+  const sample = isSampleConversation(conversation, ME_ID);
 
   const msgs = useMemo(() => allMessages.filter((m) => m.conversationId === conversation.id), [allMessages, conversation.id]);
   const rows = useMemo(() => buildRows(msgs, isGroup), [msgs, isGroup]);
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
 
   // ── scrolling ──
-  const scroller = useRef<HTMLDivElement>(null);
-  const [atBottom, setAtBottom] = useState(true);
-  const atBottomRef = useRef(true);
-  atBottomRef.current = atBottom;
-  const content = useRef<HTMLDivElement>(null);
-  const [fresh, setFresh] = useState(0);
-  const lastCount = useRef(msgs.length);
-  const toBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
-    const el = scroller.current;
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior });
-  }, []);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when switching conversation
-  useLayoutEffect(() => {
-    toBottom('instant');
-    setAtBottom(true);
-    setFresh(0);
-    lastCount.current = useChatStore.getState().messages.filter((m) => m.conversationId === conversation.id).length;
-  }, [conversation.id]);
-
-  useEffect(() => {
-    const added = msgs.length - lastCount.current;
-    lastCount.current = msgs.length;
-    if (added <= 0) return;
-    if (atBottom || msgs.at(-1)?.senderId === ME_ID) requestAnimationFrame(() => toBottom('smooth'));
-    else setFresh((n) => n + added);
-  }, [msgs, atBottom, toBottom]);
+  const lastMsg = msgs.at(-1);
+  const { scroller, content, atBottom, fresh, toBottom, onScroll } = useStickToBottom({
+    resetKey: conversation.id,
+    count: msgs.length,
+    lastKey: lastMsg?.id,
+    lastIsMine: lastMsg?.senderId === ME_ID,
+  });
 
   // keep the view pinned when the typing indicator appears
   // biome-ignore lint/correctness/useExhaustiveDependencies: only reacts to typing changes
@@ -102,15 +84,6 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
   useEffect(() => {
     if (atBottom && document.visibilityState === 'visible') markRead(conversation.id);
   }, [atBottom, msgs.length, conversation.id, markRead]);
-
-  // Images/videos load after the initial scroll and grow the content — stay pinned if we were at the bottom.
-  useEffect(() => {
-    const node = content.current;
-    if (!node || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => atBottomRef.current && toBottom('instant'));
-    ro.observe(node);
-    return () => ro.disconnect();
-  }, [toBottom]);
 
   const jumpTo = (id: string) => {
     const el = scroller.current?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
@@ -130,6 +103,8 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
   const onReply = (m: Message) => {
     setReplyingTo(conversation.id, m.id);
   };
+
+  const partyOn = useFlag('party');
 
   const joinParty = (code: string) => {
     useUiStore.getState().setPartyRoom(code);
@@ -160,6 +135,8 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
     <span className="flex items-center gap-1.5 text-brand-text">
       <TypingDots /> {typingNames.join(', ')} {typingNames.length > 1 ? 'are' : 'is'} typing
     </span>
+  ) : sample ? (
+    'Sample chat · replies are made up on your device'
   ) : isGroup ? (
     `${others.length + 1} members · ${others.filter((o) => o.isOnline).length + 1} online`
   ) : peer?.isOnline ? (
@@ -189,26 +166,23 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
         addFilesRef.current([...e.dataTransfer.files]);
       }}
     >
-      {/* header */}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b px-3 md:px-4">
-        {onBack && (
-          <IconButton label="Back to chats" size="icon-sm" onClick={onBack} className="md:hidden">
-            <ArrowLeft />
-          </IconButton>
-        )}
-        {isGroup ? (
-          <span className="grid size-9 place-items-center rounded-lg bg-brand-soft text-brand-text">
-            <Users className="size-[18px]" />
-          </span>
-        ) : (
-          <PersonHover person={peer} side="bottom">
-            <span className="inline-flex">
-              <PersonAvatar userId={peer?.id} name={title} src={peer?.avatarUrl} size="lg" status={peer?.isOnline ? 'online' : 'offline'} />
+      <ThreadHeader
+        onBack={onBack}
+        avatar={
+          isGroup ? (
+            <span className="grid size-9 place-items-center rounded-lg bg-brand-soft text-brand-text">
+              <Users className="size-[18px]" />
             </span>
-          </PersonHover>
-        )}
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-semibold leading-tight tracking-tight">
+          ) : (
+            <PersonHover person={peer} side="bottom">
+              <span className="inline-flex">
+                <PersonAvatar userId={peer?.id} name={title} src={peer?.avatarUrl} size="lg" status={peer?.isOnline ? 'online' : 'offline'} />
+              </span>
+            </PersonHover>
+          )
+        }
+        title={
+          <>
             {isGroup ? (
               title
             ) : (
@@ -216,55 +190,56 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
                 <span className="rounded-sm focus-visible:outline-offset-[-1px]">{title}</span>
               </PersonHover>
             )}
-          </h2>
-          <p className="truncate text-xs text-muted-foreground">{subtitle}</p>
-        </div>
-
-        {isGroup && (
-          <Popover>
-            <PopoverTrigger render={<IconButton label="Members" />}>
-              <AvatarGroup people={[me, ...others].map((p) => ({ id: p.id, name: p.displayName }))} max={3} size="sm" />
-            </PopoverTrigger>
-            <PopoverContent align="end" className="w-64 p-2">
-              <p className="px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground">{others.length + 1} members</p>
-              {[me, ...others].map((p) => (
-                <PersonHover key={p.id} person={p} focusable side="left">
-                  <div className="flex items-center gap-3 rounded-lg px-2 py-1.5">
-                    <PersonAvatar userId={p.id} name={p.displayName} size="md" status={p.isOnline ? 'online' : 'offline'} />
-                    <div className="min-w-0">
-                      <p className="truncate text-[13px] font-medium">{p.id === ME_ID ? 'You' : p.displayName}</p>
-                      <p className="truncate text-xs text-muted-foreground">@{p.username}</p>
-                    </div>
-                  </div>
-                </PersonHover>
-              ))}
-            </PopoverContent>
-          </Popover>
-        )}
-        <IconButton label="Start a watch party (VibeParty)" onClick={watchTogether}>
-          <Disc3 />
-        </IconButton>
-        <DropdownMenu>
-          <DropdownTrigger render={<IconButton label="Conversation options" />}>
-            <MoreHorizontal />
-          </DropdownTrigger>
-          <DropdownContent align="end">
-            <DropdownItem destructive icon={<Trash2 />} onClick={() => void removeConversation()}>
-              Delete conversation
-            </DropdownItem>
-          </DropdownContent>
-        </DropdownMenu>
-      </header>
+            {sample && <SampleTag className="ml-2" />}
+          </>
+        }
+        subtitle={subtitle}
+        actions={
+          <>
+            {isGroup && (
+              <Popover>
+                <PopoverTrigger render={<IconButton label="Members" />}>
+                  <AvatarGroup people={[me, ...others].map((p) => ({ id: p.id, name: p.displayName }))} max={3} size="sm" />
+                </PopoverTrigger>
+                <PopoverContent align="end" className="w-64 p-2">
+                  <p className="px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground">{others.length + 1} members</p>
+                  {[me, ...others].map((p) => (
+                    <PersonHover key={p.id} person={p} focusable side="left">
+                      <div className="flex items-center gap-3 rounded-lg px-2 py-1.5">
+                        <PersonAvatar userId={p.id} name={p.displayName} size="md" status={p.isOnline ? 'online' : 'offline'} />
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-medium">{p.id === ME_ID ? 'You' : p.displayName}</p>
+                          <p className="truncate text-xs text-muted-foreground">@{p.username}</p>
+                        </div>
+                      </div>
+                    </PersonHover>
+                  ))}
+                </PopoverContent>
+              </Popover>
+            )}
+            {partyOn && (
+              <IconButton label="Start a watch party (VibeParty)" onClick={watchTogether}>
+                <Disc3 />
+              </IconButton>
+            )}
+            <DropdownMenu>
+              <DropdownTrigger render={<IconButton label="Conversation options" />}>
+                <MoreHorizontal />
+              </DropdownTrigger>
+              <DropdownContent align="end">
+                <DropdownItem destructive icon={<Trash2 />} onClick={() => void removeConversation()}>
+                  Delete conversation
+                </DropdownItem>
+              </DropdownContent>
+            </DropdownMenu>
+          </>
+        }
+      />
 
       {/* messages */}
       <div
         ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          const near = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-          setAtBottom(near);
-          if (near) setFresh(0);
-        }}
+        onScroll={onScroll}
         className="min-h-0 flex-1 overflow-y-auto px-2 py-4 md:px-4"
         role="log"
         aria-live="polite"
@@ -302,11 +277,7 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
           ) : (
             rows.map((row) =>
               row.kind === 'date' ? (
-                <div key={row.key} className="sticky top-0 z-[1] my-3 flex justify-center">
-                  <span className="rounded-lg border bg-background/90 px-3 py-0.5 text-[11px] font-medium text-muted-foreground shadow-xs backdrop-blur">
-                    {row.label}
-                  </span>
-                </div>
+                <DateChip key={row.key} label={row.label} />
               ) : (
                 <MessageBubble
                   key={row.key}
@@ -350,26 +321,7 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
         </div>
       </div>
 
-      {/* jump to latest */}
-      <AnimatePresence>
-        {!atBottom && (
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, y: 12, scale: 0.9 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.9 }}
-            transition={spring.snappy}
-            onClick={() => toBottom('smooth')}
-            className={cn(
-              'absolute bottom-[8.5rem] left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-lg border bg-popover px-3 py-1.5 text-xs font-medium shadow-lg',
-              fresh > 0 && 'border-brand/50 bg-brand text-brand-foreground',
-            )}
-          >
-            <ArrowDown className="size-3.5" />
-            {fresh > 0 ? `${fresh} new ${fresh === 1 ? 'message' : 'messages'}` : 'Jump to latest'}
-          </motion.button>
-        )}
-      </AnimatePresence>
+      <JumpToLatest show={!atBottom} fresh={fresh} onClick={() => toBottom('smooth')} />
 
       <Composer
         conversationId={conversation.id}

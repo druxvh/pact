@@ -140,7 +140,7 @@ export function NotificationCenter() {
               <BellOff className="size-5" />
             </span>
             <p className="text-sm font-medium">You're all caught up</p>
-            <p className="text-xs text-muted-foreground">Friend requests, messages and timers show up here.</p>
+            <p className="text-xs text-muted-foreground">Messages, hearts, comments and timers show up here.</p>
           </div>
         ) : (
           <>

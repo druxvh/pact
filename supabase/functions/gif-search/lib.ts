@@ -75,8 +75,9 @@ export function parseKlipy(json: unknown, page: number): GifPage {
     const id = typeof item.slug === 'string' && /^[\w-]{1,100}$/.test(item.slug) ? item.slug : typeof item.id === 'string' || typeof item.id === 'number' ? String(item.id) : '';
     if (!/^[\w-]{1,100}$/.test(id) || typeof item.file !== 'object' || item.file === null) continue;
     const file = item.file as Sizes;
-    // Animated WebP is a fraction of the GIF's size and Chrome plays it; GIF is the fallback.
-    const post = pick(file, ['hd.webp', 'md.webp', 'hd.gif', 'md.gif']);
+    // Animated WebP is a fraction of the GIF's size and Chrome plays it; GIF is the fallback. The medium rendition is plenty for a chat
+    // bubble (it is shown at most 20 rem wide) and every viewer downloads it, so it comes before the large one.
+    const post = pick(file, ['md.webp', 'hd.webp', 'md.gif', 'hd.gif']);
     const small = pick(file, ['sm.webp', 'md.webp', 'xs.webp', 'sm.gif', 'md.gif', 'xs.gif']);
     if (!post || !small) continue;
     gifs.push({

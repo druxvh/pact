@@ -2,6 +2,7 @@ import { Check, ChevronDown } from 'lucide-react';
 import { useState } from 'react';
 import { Badge, Button, Input, Popover, PopoverTrigger } from '@/components/ui';
 import { ACCENT_PRESETS, type AccentChoice, DEFAULT_ACCENT_ID, isValidHex, presetById, swatchHex } from '@/lib/appearance/accent';
+import { themeStyleById } from '@/lib/appearance/themeStyle';
 import { cn } from '@/lib/cn';
 import { luminanceOf, parseHex, rgbToOklch } from '@/lib/oklch';
 import { useAppearanceStore } from '@/store/useAppearanceStore';
@@ -120,12 +121,22 @@ function MorePanel() {
   );
 }
 
-/** Settings → Appearance → Accent colour: eight swatches in the row, the rest (and any colour) in a popover. */
+/** Settings → Appearance → Accent colour: eight swatches in the row, the rest (and any colour) in a popover. A style drawn in ink only says so instead (`inkOnly` in lib/appearance/themeStyle.ts). */
 export function AccentRow() {
   const accent = useAppearanceStore((s) => s.accent);
   const setAccent = useAppearanceStore((s) => s.setAccent);
+  const style = themeStyleById(useAppearanceStore((s) => s.style));
   const inline = INLINE_ACCENTS.map((id) => ACCENT_PRESETS.find((p) => p.id === id)).filter((p) => p !== undefined);
   const onRow = accent.kind === 'preset' && (INLINE_ACCENTS as readonly string[]).includes(accent.id);
+
+  if (style.inkOnly) {
+    return (
+      <SettingsRow
+        label="Accent colour"
+        description={`${style.label} is drawn in black and white, so there is no accent to pick. Another style brings colour back.`}
+      />
+    );
+  }
 
   return (
     <SettingsRow label="Accent colour" description={`${choiceName(accent)} — buttons, highlights and focus rings.`}>

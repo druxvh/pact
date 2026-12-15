@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { isOffline } from '@/lib/offline';
 import type { LinkPreview } from './types';
 import { getCommunityApi } from './useCommunityStore';
 
@@ -14,7 +15,8 @@ export function loadLinkPreview(url: string): Promise<LinkPreview | null> {
       .fetchLinkPreview(url)
       .catch(() => null)
       .then((r) => {
-        cache.set(url, r);
+        // a failure while offline says nothing about the link: ask again later instead of remembering "no preview" for the session
+        if (r !== null || !isOffline()) cache.set(url, r);
         inflight.delete(url);
         return r;
       });

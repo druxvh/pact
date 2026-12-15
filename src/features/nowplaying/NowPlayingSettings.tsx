@@ -1,5 +1,6 @@
 import { Segmented, Switch } from '@/components/ui';
 import { SettingsRow } from '@/features/settings/ui';
+import { FeatureOffNote, useFlag } from '@/lib/flags';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { canDetect } from './extension';
 import { useNowPlayingPrefs } from './prefs';
@@ -24,6 +25,18 @@ const SHARE_NOTE: Record<Visibility, string> = {
  * each row is a direct child and gets its hairline).
  */
 export function NowPlayingSettings() {
+  const on = useFlag('nowPlaying');
+  // Switched off by the owner (lib/flags): one row says so, in place of the three controls (the person's own choices are kept for when it is back).
+  if (!on)
+    return (
+      <SettingsRow label="Now playing" description="Detecting and sharing the song you play.">
+        <FeatureOffNote flag="nowPlaying" className="max-w-56 text-right" />
+      </SettingsRow>
+    );
+  return <NowPlayingSettingsRows />;
+}
+
+function NowPlayingSettingsRows() {
   const detect = useNowPlayingPrefs((s) => s.detect);
   const share = useNowPlayingPrefs((s) => s.share);
   const paused = useNowPlayingPrefs((s) => s.paused);

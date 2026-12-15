@@ -354,3 +354,80 @@ describe('live events', () => {
     expect(got.c).toEqual([]); // and it never heard about the like either: it can't see the note
   });
 });
+
+describe('mute and block (the database’s act_hidden, in memory)', () => {
+  /** A and B both have a note; B has hearted and commented on A's note and written to A; A has done the same on B's. */
+  async function withTies() {
+    const s = setup();
+    const hide = new Map<string, 'mute' | 'block'>(); // `${viewer}>${other}`
+    s.server.hides = (viewer, other) => hide.has(`${viewer}>${other}`) || hide.get(`${other}>${viewer}`) === 'block';
+    const na = await s.a.postNote({ text: 'a note', track: null });
+    const nb = await s.b.postNote({ text: 'b note', track: null });
+    await s.b.like(noteRef(A, na.id), { kind: 'note', text: 'a note' });
+    await s.b.addComment(noteRef(A, na.id), 'from b', { kind: 'note' });
+    await s.b.sendReply(A, 'b says hi', null);
+    await s.a.like(noteRef(B, nb.id), { kind: 'note', text: 'b note' });
+    await s.a.addComment(noteRef(B, nb.id), 'from a', { kind: 'note' });
+    return { ...s, na, nb, hide };
+  }
+
+  it('a mute hides the muted person from the muter only: notes, counts, comments, messages — and never from them', async () => {
+    const { a, b, c, na, nb, hide } = await withTies();
+    hide.set(`${A}>${B}`, 'mute');
+    expect((await a.feed()).map((i) => i.ref.ownerId)).toEqual([A]);
+    expect((await b.feed()).map((i) => i.ref.ownerId).sort()).toEqual([A, B]);
+    expect(await a.engagement([noteRef(A, na.id)])).toEqual({ [refKey(noteRef(A, na.id))]: { likes: 0, comments: 0, likedByMe: false } });
+    expect((await c.engagement([noteRef(A, na.id)]))[refKey(noteRef(A, na.id))]).toMatchObject({ likes: 1, comments: 1 });
+    expect(await a.comments(noteRef(A, na.id))).toEqual([]);
+    expect((await c.comments(noteRef(A, na.id))).length).toBe(1);
+    expect(await a.messages()).toEqual([]);
+    expect((await b.messages()).length).toBe(5); // B still sees all of it: his own three and A's two
+    expect(await b.engagement([noteRef(A, na.id)])).toMatchObject({ [refKey(noteRef(A, na.id))]: { likes: 1, likedByMe: true } });
+    // B can still write to A; A can't reach B
+    await b.like(noteRef(A, na.id), { kind: 'note' });
+    await b.addComment(noteRef(A, na.id), 'still here', { kind: 'note' });
+    await b.sendReply(A, 'hello?', null);
+    expect(await code(a.like(noteRef(B, nb.id), { kind: 'note' }))).toBe('not_allowed');
+    expect(await code(a.addComment(noteRef(B, nb.id), 'x', { kind: 'note' }))).toBe('not_allowed');
+    expect(await code(a.sendReply(B, 'x', null))).toBe('not_allowed');
+    // un-muting brings it all back
+    hide.clear();
+    expect((await a.feed()).map((i) => i.ref.ownerId).sort()).toEqual([A, B]);
+    expect((await a.messages()).length).toBe(7); // all five, and what B wrote while muted
+  });
+
+  it('a block hides both ways and refuses writes both ways; the same plain refusal as any other "not allowed"', async () => {
+    const { a, b, na, nb, hide } = await withTies();
+    hide.set(`${A}>${B}`, 'block');
+    expect((await a.feed()).map((i) => i.ref.ownerId)).toEqual([A]);
+    expect((await b.feed()).map((i) => i.ref.ownerId)).toEqual([B]);
+    expect(await b.messages()).toEqual([]);
+    expect(await code(b.like(noteRef(A, na.id), { kind: 'note' }))).toBe('not_allowed');
+    expect(await code(b.addComment(noteRef(A, na.id), 'x', { kind: 'note' }))).toBe('not_allowed');
+    expect(await code(b.sendReply(A, 'x', null))).toBe('not_allowed');
+    expect(await code(a.like(noteRef(B, nb.id), { kind: 'note' }))).toBe('not_allowed');
+  });
+
+  it('dropTies removes the comments and hearts the two left on each other’s notes — and no one else’s', async () => {
+    const { a, c, na, nb, server } = await withTies();
+    await c.like(noteRef(A, na.id), { kind: 'note' });
+    await c.addComment(noteRef(A, na.id), 'from c', { kind: 'note' });
+    server.dropTies(A, B);
+    expect((await a.comments(noteRef(A, na.id))).map((x) => x.authorId)).toEqual([C]);
+    expect(await a.comments(noteRef(B, nb.id))).toEqual([]);
+    expect((await a.engagement([noteRef(A, na.id)]))[refKey(noteRef(A, na.id))]).toMatchObject({ likes: 1, comments: 1 });
+    expect((await a.engagement([noteRef(B, nb.id)]))[refKey(noteRef(B, nb.id))]).toMatchObject({ likes: 0, comments: 0 });
+  });
+
+  it('a live message from a hidden sender is not pushed to the one who hid them', async () => {
+    const { a, b, hide } = await withTies();
+    hide.set(`${A}>${B}`, 'mute');
+    const got: ActivityEvent[] = [];
+    a.subscribe((e) => got.push(e));
+    await b.sendReply(A, 'psst', null);
+    expect(got).toEqual([]);
+    hide.clear();
+    await b.sendReply(A, 'again', null);
+    expect(got.map((e) => e.type)).toEqual(['message']);
+  });
+});

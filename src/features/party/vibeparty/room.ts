@@ -5,7 +5,7 @@
  * (hub.ts, whichever member currently plays it) runs one for everyone — the exact same rules in both places is what
  * lets a local party and a live party behave identically. No timers, no I/O: the clock is injected so every rule is testable.
  */
-import { type ChatMessage, LIMITS, type MediaEventName, type MediaSnapshot, type PeerInfo, type QueueItem, type RoomState } from './protocol.ts';
+import { type ChatMessage, type Identity, LIMITS, type MediaEventName, type MediaSnapshot, type PeerInfo, type QueueItem, type RoomState } from './protocol.ts';
 import { cleanChat, cleanId, cleanMediaTime, cleanPeers, cleanQueue, cleanVideoId } from './sanitize.ts';
 
 /** `mediaTime` was true at local time `at` (ms). Extrapolated forward while `playing`. */
@@ -41,11 +41,11 @@ export class Room {
 
   // ── people ────────────────────────────────────────────────────────────────
 
-  /** Add a peer, or rename one who is already here. */
-  join(peerId: string, name: string): 'joined' | 'updated' | 'full' {
+  /** Add a peer, or refresh how one who is already here appears (their name or picture changed). */
+  join(peerId: string, who: Identity): 'joined' | 'updated' | 'full' {
     const existing = this.peerMap.has(peerId);
     if (!existing && this.peerMap.size >= LIMITS.peersPerRoom) return 'full';
-    this.peerMap.set(peerId, { id: peerId, name });
+    this.peerMap.set(peerId, { id: peerId, ...who });
     this.emptySince = null;
     return existing ? 'updated' : 'joined';
   }
@@ -77,8 +77,12 @@ export class Room {
     return this.peerMap.size;
   }
 
-  nameOf(peerId: string): string {
-    return this.peerMap.get(peerId)?.name ?? 'guest';
+  /** How a peer appears, or null if they aren't (or are no longer) here. */
+  whoIs(peerId: string): Identity | null {
+    const p = this.peerMap.get(peerId);
+    if (!p) return null;
+    const { id: _id, ...who } = p;
+    return who;
   }
 
   // ── media ─────────────────────────────────────────────────────────────────

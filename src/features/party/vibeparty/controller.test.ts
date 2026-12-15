@@ -4,6 +4,7 @@ import {
   type BackgroundToContent,
   type ClientMessage,
   type ConnectionMode,
+  type Identity,
   type LinkReason,
   type LinkStatus,
   type ServerMessage,
@@ -14,6 +15,13 @@ import type { Transport } from './realtime-client';
 const ROOM = 'friday-vibes';
 const VID = 'dQw4w9WgXcQ';
 const VID2 = 'jNQXAC9IVRw';
+const AVATAR = '8c2f7b8e-1d2a-4c3b-9a41-5d6e7f8091a2/ab12cd34ef56ab12.webp';
+
+/**
+ * Who the signed-in account is right now. Every tab of one browser joins as the SAME account, so a test that wants several people
+ * changes this between joins (`join(c, tab, 'Sam')` does) — what a member recorded at join time is what the room keeps.
+ */
+let who: Identity | null;
 
 type Msg<T extends BackgroundToContent['type']> = Extract<BackgroundToContent, { type: T }>;
 
@@ -40,6 +48,7 @@ class FakeTransport implements Transport {
 }
 
 function setup(opts: { relay?: boolean } = {}) {
+  who = { name: 'Alex' };
   let now = 1_000_000;
   let n = 0;
   const sent: Array<{ tabId: number; msg: BackgroundToContent }> = [];
@@ -50,6 +59,7 @@ function setup(opts: { relay?: boolean } = {}) {
     uuid: () => `id-${++n}`,
     send: (tabId, msg) => sent.push({ tabId, msg }),
     transport: relay,
+    identity: () => who,
     onChange: () => {
       changes++;
     },
@@ -73,7 +83,10 @@ function setup(opts: { relay?: boolean } = {}) {
   };
 }
 
-const join = (c: PartyController, tab: number, name: string, room = ROOM) => c.handleContent(tab, { type: 'vibeparty:join', room, name });
+const join = (c: PartyController, tab: number, name: string, room = ROOM) => {
+  who = { name };
+  c.handleContent(tab, { type: 'vibeparty:join', room });
+};
 
 describe('joining & presence', () => {
   it('puts a tab in the room and tells everyone who is there', () => {
@@ -92,7 +105,7 @@ describe('joining & presence', () => {
     expect(to(2, 'vibeparty:presence')).toHaveLength(0); // the joiner gets `joined`, not a redundant presence
   });
 
-  it('is idempotent: joining the same room again keeps the peer id and just renames', () => {
+  it('is idempotent: joining the same room again keeps the peer id and takes the account’s current name', () => {
     const { c, to } = setup();
     join(c, 1, 'Alex');
     join(c, 1, 'Alexandra');
@@ -121,8 +134,8 @@ describe('joining & presence', () => {
 
   it('reports an invalid code and ignores hostile input without throwing', () => {
     const { c, sent, to } = setup();
-    expect(c.joinTab(1, '!!', 'x')).toBe(false);
-    expect(to(1, 'vibeparty:error')[0]?.message).toMatch(/isn’t valid/);
+    expect(c.joinTab(1, '!!')).toEqual({ ok: false, reason: 'invalid-room' });
+    expect(to(1, 'vibeparty:error')[0]).toMatchObject({ code: 'invalid-room', message: expect.stringMatching(/isn’t valid/) });
     sent.length = 0;
     for (const junk of [null, 'x', 5, [], {}, { type: 'vibeparty:media' }, { type: 'vibeparty:chat', text: 5 }])
       expect(() => c.handleContent(1, junk)).not.toThrow();
@@ -146,9 +159,10 @@ describe('joining & presence', () => {
 
   it('heals after the host lost its state (ping re-joins) and re-syncs after a page navigation (hello)', () => {
     const { c, to } = setup();
-    c.handleContent(7, { type: 'vibeparty:ping', room: ROOM, name: 'Zed' });
+    who = { name: 'Zed' };
+    c.handleContent(7, { type: 'vibeparty:ping', room: ROOM });
     expect(to(7, 'vibeparty:joined')).toHaveLength(1);
-    c.handleContent(7, { type: 'vibeparty:ping', room: ROOM, name: 'Zed' }); // already a member → no-op
+    c.handleContent(7, { type: 'vibeparty:ping', room: ROOM }); // already a member → no-op
     expect(to(7, 'vibeparty:joined')).toHaveLength(1);
 
     c.handleContent(7, { type: 'vibeparty:hello' }); // the page reloaded; fresh content script
@@ -159,15 +173,16 @@ describe('joining & presence', () => {
 
   it('joins a tab we opened for the party as soon as it says hello — but not if it took too long', () => {
     const { c, to, advance } = setup();
-    expect(c.expectTab(5, 'Friday Vibes', 'Zed')).toBe(true);
+    who = { name: 'Zed' };
+    expect(c.expectTab(5, 'Friday Vibes')).toEqual({ ok: true });
     c.handleContent(5, { type: 'vibeparty:hello' });
     expect(to(5, 'vibeparty:joined')[0]).toMatchObject({ state: { room: ROOM, peers: [{ name: 'Zed' }] } });
 
-    c.expectTab(6, ROOM, 'Late');
+    c.expectTab(6, ROOM);
     advance(PENDING_TTL_MS + 1);
     c.handleContent(6, { type: 'vibeparty:hello' });
     expect(to(6, 'vibeparty:joined')).toHaveLength(0);
-    expect(c.expectTab(8, '!', 'x')).toBe(false);
+    expect(c.expectTab(8, '!')).toEqual({ ok: false, reason: 'invalid-room' });
   });
 
   it('drops tabs that stopped pinging (navigated away, crashed) so they cannot haunt the room', () => {
@@ -175,7 +190,7 @@ describe('joining & presence', () => {
     join(c, 1, 'Alex');
     join(c, 2, 'Ghost');
     advance(STALE_MEMBER_MS - 1000);
-    c.handleContent(1, { type: 'vibeparty:ping', room: ROOM, name: 'Alex' }); // Alex is alive, Ghost isn't
+    c.handleContent(1, { type: 'vibeparty:ping', room: ROOM }); // Alex is alive, Ghost isn't
     advance(2000);
     c.prune();
     expect(
@@ -558,5 +573,167 @@ describe('persistence hook', () => {
     join(c, 1, 'Alex');
     c.handleContent(1, { type: 'vibeparty:chat', text: 'x' });
     expect(changes()).toBeGreaterThan(before);
+  });
+});
+
+describe('who is in the party: the signed-in account', () => {
+  const alex: Identity = { name: 'Alex Rivera', username: 'alex', avatar: AVATAR };
+
+  it('refuses to join — and to wait for a tab — when nobody is signed in, with a reason the tab can act on', () => {
+    const { c, to, sent, relay } = setup({ relay: true });
+    who = null;
+    expect(c.joinTab(1, ROOM)).toEqual({ ok: false, reason: 'signed-out' });
+    expect(to(1, 'vibeparty:error')[0]).toMatchObject({ code: 'signed-out', message: expect.stringMatching(/sign in/i) });
+    expect(c.appStatus().rooms).toEqual([]);
+    expect(c.idle).toBe(true);
+    expect(relay?.sent).toEqual([]); // nothing was announced
+
+    expect(c.expectTab(2, ROOM)).toEqual({ ok: false, reason: 'signed-out' });
+    expect(c.idle).toBe(true); // no tab is being waited for
+
+    // a tab that was expected while signed in, but the account is gone by the time it says hello
+    who = alex;
+    expect(c.expectTab(3, ROOM, { intent: 'start' })).toEqual({ ok: true });
+    who = null;
+    sent.length = 0;
+    c.handleContent(3, { type: 'vibeparty:hello' });
+    expect(to(3, 'vibeparty:joined')).toHaveLength(0);
+    expect(to(3, 'vibeparty:error')[0]).toMatchObject({ code: 'signed-out' });
+    expect(c.appStatus().rooms).toEqual([]);
+  });
+
+  it('a full room is refused with its own reason', () => {
+    const { c, to } = setup();
+    for (let i = 0; i < 50; i++) join(c, 100 + i, `P${i}`);
+    expect(c.joinTab(1, ROOM)).toEqual({ ok: false, reason: 'full' });
+    expect(to(1, 'vibeparty:error')[0]).toMatchObject({ code: 'full', message: 'This room is full.' });
+  });
+
+  it('puts the account’s name, @username and picture path in the roster, in chat and in what it tells the room', () => {
+    const { c, to, relay } = setup({ relay: true });
+    who = alex;
+    c.handleContent(1, { type: 'vibeparty:join', room: ROOM });
+    expect(to(1, 'vibeparty:joined')[0]?.state.peers).toEqual([{ id: 'id-1', ...alex }]);
+    expect(relay?.sent[0]).toEqual({ t: 'join', room: ROOM, peerId: 'id-1', ...alex });
+
+    c.handleContent(1, { type: 'vibeparty:chat', text: 'hi' });
+    expect(to(1, 'vibeparty:chat')[0]?.message).toMatchObject({ name: 'Alex Rivera', username: 'alex', avatar: AVATAR, text: 'hi' });
+    expect(c.appStatus().rooms[0]?.members).toEqual([{ id: 'id-1', ...alex }]);
+  });
+
+  it('a name with no @username or picture stays just a name — no empty fields', () => {
+    const { c, to } = setup();
+    join(c, 1, 'Sam');
+    expect(to(1, 'vibeparty:joined')[0]?.state.peers[0]).toStrictEqual({ id: 'id-1', name: 'Sam' });
+  });
+
+  it('tells a tab why it joined (`intent`) once — later `joined` messages (a hub state, a page reload) don’t say it again', () => {
+    const { c, to } = setup({ relay: true });
+    expect(c.joinTab(1, ROOM, { intent: 'start' })).toEqual({ ok: true });
+    expect(to(1, 'vibeparty:joined')[0]?.intent).toBe('start');
+    c.transportMessage({ t: 'state', room: ROOM, peers: [{ id: 'id-1', name: 'Alex' }], queue: [], chat: [], media: null });
+    c.handleContent(1, { type: 'vibeparty:hello' });
+    expect(to(1, 'vibeparty:joined').map((m) => m.intent)).toEqual(['start', undefined, undefined]);
+
+    // and a tab we waited for gets it with its first `joined`
+    c.expectTab(2, ROOM, { intent: 'join' });
+    c.handleContent(2, { type: 'vibeparty:hello' });
+    expect(to(2, 'vibeparty:joined')[0]?.intent).toBe('join');
+  });
+
+  describe('when the account changes', () => {
+    it('a new name or picture follows every tab: the room and the other tabs are told, once', () => {
+      const { c, to, relay, clear } = setup({ relay: true });
+      join(c, 1, 'Alex');
+      join(c, 2, 'Alex');
+      clear();
+
+      who = { name: 'Alexandra', username: 'alexandra', avatar: AVATAR };
+      c.refreshIdentity();
+      expect(relay?.sent).toEqual([
+        { t: 'join', room: ROOM, peerId: 'id-1', name: 'Alexandra', username: 'alexandra', avatar: AVATAR },
+        { t: 'join', room: ROOM, peerId: 'id-2', name: 'Alexandra', username: 'alexandra', avatar: AVATAR },
+      ]);
+      expect(
+        to(1, 'vibeparty:presence')
+          .at(-1)
+          ?.peers.map((p) => p.name),
+      ).toEqual(['Alexandra', 'Alexandra']);
+      c.handleContent(1, { type: 'vibeparty:chat', text: 'renamed' });
+      expect(to(1, 'vibeparty:chat').at(-1)?.message).toMatchObject({ name: 'Alexandra', username: 'alexandra' });
+
+      clear();
+      c.refreshIdentity(); // nothing changed: nothing is sent
+      expect(relay?.sent).toEqual([]);
+      expect(to(1, 'vibeparty:presence')).toHaveLength(0);
+    });
+
+    it('removing the picture really removes it (no stale field survives)', () => {
+      const { c, to } = setup();
+      who = alex;
+      c.handleContent(1, { type: 'vibeparty:join', room: ROOM });
+      who = { name: 'Alex Rivera', username: 'alex' };
+      c.refreshIdentity();
+      expect(to(1, 'vibeparty:presence').at(-1)?.peers[0]).toStrictEqual({ id: 'id-1', name: 'Alex Rivera', username: 'alex' });
+    });
+
+    it('signing out ends every party: the tabs leave and are told why, and nothing is left running', () => {
+      const { c, to, relay, clear } = setup({ relay: true });
+      join(c, 1, 'Alex');
+      join(c, 2, 'Sam');
+      join(c, 3, 'Riley', 'other-room');
+      c.expectTab(9, ROOM);
+      clear();
+
+      who = null;
+      c.refreshIdentity();
+      for (const tab of [1, 2, 3]) {
+        expect(to(tab, 'vibeparty:left')).toHaveLength(1);
+        expect(to(tab, 'vibeparty:error').at(-1)).toMatchObject({ code: 'signed-out' });
+      }
+      expect(relay?.sent.filter((m) => m.t === 'leave')).toHaveLength(3);
+      expect(c.appStatus().rooms).toEqual([]);
+      expect(c.idle).toBe(true); // the tab we were waiting for is no longer expected either
+    });
+  });
+
+  it('knows which party a tab is in (the toolbar popup asks), and says nothing for a tab that is in none', () => {
+    const { c } = setup({ relay: true });
+    who = alex;
+    c.handleContent(1, { type: 'vibeparty:join', room: ROOM });
+    join(c, 2, 'Sam');
+    expect(c.tabParty(1)).toEqual({
+      room: ROOM,
+      mode: 'live',
+      peers: [
+        { id: 'id-1', ...alex },
+        { id: 'id-2', name: 'Sam' },
+      ],
+    });
+    expect(c.tabParty(3)).toBeNull();
+    expect(c.appStatus().rooms[0]).toMatchObject({ room: ROOM, tabs: [1, 2] }); // so "go to it" can focus a tab that is in the party
+    c.tabClosed(1);
+    expect(c.tabParty(1)).toBeNull();
+    expect(c.appStatus().rooms[0]?.tabs).toEqual([2]);
+  });
+
+  it('restores members from an older snapshot (name only) and sanitises identity fields from storage', () => {
+    const a = setup();
+    join(a.c, 1, 'Alex');
+    const snapshot = JSON.parse(JSON.stringify(a.c.serialize()));
+    snapshot.members[0][1].username = 'NOT A USERNAME';
+    snapshot.members[0][1].avatar = 'https://evil.example/pixel.gif';
+
+    const b = setup();
+    b.c.restore(snapshot);
+    b.c.handleContent(1, { type: 'vibeparty:hello' });
+    expect(b.to(1, 'vibeparty:joined')[0]?.state.peers[0]).toStrictEqual({ id: 'id-1', name: 'Alex' });
+
+    // …and a pending tab from before this version had a name, no intent
+    const old = { v: 1, rooms: [], members: [], pending: [[4, { room: ROOM, name: 'Zed', at: 1_000_000 }]] };
+    const d = setup();
+    d.c.restore(old);
+    d.c.handleContent(4, { type: 'vibeparty:hello' });
+    expect(d.to(4, 'vibeparty:joined')[0]).toMatchObject({ state: { room: ROOM, peers: [{ name: 'Alex' }] } }); // joins as the account now, not the old name
   });
 });

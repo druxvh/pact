@@ -14,6 +14,8 @@ import {
   type ClientMessage,
   type ContentToBackground,
   type HostCommand,
+  type Identity,
+  type JoinIntent,
   LIMITS,
   type MediaEventName,
   type MediaSnapshot,
@@ -33,13 +35,20 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const INVISIBLE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x00, 0x1f], // C0 controls (newline and tab included — they collapse to spaces later)
   [0x7f, 0x9f], // DEL + C1 controls
-  [0x200b, 0x200f], // zero-width space/joiners, LRM/RLM
+  [0x200b, 0x200b], // zero-width space (ZWNJ / ZWJ, U+200C / U+200D, stay: emoji sequences and Persian / Indic words need them)
+  [0x200e, 0x200f], // LRM / RLM
   [0x2028, 0x2029], // line / paragraph separators
   [0x202a, 0x202e], // bidi embeddings and overrides
   [0x2060, 0x2069], // word joiner, invisible operators, bidi isolates
   [0xfeff, 0xfeff], // BOM / zero-width no-break space
 ];
 const INVISIBLE = new RegExp(`[${INVISIBLE_RANGES.map(([a, b]) => `${String.fromCodePoint(a)}-${String.fromCodePoint(b)}`).join('')}]`, 'g');
+
+// ZWNJ / ZWJ are kept only between two ordinary characters (never at an edge, beside a space or doubled) — the same rule as the text in notes.
+const JOINERS = `${String.fromCodePoint(0x200c)}${String.fromCodePoint(0x200d)}`;
+const JOINER_RUN = new RegExp(`([${JOINERS}])[${JOINERS}]+`, 'g');
+const JOINER_AFTER_SPACE = new RegExp(`(^|\\s)[${JOINERS}]+`, 'g');
+const JOINER_BEFORE_SPACE = new RegExp(`[${JOINERS}]+(?=\\s|$)`, 'g');
 
 /** Truncate by code point so we never cut an emoji (surrogate pair) in half. */
 function truncate(s: string, max: number): string {
@@ -49,11 +58,44 @@ function truncate(s: string, max: number): string {
 
 export function cleanText(v: unknown, max: number): string {
   if (typeof v !== 'string') return '';
-  return truncate(v.replace(INVISIBLE, ' ').replace(/\s+/g, ' ').trim(), max);
+  return truncate(
+    v.replace(INVISIBLE, ' ').replace(JOINER_RUN, '$1').replace(JOINER_AFTER_SPACE, '$1').replace(JOINER_BEFORE_SPACE, '').replace(/\s+/g, ' ').trim(),
+    max,
+  ).replace(JOINER_BEFORE_SPACE, '');
 }
 
+/** A display name. It comes from the account, so an empty one only arrives from a broken or hostile client. */
 export function cleanName(v: unknown): string {
-  return cleanText(v, LIMITS.name) || 'guest';
+  return cleanText(v, LIMITS.name) || 'Someone';
+}
+
+const USERNAME = /^[a-z0-9_]{3,20}$/;
+/** A pact @username (without the @): exactly what `profiles.username` allows, or null. */
+export function cleanUsername(v: unknown): string | null {
+  return typeof v === 'string' && v.length <= LIMITS.username && USERNAME.test(v) ? v : null;
+}
+
+/**
+ * The only shape of profile-picture reference that is accepted: the object path in the `avatars` bucket, `<user id>/<random>.webp`
+ * — the very format the database enforces on `profiles.avatar_path`. A PATH, so a member can never make anyone's browser load
+ * an address of its choosing (that would reveal everyone's IP address to it); each receiver builds the URL itself (`avatarSrc`).
+ * No slashes beyond the one, no dots beyond the extension, no `%`, `?` or `#`: nothing that could climb out of the bucket or add a query.
+ */
+const AVATAR_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[a-z0-9_-]{8,40}\.webp$/;
+export function cleanAvatar(v: unknown): string | null {
+  return typeof v === 'string' && v.length <= 82 && AVATAR_PATH.test(v) ? v : null;
+}
+
+/** Build an identity with only the fields that are set (the wire stays small and `undefined` never travels). */
+export function makeIdentity(name: string, username?: string | null, avatar?: string | null): Identity {
+  return { name, ...(username ? { username } : null), ...(avatar ? { avatar } : null) };
+}
+
+/** Who a member says it is: a name, and — when they are valid — a @username and a picture path. Never throws. */
+export function cleanIdentity(v: unknown): Identity {
+  const o = isObj(v) ? v : {};
+  const username = cleanUsername(o.username);
+  return makeIdentity(cleanText(o.name, LIMITS.name) || username || 'Someone', username, cleanAvatar(o.avatar));
 }
 
 export function cleanRoom(v: unknown): string | null {
@@ -101,7 +143,7 @@ export function cleanPeers(v: unknown): PeerInfo[] {
     const id = cleanId(p.id);
     if (!id || seen.has(id)) continue;
     seen.add(id);
-    out.push({ id, name: cleanName(p.name) });
+    out.push({ id, ...cleanIdentity(p) });
     if (out.length >= LIMITS.peersPerRoom) break;
   }
   return out;
@@ -148,7 +190,7 @@ export function cleanChatMessage(v: unknown): ChatMessage | null {
   const at = cleanTimestamp(v.at);
   const text = cleanText(v.text, LIMITS.chat);
   if (!id || !peerId || at === null || !text) return null;
-  return { id, peerId, name: cleanName(v.name), text, at };
+  return { id, peerId, ...cleanIdentity(v), text, at };
 }
 
 export function cleanChat(v: unknown): ChatMessage[] {
@@ -193,12 +235,15 @@ export function parseContentMessage(raw: unknown): ContentToBackground | null {
     case 'vibeparty:leave':
     case 'vibeparty:resync':
     case 'vibeparty:retry':
-    case 'vibeparty:open-pact':
       return { type: raw.type };
+    case 'vibeparty:open-pact': {
+      const room = cleanRoom(raw.room);
+      return room ? { type: raw.type, room } : { type: raw.type };
+    }
     case 'vibeparty:join':
     case 'vibeparty:ping': {
       const room = cleanRoom(raw.room);
-      return room ? { type: raw.type, room, name: cleanName(raw.name) } : null;
+      return room ? { type: raw.type, room } : null;
     }
     case 'vibeparty:media': {
       const ev = cleanMediaEvent(raw.ev);
@@ -228,15 +273,33 @@ export function parseContentMessage(raw: unknown): ContentToBackground | null {
   }
 }
 
-/** Messages from the pact page → background. */
+const cleanTabId = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
+export const cleanIntent = (v: unknown): JoinIntent | undefined => (v === 'start' || v === 'join' ? v : undefined);
+
+/** Messages from pact's own pages (the new tab, the toolbar popup) → background. */
 export function parseAppMessage(raw: unknown): AppToBackground | null {
   if (!isObj(raw) || typeof raw.type !== 'string') return null;
-  if (raw.type === 'vibeparty:app-status' || raw.type === 'vibeparty:retry') return { type: raw.type };
-  if (raw.type === 'vibeparty:open') {
-    const room = cleanRoom(raw.room);
-    return room ? { type: raw.type, room, name: cleanName(raw.name) } : null;
+  switch (raw.type) {
+    case 'vibeparty:app-status':
+    case 'vibeparty:retry':
+      return { type: raw.type };
+    case 'vibeparty:open': {
+      const room = cleanRoom(raw.room);
+      if (!room) return null;
+      const tabId = raw.tabId === undefined ? undefined : (cleanTabId(raw.tabId) ?? null);
+      if (tabId === null) return null; // a tab id that is present must be a real one
+      const intent = cleanIntent(raw.intent);
+      return { type: raw.type, room, ...(tabId !== undefined ? { tabId } : null), ...(intent ? { intent } : null) };
+    }
+    case 'vibeparty:tab-status':
+    case 'vibeparty:tab-reveal':
+    case 'vibeparty:tab-leave': {
+      const tabId = cleanTabId(raw.tabId);
+      return tabId === null ? null : { type: raw.type, tabId };
+    }
+    default:
+      return null;
   }
-  return null;
 }
 
 /** A member's message as the hub reads it. Run on every `c` event. */
@@ -251,7 +314,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (!room || !peerId) return null;
   switch (raw.t) {
     case 'join':
-      return { t: 'join', room, peerId, name: cleanName(raw.name) };
+      return { t: 'join', room, peerId, ...cleanIdentity(raw) };
     case 'leave':
       return { t: 'leave', room, peerId };
     case 'media': {
@@ -371,20 +434,23 @@ export function parsePresenceMeta(raw: unknown): PresenceMeta | null {
 /** Service worker → party host. */
 export function parseHostCommand(raw: unknown): HostCommand | null {
   if (!isObj(raw) || typeof raw.type !== 'string' || !raw.type.startsWith('vibeparty-host:')) return null;
-  const tabId = typeof raw.tabId === 'number' && Number.isInteger(raw.tabId) && raw.tabId >= 0 ? raw.tabId : null;
+  const tabId = cleanTabId(raw.tabId);
   switch (raw.type) {
     case 'vibeparty-host:status':
     case 'vibeparty-host:retry':
     case 'vibeparty-host:ping':
+    case 'vibeparty-host:identity':
       return { type: raw.type };
     case 'vibeparty-host:content':
       return tabId === null ? null : { type: raw.type, tabId, message: raw.message };
     case 'vibeparty-host:tab-closed':
+    case 'vibeparty-host:tab-status':
       return tabId === null ? null : { type: raw.type, tabId };
     case 'vibeparty-host:join-tab':
     case 'vibeparty-host:expect-tab': {
       const room = cleanRoom(raw.room);
-      return tabId === null || !room ? null : { type: raw.type, tabId, room, name: cleanName(raw.name) };
+      const intent = cleanIntent(raw.intent);
+      return tabId === null || !room ? null : { type: raw.type, tabId, room, ...(intent ? { intent } : null) };
     }
     default:
       return null;

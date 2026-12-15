@@ -2,9 +2,11 @@ import { ArrowDown, ArrowUp, ChevronDown, SlidersHorizontal } from 'lucide-react
 import type { ReactNode } from 'react';
 import { Button, GroupLabel, IconButton, Input, Popover, PopoverTrigger, Segmented, Switch } from '@/components/ui';
 import { activityFeedVisible } from '@/features/activity/feedPref';
-import { type ClockStyle, orderedWidgets, useHomeLayoutStore, WIDGET_INFO } from '@/features/home/layout';
+import { HOME_SIZE_LABEL, HOME_SIZES, type HomeSize } from '@/features/home/homeSize';
+import { type ClockStyle, orderedWidgets, selectClockSize, selectSearchSize, useHomeLayoutStore, WIDGET_INFO } from '@/features/home/layout';
 import { useHomeStore } from '@/features/home/store';
 import { cn } from '@/lib/cn';
+import { FLAG_INFO, useFlag } from '@/lib/flags';
 import { notify } from '@/lib/toast';
 import { type ClockFormat, useSettingsStore } from '@/store/useSettingsStore';
 import { Panel, ScrollX, SettingsRow } from './ui';
@@ -110,6 +112,69 @@ export function ClockRow() {
   );
 }
 
+// ── sizes ────────────────────────────────────────────────────────────────────
+
+const SIZE_LETTER: Record<HomeSize, string> = { sm: 'S', md: 'M', lg: 'L' };
+/** S · M · L on the buttons; the full word is each button's name for screen readers. */
+const SIZE_OPTIONS = HOME_SIZES.map((value) => ({ value, label: SIZE_LETTER[value], ariaLabel: HOME_SIZE_LABEL[value] }));
+
+function SizeRow({
+  label,
+  what,
+  off,
+  size,
+  onChange,
+}: {
+  label: string;
+  /** What the size changes, in a few words. */
+  what: string;
+  /** Why the control does nothing right now (the thing it sizes is switched off); undefined when it does something. */
+  off?: string;
+  size: HomeSize;
+  onChange: (size: HomeSize) => void;
+}) {
+  return (
+    <SettingsRow label={label} description={off ?? `${HOME_SIZE_LABEL[size]} · ${what}`}>
+      <Segmented<HomeSize> aria-label={label} value={size} onValueChange={onChange} disabled={off !== undefined} options={SIZE_OPTIONS} />
+    </SettingsRow>
+  );
+}
+
+/** How big the clock is on Home. It also sizes the greeting and the date, so it stays useful with “No clock” as long as one of those shows. */
+export function ClockSizeRow() {
+  const showDate = useHomeLayoutStore((s) => s.layout.showDate);
+  const clockStyle = useHomeLayoutStore((s) => s.layout.clockStyle);
+  const showGreeting = useSettingsStore((s) => s.showGreeting);
+  const size = useHomeLayoutStore(selectClockSize);
+  const setSize = useHomeLayoutStore((s) => s.setClockSize);
+  const shown = clockStyle !== 'none' || showDate || showGreeting;
+  return (
+    <SizeRow
+      label="Clock size"
+      what="the time, date and greeting"
+      off={shown ? undefined : 'Nothing to resize: the clock, date and greeting are all off.'}
+      size={size}
+      onChange={setSize}
+    />
+  );
+}
+
+/** How big the search box is on Home (the ⌘K palette keeps its size). */
+export function SearchSizeRow() {
+  const showSearch = useHomeLayoutStore((s) => s.layout.showSearch);
+  const size = useHomeLayoutStore(selectSearchSize);
+  const setSize = useHomeLayoutStore((s) => s.setSearchSize);
+  return (
+    <SizeRow
+      label="Search bar size"
+      what="its height, text and width"
+      off={showSearch ? undefined : 'The search box is off. Turn it on under “On the page”.'}
+      size={size}
+      onChange={setSize}
+    />
+  );
+}
+
 // ── on the page ──────────────────────────────────────────────────────────────
 
 export function PageRow() {
@@ -118,7 +183,8 @@ export function PageRow() {
   const showTopSites = useSettingsStore((s) => s.showTopSites);
   const activityFeed = useSettingsStore((s) => s.activityFeed);
   const set = useSettingsStore((s) => s.set);
-  const showActivity = activityFeedVisible(activityFeed, layout);
+  const activityOn = useFlag('activity'); // switched off by the owner (lib/flags): the switch below says so and can't be turned on
+  const showActivity = activityOn && activityFeedVisible(activityFeed, layout);
   const hidden = useHomeStore((s) => s.hiddenHosts.length);
   const resetHidden = useHomeStore((s) => s.resetHidden);
 
@@ -171,7 +237,12 @@ export function PageRow() {
           <PanelSwitch
             id="set-activity"
             label="Show activity on Home"
-            hint="Notes and music from the people in your communities, below the widgets — with hearts and comments. Hidden by default in the Minimal, Zen and Focus layouts."
+            hint={
+              activityOn
+                ? 'A handle at the bottom of Home that pulls up notes and music from the people in your communities, with hearts and comments. Off by default in the Minimal, Zen and Focus layouts.'
+                : FLAG_INFO.activity.off
+            }
+            disabled={!activityOn}
             checked={showActivity}
             onChange={(v) => set('activityFeed', v ? 'on' : 'off')}
           />

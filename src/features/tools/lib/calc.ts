@@ -6,6 +6,8 @@
  * Supports: + − × ÷ * / % ^ ** ! ( ) , numbers (1.5e3), implicit multiplication (2(3+4), 2pi),
  * postfix percent (50%), constants (pi e tau phi), and common functions. Angles: deg | rad.
  */
+import { MAX_EXPRESSION_CHARS } from '../limits';
+
 export type AngleMode = 'deg' | 'rad';
 export type CalcResult = { ok: true; value: number } | { ok: false; error: string };
 
@@ -104,6 +106,8 @@ function makeFunctions(angle: AngleMode): Record<string, (...a: number[]) => num
 
 export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
   if (!input.trim()) return { ok: false, error: '' };
+  // evaluated on every keystroke: a pasted wall of text must not turn typing into a freeze
+  if (input.length > MAX_EXPRESSION_CHARS) return { ok: false, error: `Too long — keep it under ${MAX_EXPRESSION_CHARS.toLocaleString()} characters` };
   try {
     const tokens = tokenize(input);
     const fns = makeFunctions(angle);

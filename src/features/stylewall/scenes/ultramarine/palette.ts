@@ -2,6 +2,9 @@
  * Engraved Halo's colours: ink-navy and electric ultramarine with lavender line (dark), navy ink on pale lavender paper (light).
  * The ultramarine "ground" of the figure's roundel follows the user's accent (the style's own accent is ultramarine, so by default it
  * is the same blue as the buttons); everything else is fixed. Tokens follow styles/ultramarine.css (background #0d0d24 / #eceaf7).
+ *
+ * The style's Black tone (`options.tone === 'black'`, see themeStyle.ts) is the same engraving in greys: bone line on black with a graphite
+ * roundel (dark), near-black ink on bone paper with a paper-grey roundel (light). No blue anywhere in the scene, and the accent is not read.
  */
 import { hexToRgb, mixRgb, type RGB } from '../../colors';
 
@@ -58,7 +61,40 @@ export function inkFor(accent: string, dark: boolean): RGB {
   return dark ? fromHsl(h, 0.55, 0.85) : fromHsl(h, 0.6, 0.14);
 }
 
-export function paletteFor(accent: string, dark: boolean): UltraPalette {
+/** The Black tone's id (the scene's only knowledge of the tones; the registry in lib/appearance/themeStyle.ts owns the list). */
+export const BLACK_TONE = 'black';
+
+/** The Black tone: neutral greys, so a green or red accent changes nothing (the engraving is not tinted by it). Tokens follow `[data-tone='black']` in styles/ultramarine.css. */
+function blackPalette(dark: boolean): UltraPalette {
+  if (dark) {
+    const ink = hexToRgb('#e9e7e1');
+    return {
+      field: hexToRgb('#060606'),
+      glow: hexToRgb('#1d1d1d'),
+      ink,
+      bright: mixRgb(ink, [255, 255, 255], 0.7),
+      figure: ink,
+      ground: hexToRgb('#262626'),
+      line: mixRgb(ink, [255, 255, 255], 0.1),
+      rayAlpha: 1,
+    };
+  }
+  const ink = hexToRgb('#161616');
+  const ground = hexToRgb('#d9d8d4');
+  return {
+    field: hexToRgb('#ecebe8'),
+    glow: hexToRgb('#f8f8f6'),
+    ink,
+    bright: mixRgb(ink, ground, 0.35),
+    figure: ink,
+    ground,
+    line: ink,
+    rayAlpha: 0.78,
+  };
+}
+
+export function paletteFor(accent: string, dark: boolean, tone = ''): UltraPalette {
+  if (tone === BLACK_TONE) return blackPalette(dark);
   const ink = inkFor(accent, dark);
   if (dark) {
     return {

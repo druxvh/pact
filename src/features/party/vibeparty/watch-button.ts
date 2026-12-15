@@ -106,7 +106,7 @@ export class WatchTogetherButton {
 
     const host = this.doc.createElement('div');
     host.id = WATCH_BUTTON_ID;
-    const shadow = host.attachShadow({ mode: 'open' });
+    const shadow = host.attachShadow({ mode: 'closed' }); // closed: page scripts can't reach in and click it
     const style = this.doc.createElement('style');
     style.textContent = CSS;
     this.label = this.doc.createElement('span');
@@ -122,11 +122,20 @@ export class WatchTogetherButton {
     this.host = host;
     this.render();
 
-    this.timer = setInterval(() => this.place(), this.options.tickMs ?? 1_500);
+    // A hidden tab has nothing to place a button on; it is placed the moment the tab is shown again.
+    this.timer = setInterval(() => {
+      if (!this.doc.hidden) this.place();
+    }, this.options.tickMs ?? 1_500);
+    this.doc.addEventListener('visibilitychange', this.onVisible);
     this.place();
   }
 
+  private readonly onVisible = (): void => {
+    if (!this.doc.hidden) this.place();
+  };
+
   unmount(): void {
+    this.doc.removeEventListener('visibilitychange', this.onVisible);
     clearInterval(this.timer);
     this.timer = undefined;
     this.host?.remove();

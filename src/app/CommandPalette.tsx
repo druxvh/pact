@@ -6,7 +6,6 @@ import { OmniLeadIcon } from '@/components/omnibox/OmniLeadIcon';
 import { OmniPanel, useEntrance } from '@/components/omnibox/OmniList';
 import { useOmnibox } from '@/components/omnibox/useOmnibox';
 import { Kbd } from '@/components/ui';
-import { CommandDialogs } from '@/features/commands/CommandDialogs';
 import { useAppearanceStore } from '@/store/useAppearanceStore';
 import { useUiStore } from '@/store/useUiStore';
 
@@ -70,7 +69,6 @@ export function CommandPalette() {
           </D.Viewport>
         </D.Portal>
       </D.Root>
-      <CommandDialogs />
     </>
   );
 }

@@ -17,6 +17,8 @@ import {
 } from '@/components/ui';
 import { Linkified } from '@/features/chat/Linkified';
 import { PersonAvatar } from '@/features/nowplaying/PersonAvatar';
+import { useCanReport } from '@/features/safety/hooks';
+import { ReportMenuItem } from '@/features/safety/ReportEntry';
 import { cn } from '@/lib/cn';
 import { notify } from '@/lib/toast';
 import { AttachmentView } from './AttachmentView';
@@ -79,6 +81,7 @@ function GifImage({ url, alt }: { url: string; alt: string }) {
       src={url}
       alt={alt}
       loading="lazy"
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
       className="mt-1 block max-h-64 max-w-[min(100%,20rem)] rounded-lg bg-muted"
@@ -112,6 +115,9 @@ export function MessageItem({
   const hidden = m.hiddenAt !== null;
   const intact = !tomb && !hidden;
   const name = author?.displayName || author?.username || 'Someone';
+  // anyone's message but your own can be reported to pact's moderators (a deleted or hidden one has nothing left to show)
+  const reportTarget = { kind: 'message', target: m.id, ownerId: m.authorId, name, snippet: snippet(m.body) } as const;
+  const reportable = useCanReport(reportTarget);
   const authorRole = authorMember?.role;
   const grouped =
     !!previous &&
@@ -238,11 +244,13 @@ export function MessageItem({
     >
       <div className="w-10 shrink-0 pt-0.5">
         {grouped ? (
-          <span className="hidden pt-1 text-right text-[10px] text-subtle-foreground group-hover:block pointer-coarse:block">{time(m.createdAt)}</span>
+          <span className="block pt-1 text-right text-[10px] text-subtle-foreground opacity-0 transition-opacity delay-150 duration-150 group-hover:opacity-100 pointer-coarse:opacity-100">
+            {time(m.createdAt)}
+          </span>
         ) : (
           <MemberHover profile={author} role={authorRole} joinedAt={authorMember?.joinedAt}>
             <span className="inline-flex">
-              <PersonAvatar userId={m.authorId} name={name} src={author?.avatarUrl} size="lg" />
+              <PersonAvatar userId={m.authorId || null} name={name} src={author?.avatarUrl} size="lg" />
             </span>
           </MemberHover>
         )}
@@ -308,7 +316,7 @@ export function MessageItem({
       </div>
 
       {intact && !editing && (
-        <div className="absolute -top-3 right-3 hidden items-center gap-0.5 rounded-lg border bg-popover p-0.5 shadow-sm focus-within:flex group-focus-within:flex group-hover:flex pointer-coarse:flex">
+        <div className="pointer-events-none absolute -top-3 right-3 flex items-center gap-0.5 rounded-lg border bg-popover p-0.5 opacity-0 shadow-sm transition-opacity delay-150 duration-150 focus-within:pointer-events-auto focus-within:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100">
           <Popover open={picker} onOpenChange={setPicker}>
             <PopoverTrigger render={<IconButton label={timedOut ? 'Add reaction (you’re timed out)' : 'Add reaction'} size="icon-xs" disabled={timedOut} />}>
               <SmilePlus />
@@ -335,7 +343,7 @@ export function MessageItem({
           <IconButton label="Reply" size="icon-xs" onClick={() => store.getState().setReplyTo(m)}>
             <CornerUpLeft />
           </IconButton>
-          {(mine || moderator) && (
+          {(mine || moderator || reportable) && (
             <DropdownMenu>
               <DropdownTrigger render={<IconButton label="More actions" size="icon-xs" />}>
                 <MoreHorizontal />
@@ -368,6 +376,12 @@ export function MessageItem({
                         Remove links
                       </DropdownItem>
                     )}
+                  </>
+                )}
+                {reportable && (
+                  <>
+                    {(mine || moderator) && <DropdownSeparator />}
+                    <ReportMenuItem report={reportTarget} />
                   </>
                 )}
               </DropdownContent>

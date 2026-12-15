@@ -190,4 +190,5 @@ export const TOOLS: readonly ToolDef[] = [
 ];
 
 export const TOOL_BY_ID = Object.fromEntries(TOOLS.map((t) => [t.id, t])) as Record<ToolId, ToolDef>;
-export const isToolId = (v: string | null): v is ToolId => v !== null && v in TOOL_BY_ID;
+// own keys only: `'constructor' in TOOL_BY_ID` is true, and a hand-typed #/tools/constructor must not try to open a "tool" that has no loader
+export const isToolId = (v: string | null): v is ToolId => v !== null && Object.hasOwn(TOOL_BY_ID, v);

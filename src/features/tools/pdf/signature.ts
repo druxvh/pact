@@ -1,3 +1,5 @@
+import { checkImageSize } from '@/features/tools/limits';
+
 /** Turning a drawn, typed or uploaded signature into a tidy transparent PNG. The pixel maths is pure so it's tested. */
 
 /** Bounding box of pixels that are visible (alpha above a threshold), or null if the image is empty. */
@@ -52,6 +54,7 @@ export async function signatureFromCanvas(source: HTMLCanvasElement, id: string,
 
 /** A photo or scan of a signature → transparent-background signature (white paper removed). */
 export async function signatureFromImage(file: File, id: string): Promise<Signature | null> {
+  if (await checkImageSize(file)) throw new Error('too large');
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try {
     const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));

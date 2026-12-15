@@ -6,30 +6,45 @@ import { DEFAULT_SEED } from './engine';
 import { loadScene } from './registry';
 import type { SceneOptions, StillRequest } from './types';
 
-const cache = new Map<string, Promise<string | null>>();
+/** A cached still, and — for a scene that shows the time of day (`stillRefresh`) — how long it stays true. */
+type Entry = { p: Promise<string | null>; at: number; maxAge: number };
+const cache = new Map<string, Entry>();
 
-const keyOf = (r: StillRequest) => `${r.scene}|${r.w}x${r.h}|${r.dark ? 'd' : 'l'}|${r.plate ?? ''}|${r.accent ?? ''}|${r.t ?? ''}|${r.seed ?? ''}`;
+const keyOf = (r: StillRequest) =>
+  `${r.scene}|${r.w}x${r.h}|${r.dark ? 'd' : 'l'}|${r.plate ?? ''}|${r.accent ?? ''}|${r.tone ?? ''}|${r.t ?? ''}|${r.seed ?? ''}`;
 
 export function renderStill(req: StillRequest): Promise<string | null> {
   const key = keyOf(req);
   const hit = cache.get(key);
-  if (hit) return hit;
-  const p = draw(req).catch(() => null);
-  cache.set(key, p);
-  return p;
+  if (hit && Date.now() - hit.at < hit.maxAge) return hit.p;
+  const entry: Entry = { p: Promise.resolve(null), at: Date.now(), maxAge: Number.POSITIVE_INFINITY };
+  entry.p = draw(req, (ms) => {
+    entry.maxAge = ms;
+  }).catch(() => null);
+  cache.set(key, entry);
+  return entry.p;
 }
 
 /** Stills are drawn for a viewport at least this wide and then scaled down by the browser: a pixel scene needs room for its pixels, and a thumbnail that is *downscaled* stays crisp. */
 const MIN_VIEWPORT = 480;
 
-async function draw(req: StillRequest): Promise<string | null> {
+async function draw(req: StillRequest, onRefresh: (ms: number) => void): Promise<string | null> {
   const factory = await loadScene(req.scene);
   if (!factory) return null;
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) return null;
-  const options: SceneOptions = { dark: req.dark ? 1 : 0, accent: req.accent ?? '#3a3aff', plate: req.plate ?? '', still: true, px: 0, py: 0 };
+  const options: SceneOptions = {
+    dark: req.dark ? 1 : 0,
+    accent: req.accent ?? '#3a3aff',
+    plate: req.plate ?? '',
+    tone: req.tone ?? '',
+    still: true,
+    px: 0,
+    py: 0,
+  };
   const scene = factory({ canvas, ctx, options, seed: req.seed ?? DEFAULT_SEED });
+  if (scene.stillRefresh) onRefresh(scene.stillRefresh);
   try {
     const k = Math.max(1, MIN_VIEWPORT / Math.max(1, req.w));
     const size = scene.size(Math.round(req.w * k), Math.round(req.h * k), 1);

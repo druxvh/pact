@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase/client';
+import { realtimeHub } from '@/lib/supabase/realtimeGate';
 import { isUserId, type NowPlayingApi, NowPlayingError, type RemoteRow, type RowEvent } from './api';
 import { isVisibility, type Visibility } from './protocol';
 import { trackFromRow } from './track';
@@ -20,8 +21,6 @@ const isMissing = (e: DbError) =>
   (['42P01', '42703', '42883', 'PGRST202', 'PGRST204', 'PGRST205'].includes(e.code ?? '') ||
     /does not exist|schema cache|could not find/i.test(e.message ?? ''));
 const isNetwork = (e: DbError) => /failed to fetch|network|load failed/i.test(e?.message ?? '');
-
-let channelSeq = 0;
 
 export function createSupabaseNowPlayingApi(me: string): NowPlayingApi {
   return {
@@ -42,14 +41,15 @@ export function createSupabaseNowPlayingApi(me: string): NowPlayingApi {
       return rows;
     },
 
-    subscribe(rawIds, onEvent) {
+    subscribe(rawIds, onEvent, onResume) {
       const ids = rawIds.filter(isUserId).slice(0, 100); // only UUIDs go into the filter string
       if (ids.length === 0) return () => {};
-      const c = client();
       // The filter keeps this to the people on screen (Realtime allows up to 100 values); RLS still decides what each viewer is sent.
-      const channel = c
-        .channel(`now-playing:${++channelSeq}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'now_playing', filter: `user_id=in.(${ids.join(',')})` }, (p) => {
+      // Optional stream on the shared "social" channel: closed while the page has been hidden for a minute; `onResume` re-reads the rows.
+      return realtimeHub.listen<{ eventType?: string; old?: unknown; new?: unknown }>(
+        'social',
+        { event: '*', table: 'now_playing', filter: `user_id=in.(${ids.join(',')})` },
+        (p) => {
           const e: RowEvent | null = (() => {
             if (p.eventType === 'DELETE') {
               const id = (p.old as { user_id?: unknown } | null)?.user_id;
@@ -60,9 +60,9 @@ export function createSupabaseNowPlayingApi(me: string): NowPlayingApi {
             return track && typeof row.user_id === 'string' ? { type: 'upsert', userId: row.user_id, track } : null;
           })();
           if (e) onEvent(e);
-        })
-        .subscribe();
-      return () => void c.removeChannel(channel);
+        },
+        { onResume },
+      );
     },
 
     async getVisibility() {
