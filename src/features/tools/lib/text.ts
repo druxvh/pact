@@ -11,10 +11,18 @@ function words(input: string): string[] {
 
 const cap = (w: string) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w);
 
+/**
+ * A letter starts a word after the start, a space, a dash, a slash or an opening bracket or quote. An apostrophe *inside* a word is not a
+ * quote (“don’t” → “Don’t”, not “Don'T”), and a letter that follows an accent mark or a digit is not a start (“3rd” stays “3rd”). Whole-word
+ * O' and D' are names, so what follows them is capitalised too (“O'Brien”).
+ */
+const WORD_START = /(?<=^|[\s\-–—/([{"“‘]|(?<!\p{L})['’])\p{L}|(?<=(?<![\p{L}\p{M}\p{N}])[od]['’])\p{L}/gu;
+const titleCase = (s: string) => s.toLowerCase().replace(WORD_START, (ch) => ch.toUpperCase());
+
 export const CASES = {
   upper: (s: string) => s.toUpperCase(),
   lower: (s: string) => s.toLowerCase(),
-  title: (s: string) => s.toLowerCase().replace(/(^|[\s\-–—(["'])(\p{L})/gu, (_m, pre: string, ch: string) => pre + ch.toUpperCase()),
+  title: titleCase,
   sentence: (s: string) => s.toLowerCase().replace(/(^\s*|[.!?]\s+)(\p{L})/gu, (_m, pre: string, ch: string) => pre + ch.toUpperCase()),
   camel: (s: string) =>
     words(s)

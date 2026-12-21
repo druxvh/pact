@@ -1,11 +1,11 @@
 # pact — Community Guidelines
 
 <!--
-OWNER CHECKLIST — delete this comment once every item is done. Search this file for "TODO" to find them all. docs/OWNER_TODO.md lists
-every placeholder in the repo in the order they block a store submission.
+OWNER CHECKLIST — delete this comment once every item is done. Search this file for "TODO" to find them all. `bun run release:check`
+lists every placeholder still left in the repo, with line numbers, and fails a store build until they are gone.
   1. Effective date and "last updated" date.
   2. A real contact address for reports that can't be made in the app and for appeals.
-  3. A reply time for reports and appeals that you can actually keep (see docs/LAUNCH.md → Support and moderation). Don't promise what you can't do.
+  3. A reply time for reports and appeals that you can actually keep (decide who reads the reports, and how fast, before you promise a time). Don't promise what you can't do.
   4. Confirm the rule about sexually explicit content (§ What isn't allowed): it keeps the store's "mature content" answer simple.
 This file is the single source of truth: the in-extension page (guidelines.html) renders it, so edit it here and nowhere else.
 -->

@@ -16,6 +16,7 @@ import { cn } from '@/lib/cn';
 import { formatClock, formatMinutes, pluralize, relativeTime } from '@/lib/format';
 import { useHotkeys } from '@/lib/hotkeys';
 import { spring } from '@/lib/motion';
+import { useDayKey } from '@/lib/useDayKey';
 
 const NO_TASK = '__none__';
 
@@ -98,9 +99,14 @@ export function TimerView() {
     { keys: 'r', ignoreInteractive: true, enabled: !settingsOpen, handler: reset },
   ]);
 
-  const today = useMemo(() => todayStats(sessions), [sessions]);
-  const week = useMemo(() => lastDays(sessions, 7), [sessions]);
-  const streakDays = useMemo(() => streak(sessions), [sessions]);
+  // Today, the week and the streak are counted from the clock, so they are counted again when midnight passes under an open tab.
+  const day = useDayKey();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `day` is the trigger (the memo reads the clock), not a value read inside
+  const today = useMemo(() => todayStats(sessions), [sessions, day]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: same
+  const week = useMemo(() => lastDays(sessions, 7), [sessions, day]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: same
+  const streakDays = useMemo(() => streak(sessions), [sessions, day]);
   const totalMin = useMemo(() => totalFocusMinutes(sessions), [sessions]);
   const recent = useMemo(() => sessions.filter((s) => s.phase === 'focus').slice(0, 6), [sessions]);
   const maxMin = Math.max(60, ...week.map((d) => d.minutes));

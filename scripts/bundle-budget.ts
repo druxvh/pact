@@ -51,6 +51,8 @@ for (const [page, budget] of Object.entries(budgets.pages)) {
 }
 if (print) console.log(`\n${JSON.stringify({ pages: fresh }, null, 2)}`);
 if (!print && findings.length > 0) {
-  console.error(`\nOver budget. Find what was added to the first load (\`bunx wxt build --analyze\`), make it a lazy import — or raise scripts/bundle-budget.json on purpose.`);
+  console.error(
+    `\nOver budget. Find what was added to the first load (\`bunx wxt build --analyze\`), make it a lazy import — or raise scripts/bundle-budget.json on purpose.`,
+  );
   process.exit(1);
 }

@@ -3,7 +3,7 @@ import { drainNotes, haltNotesSync, useNotesSync } from '@/features/notes/sync/e
 import { SYNC_STATE_KEY } from '@/features/notes/sync/model';
 import { stopSharingNow } from '@/features/nowplaying/sync';
 import { createSnapshot } from '@/lib/backup/snapshots';
-import { freezePersistence } from '@/lib/persist';
+import { announceDeviceWipe, freezePersistence } from '@/lib/persist';
 import { signOut } from '@/lib/supabase/auth';
 import { notify } from '@/lib/toast';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -16,12 +16,19 @@ import { useNotificationStore } from '@/store/useNotificationStore';
  */
 export async function requestSignOut(): Promise<void> {
   const pending = await drainNotes(5000);
-  const stuck = useNotesSync.getState().localOnly.length;
+  const held = useNotesSync.getState().localOnly;
+  const full = held.filter((i) => i.reason === 'quota').length; // (waiting for room in the account)
+  const stuck = held.length - full; // (the server refuses them outright)
   const lines = [
     pending > 0
       ? `${pending} recent note change${pending === 1 ? '' : 's'} couldn’t be saved to your account yet and will be lost. Stay signed in until you’re back online to keep them.`
       : 'Your notes are saved in your account and will be here when you sign back in. Tasks, timer history and chats are stored only on this device for now and stay put.',
   ];
+  if (full > 0) {
+    lines.push(
+      `${full} ${full === 1 ? 'item is' : 'items are'} waiting for room in your full account and ${full === 1 ? 'exists' : 'exist'} only on this device — signing out removes ${full === 1 ? 'it' : 'them'} from here (a snapshot is kept in Settings → Data safety). Delete some notes first, or keep this tab open until they sync.`,
+    );
+  }
   if (stuck > 0) {
     lines.push(
       `${stuck} ${stuck === 1 ? 'item is' : 'items are'} too large to sync and ${stuck === 1 ? 'exists' : 'exist'} only on this device — signing out removes ${stuck === 1 ? 'it' : 'them'} from here (a snapshot is kept in Settings → Data safety).`,
@@ -31,7 +38,7 @@ export async function requestSignOut(): Promise<void> {
     title: 'Sign out of pact?',
     description: lines.join(' '),
     confirmLabel: 'Sign out',
-    destructive: pending > 0 || stuck > 0,
+    destructive: pending > 0 || stuck > 0 || full > 0,
   });
   if (!ok) return;
 
@@ -59,6 +66,8 @@ export async function requestSignOut(): Promise<void> {
   } catch {
     /* ignore */
   }
+  // Every other pact tab still holds this account's notes in memory: tell them (now that the data is gone, so what they reload is clean).
+  announceDeviceWipe();
   if (!outcome.revokedEverywhere) {
     notify.error('Signed out on this device only', 'We couldn’t reach the server to sign out your other devices. Sign in and out again once you’re online.');
   }

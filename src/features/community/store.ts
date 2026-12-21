@@ -1,6 +1,8 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
+import { connectivity } from '@/lib/offline';
 import { visiblePoll } from '@/lib/visiblePoll';
 import type { CommunityApi, TypingChannel } from './api';
+import { describeError } from './mapping';
 import { channelKey, communityKey, communityLink, describeMessage, mentionKey, mentionsUser, type NotificationSink, noopSink } from './notifications';
 import { isMuted, type PrefsStore, useCommunityPrefs } from './prefs';
 import {
@@ -23,11 +25,33 @@ const LAST_KEY = 'pact-community-last';
 const TOAST_GAP_MS = 8000;
 /** The open channel's reactions are re-read this often while the page is visible (removals aren't pushed). */
 const REACTION_POLL_MS = 45_000;
+/** A first load that has not answered after this long is a failure with a Retry button, not a skeleton that never ends. */
+const LOAD_TIMEOUT_MS = 20_000;
+/** Coming back to the tab retries a failed load after this pause, and never more often than `VISIBLE_RETRY_GAP_MS`. */
+const VISIBLE_RETRY_DELAY_MS = 500;
+const VISIBLE_RETRY_GAP_MS = 5_000;
+/** Catching up on what a closed stream missed reads at most this many pages; more than that and the list starts again from the newest page. */
+const CATCHUP_PAGES = 4;
+
+/** What failed to load and is waiting for a retry: the whole list of communities, one community (channels + members), or one channel's messages. */
+export type LoadFailure = { scope: 'communities' | 'community' | 'channel'; message: string };
+
+/** Reject with a `network` error if `p` has not settled within `ms` (the timer never outlives the call). */
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new CommunityError('network')), ms);
+  });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
 
 export type CommunityState = {
   ready: boolean;
   loading: boolean;
+  /** The first load of the communities list failed (what to tell the person). */
   error: string | null;
+  /** The newest load that failed and is waiting for a retry (null = nothing). Retried by `retryLoad`, and by itself when the connection or the tab comes back. */
+  loadFailure: LoadFailure | null;
   communities: Community[];
   activeId: string | null;
   activeChannelId: string | null;
@@ -57,8 +81,12 @@ export type CommunityState = {
   /** Sign-out or account switch: stop everything and forget everything. */
   reset(): void;
   refreshCommunities(): Promise<void>;
+  /** Open a community (its channels and members, then its first channel). Never rejects: a failure lands in `loadFailure`. */
   select(communityId: string | null): Promise<void>;
+  /** Open a channel (its newest messages). Never rejects: a failure lands in `loadFailure`. */
   selectChannel(channelId: string): Promise<void>;
+  /** Try again whatever `loadFailure` says failed. Never rejects. */
+  retryLoad(): Promise<void>;
   loadOlder(): Promise<void>;
   send(body: string, attachments: Attachment[]): Promise<void>;
   setReplyTo(m: CommunityMessage | null): void;
@@ -110,14 +138,26 @@ function upsert(list: CommunityMessage[], m: CommunityMessage): CommunityMessage
 /** The Communities state, parameterised over the data layer so it can be tested (and demoed) without a backend. */
 export function createCommunityStore(
   getApi: () => CommunityApi,
-  deps: { prefs?: PrefsStore; sink?: NotificationSink } = {},
+  deps: { prefs?: PrefsStore; sink?: NotificationSink; net?: { onBackOnline(fn: () => void): () => void }; now?: () => number } = {},
 ): UseBoundStore<StoreApi<CommunityState>> {
   const prefs = deps.prefs ?? useCommunityPrefs;
   const sink = deps.sink ?? noopSink;
+  const net = deps.net ?? connectivity;
+  const now = deps.now ?? Date.now;
   let unsubscribe: (() => void) | null = null;
   let stopReactionPoll: (() => void) | null = null;
   let unsubscribeActivity: (() => void) | null = null;
   let stopResync: (() => void) | null = null;
+  /** The Communities view is open: a failed load is retried when the connection or the tab comes back. */
+  let viewOpen = false;
+  let stopRecovery: (() => void) | null = null;
+  let recoverTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastAutoRetry = 0;
+  let retrying = false;
+  /** Catch-ups asked for / already covered by a run (the open stream's events arrive in a burst — one run answers them all). */
+  let resyncAsked = 0;
+  let resyncSeen = 0;
+  let resyncBusy = false;
   let typingChannel: TypingChannel | null = null;
   /** channelId → when I last told the others I was typing there (one signal per channel per TYPING_ANNOUNCE_MS). */
   const announced = new Map<string, number>();
@@ -143,7 +183,10 @@ export function createCommunityStore(
 
     async function loadReactions(ids: string[]) {
       if (!ids.length) return;
-      const rows = await api().listReactions(ids);
+      // (the ids go into the request's address: a long list is asked for a page at a time)
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += PAGE) chunks.push(ids.slice(i, i + PAGE));
+      const rows = (await Promise.all(chunks.map((c) => api().listReactions(c)))).flat();
       set((s) => {
         const next = { ...s.reactions };
         for (const id of ids) next[id] = rows.filter((r) => r.messageId === id);
@@ -174,25 +217,60 @@ export function createCommunityStore(
     };
 
     /**
-     * The live stream of the open community was closed while the page was hidden and is open again: one cheap re-read of what may
-     * have been missed — the open channel's newest page (merged by id, so nothing doubles) and its reactions.
+     * What the open channel may have missed while nothing was listening: the page hidden for a while, the connection down, or the live
+     * stream not yet open when the channel was first read. Reads the newest page and merges it by id, so nothing doubles and edits,
+     * deletions and hides are picked up too. If that page does not reach back to the newest message we already had (a busy channel,
+     * a long absence) the pages before it are read, up to `CATCHUP_PAGES`; past that the list starts again from the newest page (with
+     * "Load older messages" for the rest) rather than showing a silent hole in the middle of the history.
      */
-    async function resyncActive() {
+    async function catchUp() {
       const era = epoch;
       const channelId = get().activeChannelId;
-      if (!channelId) return;
+      const known = channelId ? get().messages[channelId] : undefined;
+      if (!channelId || !known) return; // not loaded yet: its own first read runs this again if the stream came up meanwhile
+      const stale = () => era !== epoch || get().activeChannelId !== channelId;
       try {
-        const page = await api().listMessages(channelId, { limit: PAGE });
-        if (era !== epoch || get().activeChannelId !== channelId) return;
+        const newestKnown = known.at(-1);
+        let fetched = [...(await api().listMessages(channelId, { limit: PAGE }))].sort(byTime);
+        if (stale()) return;
+        const reached = (page: CommunityMessage[], size: number) => size < PAGE || !newestKnown || (page[0] !== undefined && byTime(page[0], newestKnown) <= 0);
+        let last = fetched.length;
+        for (let pages = 1; !reached(fetched, last) && pages < CATCHUP_PAGES; pages++) {
+          const oldest = fetched[0];
+          if (!oldest) break;
+          const older = await api().listMessages(channelId, { before: { createdAt: oldest.createdAt, id: oldest.id }, limit: PAGE });
+          if (stale()) return;
+          last = older.length;
+          fetched = [...older, ...fetched].sort(byTime);
+        }
+        const joined = reached(fetched, last);
         set((s) => {
-          let list = s.messages[channelId] ?? [];
-          for (const m of page) list = upsert(list, m);
-          return { messages: { ...s.messages, [channelId]: list } };
+          const have = s.messages[channelId] ?? [];
+          if (!joined) return { messages: { ...s.messages, [channelId]: fetched }, hasMore: { ...s.hasMore, [channelId]: true } };
+          const merged = new Map(have.map((m) => [m.id, m]));
+          for (const m of fetched) merged.set(m.id, m);
+          return { messages: { ...s.messages, [channelId]: [...merged.values()].sort(byTime) } };
         });
-        await Promise.all([ensureProfiles(page.map((m) => m.authorId)), loadReactions(page.map((m) => m.id))]);
+        await Promise.all([ensureProfiles(fetched.map((m) => m.authorId)), loadReactions(fetched.map((m) => m.id))]);
         get().markActiveRead();
       } catch {
         /* the next live event or the reaction poll catches up */
+      }
+    }
+
+    /** `catchUp`, with the burst of resume/open signals a stream gives (one per kind of change it carries) answered by one run, not five. */
+    async function resyncActive() {
+      resyncAsked++;
+      if (resyncBusy) return;
+      resyncBusy = true;
+      try {
+        await Promise.resolve(); // let the signals of this moment gather
+        while (resyncSeen < resyncAsked) {
+          resyncSeen = resyncAsked;
+          await catchUp();
+        }
+      } finally {
+        resyncBusy = false;
       }
     }
 
@@ -227,10 +305,53 @@ export function createCommunityStore(
       else void get().refreshChannels();
     }
 
-    const fail = (err: unknown) => {
-      set({ error: err instanceof Error ? err.message : 'Something went wrong.', loading: false });
-      throw err;
+    /** Remember what failed to load, in words, so the screen can say so and offer a Retry instead of a skeleton that never ends. */
+    const loadFailed = (scope: LoadFailure['scope'], err: unknown) => {
+      const message = describeError(err);
+      set({ loadFailure: { scope, message }, loading: false, ...(scope === 'communities' ? { error: message } : null) });
     };
+
+    /**
+     * A failed load is tried again when the browser comes back online (at once) and when the tab becomes visible (after a short pause,
+     * and not more often than every few seconds: flicking between tabs must not turn into a request each time). Only while the Communities
+     * view is open, and only when something failed — a healthy view has its live stream (which re-reads what it missed by itself).
+     */
+    const retryNow = () => {
+      lastAutoRetry = now();
+      void get().retryLoad();
+    };
+    function recover(why: 'online' | 'visible') {
+      if (!viewOpen || !isVisible() || get().loadFailure === null) return;
+      if (why === 'online') {
+        clearTimeout(recoverTimer);
+        recoverTimer = undefined;
+        retryNow();
+        return;
+      }
+      if (recoverTimer !== undefined) return;
+      const wait = Math.max(VISIBLE_RETRY_DELAY_MS, lastAutoRetry + VISIBLE_RETRY_GAP_MS - now());
+      recoverTimer = setTimeout(() => {
+        recoverTimer = undefined;
+        if (viewOpen && isVisible() && get().loadFailure !== null) retryNow();
+      }, wait);
+    }
+    function startRecovery() {
+      if (stopRecovery) return;
+      const offNet = net.onBackOnline(() => recover('online'));
+      const onVisible = () => recover('visible');
+      document.addEventListener('visibilitychange', onVisible);
+      stopRecovery = () => {
+        offNet();
+        document.removeEventListener('visibilitychange', onVisible);
+        clearTimeout(recoverTimer);
+        recoverTimer = undefined;
+      };
+    }
+    function endRecovery() {
+      viewOpen = false;
+      stopRecovery?.();
+      stopRecovery = null;
+    }
 
     const patchMessage = (m: CommunityMessage) => set((s) => ({ messages: { ...s.messages, [m.channelId]: upsert(s.messages[m.channelId] ?? [], m) } }));
 
@@ -325,6 +446,7 @@ export function createCommunityStore(
       | 'ready'
       | 'loading'
       | 'error'
+      | 'loadFailure'
       | 'communities'
       | 'activeId'
       | 'activeChannelId'
@@ -344,6 +466,7 @@ export function createCommunityStore(
       ready: false,
       loading: false,
       error: null,
+      loadFailure: null,
       communities: [],
       activeId: null,
       activeChannelId: null,
@@ -365,9 +488,11 @@ export function createCommunityStore(
       ...initial,
 
       async init() {
-        set({ loading: true, error: null });
+        viewOpen = true;
+        startRecovery();
+        set({ loading: true, error: null, loadFailure: null });
         try {
-          await get().refreshCommunities();
+          await withTimeout(get().refreshCommunities(), LOAD_TIMEOUT_MS);
           const communities = get().communities;
           let last: string | null = null;
           try {
@@ -383,7 +508,8 @@ export function createCommunityStore(
             .catch(() => {});
           if (first) await get().select(first.id);
         } catch (err) {
-          fail(err);
+          loadFailed('communities', err);
+          throw err;
         }
       },
 
@@ -420,6 +546,7 @@ export function createCommunityStore(
 
       reset() {
         stopReactionSync();
+        endRecovery();
         epoch++;
         get().stopActivity();
         unsubscribe?.();
@@ -444,7 +571,7 @@ export function createCommunityStore(
         unsubscribe = null;
         typingChannel?.stop();
         typingChannel = null;
-        set({ activeId: communityId, activeChannelId: null, replyTo: null });
+        set({ activeId: communityId, activeChannelId: null, replyTo: null, loadFailure: null });
         if (!communityId) return;
         try {
           localStorage.setItem(LAST_KEY, communityId);
@@ -452,7 +579,7 @@ export function createCommunityStore(
           /* ignore */
         }
         try {
-          const [channels, members] = await Promise.all([api().listChannels(communityId), api().listMembers(communityId)]);
+          const [channels, members] = await withTimeout(Promise.all([api().listChannels(communityId), api().listMembers(communityId)]), LOAD_TIMEOUT_MS);
           if (get().activeId !== communityId) return; // switched away while loading
           set((s) => ({ channels: { ...s.channels, [communityId]: channels }, members: { ...s.members, [communityId]: members } }));
           void ensureProfiles(members.map((m) => m.userId));
@@ -462,21 +589,44 @@ export function createCommunityStore(
           const first = channels.find((c) => c.name === 'general') ?? channels[0];
           if (first) await get().selectChannel(first.id);
         } catch (err) {
-          fail(err);
+          if (get().activeId === communityId) loadFailed('community', err);
         }
       },
 
       async selectChannel(channelId) {
-        set({ activeChannelId: channelId, replyTo: null });
+        set({ activeChannelId: channelId, replyTo: null, loadFailure: null });
+        const era = epoch;
+        const asked = resyncAsked;
         try {
-          const page = await api().listMessages(channelId, { limit: PAGE });
-          if (get().activeChannelId !== channelId) return;
+          const page = await withTimeout(api().listMessages(channelId, { limit: PAGE }), LOAD_TIMEOUT_MS);
+          if (era !== epoch || get().activeChannelId !== channelId) return;
           const asc = [...page].sort(byTime);
           set((s) => ({ messages: { ...s.messages, [channelId]: asc }, hasMore: { ...s.hasMore, [channelId]: page.length === PAGE } }));
-          await Promise.all([ensureProfiles(asc.map((m) => m.authorId)), loadReactions(asc.map((m) => m.id))]);
-          get().markActiveRead();
+          // The live stream came up while this page was on its way: anything written between the read and the stream's start is in neither.
+          if (resyncAsked !== asked) void resyncActive();
         } catch (err) {
-          fail(err);
+          if (era === epoch && get().activeChannelId === channelId) loadFailed('channel', err);
+          return;
+        }
+        // (names and reactions are a nicety: the messages are already on screen, and the next catch-up asks for them again)
+        const shown = get().messages[channelId] ?? [];
+        await Promise.all([ensureProfiles(shown.map((m) => m.authorId)).catch(() => {}), loadReactions(shown.map((m) => m.id)).catch(() => {})]);
+        get().markActiveRead();
+      },
+
+      async retryLoad() {
+        const failure = get().loadFailure;
+        if (!failure || retrying) return;
+        retrying = true;
+        try {
+          const { activeId, activeChannelId } = get();
+          if (failure.scope === 'communities') await get().init();
+          else if (failure.scope === 'community' && activeId) await get().select(activeId);
+          else if (failure.scope === 'channel' && activeChannelId) await get().selectChannel(activeChannelId);
+        } catch {
+          /* the failure is in `loadFailure` again */
+        } finally {
+          retrying = false;
         }
       },
 
@@ -653,6 +803,7 @@ export function createCommunityStore(
 
       dispose() {
         stopReactionSync();
+        endRecovery();
         unsubscribe?.();
         unsubscribe = null;
         typingChannel?.stop();

@@ -12,6 +12,13 @@
  * Account safety: before every request and every merge the engine checks that the signed-in account still owns the
  * data on this device (`isAccountCurrent`). If another tab signed in as someone else, the engine stops dead — it never
  * uploads one account's notes into another's.
+ *
+ * What a pull reads. Rows carry `server_modified_at`, the DATABASE's clock, and a pull asks for what came after the newest one this device
+ * has seen (less a few seconds: a write that committed just after a later one carries the earlier stamp, and is read again — merging the same
+ * row twice changes nothing). So a device that edits offline and uploads an hour later is seen by every other device, and a device with the
+ * wrong time can't hide its rows. After the first full read, starting up reads only what changed; everything is read again once a week as a
+ * safety net. A server that hasn't had the migration has no such column — the first read says so, and the engine goes back to the device
+ * clock (and a full read at every start), exactly as it always worked.
  */
 
 import { create } from 'zustand';
@@ -26,15 +33,20 @@ import {
   type NoteRow,
   normalizeSyncState,
   pendingCount,
+  type QuotaKind,
   SYNC_STATE_KEY,
   type SyncState,
+  settleAtStart,
+  stampMicros,
   trackChanges,
 } from '@/features/notes/sync/model';
-import { AccountChanged, classifyError, uploadPending } from '@/features/notes/sync/uploader';
+import { quotaNotice } from '@/features/notes/sync/quota';
+import { AccountChanged, classifyError, type SendOutcome, type StoredRow, uploadPending } from '@/features/notes/sync/uploader';
 import { createCoalescer } from '@/lib/coalesce';
 import { isOffline } from '@/lib/offline';
-import { persistenceFrozen } from '@/lib/persist';
+import { onDeviceWiped, persistenceFrozen } from '@/lib/persist';
 import { failureKind, retryDelay } from '@/lib/retry';
+import { isQuotaError, reportStorageFull, reportStorageOk } from '@/lib/storageFull';
 import { supabase } from '@/lib/supabase/client';
 import { isAccountCurrent } from '@/lib/supabase/owner';
 import { realtimeHub } from '@/lib/supabase/realtimeGate';
@@ -51,10 +63,16 @@ const FLUSH_WAIT_MS = 2500;
 const FLUSH_MAX_MS = 15_000;
 const NOTEBOOK_COLS = 'id, name, next_number, created_at, modified_at, deleted_at';
 const NOTE_COLS = 'id, notebook_id, number, title, body, pinned, created_at, updated_at, modified_at, deleted_at';
+/** What a write asks back: the server's stamp for what it stored. */
+const STORED_COLS = 'id, modified_at, server_modified_at';
+/** A pull reads this much before the newest stamp it has seen (see the header). */
+export const PULL_OVERLAP_MS = 15_000;
+/** Everything is read again this often, even when each start only reads what changed. */
+export const FULL_PULL_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 /** A note or notebook that stays on this device because the server can't take it. */
-export type LocalOnlyItem = { kind: 'note' | 'notebook'; id: string; title: string; message: string; reason: LocalOnlyReason };
+export type LocalOnlyItem = { kind: 'note' | 'notebook'; id: string; title: string; message: string; reason: LocalOnlyReason; quota?: QuotaKind };
 
 export const useNotesSync = create<{ status: SyncStatus; pending: number; lastSyncedAt: number | null; localOnly: LocalOnlyItem[] }>(() => ({
   status: 'idle',
@@ -92,6 +110,7 @@ function localOnlyItems(s: SyncState): LocalOnlyItem[] {
       title: notes.find((n) => n.id === id)?.title.trim() || 'Untitled',
       message: o.message,
       reason: o.reason,
+      ...(o.quota ? { quota: o.quota } : null),
     })),
     ...Object.entries(s.localOnlyNotebooks).map(([id, o]) => ({
       kind: 'notebook' as const,
@@ -99,6 +118,7 @@ function localOnlyItems(s: SyncState): LocalOnlyItem[] {
       title: notebooks.find((b) => b.id === id)?.name ?? 'Notebook',
       message: o.message,
       reason: o.reason,
+      ...(o.quota ? { quota: o.quota } : null),
     })),
   ];
 }
@@ -106,6 +126,7 @@ function localOnlyItems(s: SyncState): LocalOnlyItem[] {
 function publish(s: SyncState) {
   const localOnly = localOnlyCount(s) > 0 ? localOnlyItems(s) : [];
   useNotesSync.setState({ pending: pendingCount(s), localOnly });
+  if (!localOnly.some((i) => i.reason === 'quota')) clearQuotaNotice();
 }
 
 // ── engine state (leader tab only) ───────────────────────────────────────────
@@ -131,8 +152,10 @@ function persist() {
   if (halted || persistenceFrozen()) return;
   try {
     localStorage.setItem(SYNC_STATE_KEY, JSON.stringify(state));
-  } catch {
-    /* storage full — bookkeeping is rebuilt from a full pull next time */
+    reportStorageOk(SYNC_STATE_KEY);
+  } catch (err) {
+    // storage full — the engine goes on from memory; what is waiting to upload is rebuilt from a full pull next time
+    if (isQuotaError(err)) reportStorageFull(SYNC_STATE_KEY);
   }
   publish(state);
 }
@@ -224,8 +247,32 @@ function announceConflicts(conflicts: Conflict[]) {
   useNotificationStore.getState().add({ title, body, kind: 'system', link: { section: 'notes' } });
 }
 
-function announceLocalOnly(items: Array<{ kind: 'note' | 'notebook'; id: string; title: string; message: string }>) {
+const QUOTA_NOTICE_KEY = 'notes-quota';
+let quotaAnnounced = false;
+
+/** The account is full: ONE calm message (what is full, how to make room), however many notes are set aside — not a toast each. */
+function announceQuota() {
+  const notice = quotaNotice(useNotesSync.getState().localOnly);
+  if (!notice) return;
+  // (the bell entry has a key, so it is dropped on sign-out and replaced, not stacked, when it is raised again)
+  useNotificationStore.getState().upsert(QUOTA_NOTICE_KEY, { title: notice.title, body: notice.body, kind: 'system', link: { section: 'notes' } });
+  if (quotaAnnounced) return;
+  quotaAnnounced = true;
+  notify.info(notice.title, notice.body);
+}
+
+/** Room again (or nothing held any more): take the standing message away and let a future "full" be announced afresh. */
+function clearQuotaNotice() {
+  quotaAnnounced = false;
+  if (useNotificationStore.getState().notifications.some((n) => n.key === QUOTA_NOTICE_KEY)) {
+    useNotificationStore.setState((st) => ({ notifications: st.notifications.filter((n) => n.key !== QUOTA_NOTICE_KEY) }));
+  }
+}
+
+function announceLocalOnly(items: Array<{ kind: 'note' | 'notebook'; id: string; title: string; message: string; reason?: LocalOnlyReason }>) {
+  if (items.some((i) => i.reason === 'quota')) announceQuota();
   for (const it of items) {
+    if (it.reason === 'quota') continue; // (said above, once)
     if (warned.has(it.id)) continue;
     warned.add(it.id);
     notify.error(
@@ -236,6 +283,24 @@ function announceLocalOnly(items: Array<{ kind: 'note' | 'notebook'; id: string;
 }
 
 // ── upload ───────────────────────────────────────────────────────────────────
+
+/** True when the server told us it has no such column (its migration isn't applied yet). */
+const isMissingColumn = (e: { code?: string; message?: string } | null | undefined): boolean =>
+  !!e && (e.code === '42703' || e.code === 'PGRST204' || /column .* does not exist|could not find the .* column/i.test(e.message ?? ''));
+
+type Reply = { data: unknown; error: { code?: string; message?: string } | null; status: number };
+
+/** Run a write. With the server's own clock it asks the stored stamps back; if the server turns out not to have one, it asks again without. */
+async function send(op: (askStamps: boolean) => PromiseLike<Reply>): Promise<SendOutcome> {
+  let res = await op(serverStamps);
+  if (serverStamps && isMissingColumn(res.error)) {
+    serverStamps = false;
+    res = await op(false);
+  }
+  const err = classifyError(res.error ? { code: res.error.code, message: res.error.message, status: res.status } : null);
+  if (err) return err;
+  return { ok: true, ...(serverStamps && Array.isArray(res.data) ? { stored: res.data as StoredRow[] } : null) };
+}
 
 async function upload(): Promise<void> {
   const client = supabase;
@@ -252,14 +317,16 @@ async function upload(): Promise<void> {
     guard,
     ownWrites,
     onQuarantine: announceLocalOnly,
-    upsert: async (table, rows) => {
-      const { error, status } = await client.from(table).upsert(rows, { onConflict: 'owner_id,id' });
-      return classifyError(error ? { code: error.code, message: error.message, status } : null);
-    },
-    softDelete: async (table, ids, stamp) => {
-      const { error, status } = await client.from(table).update({ deleted_at: stamp, modified_at: stamp }).eq('owner_id', owner).in('id', ids);
-      return classifyError(error ? { code: error.code, message: error.message, status } : null);
-    },
+    upsert: (table, rows) =>
+      send((ask) => {
+        const q = client.from(table).upsert(rows, { onConflict: 'owner_id,id' });
+        return ask ? q.select(STORED_COLS) : q;
+      }),
+    softDelete: (table, ids, stamp) =>
+      send((ask) => {
+        const q = client.from(table).update({ deleted_at: stamp, modified_at: stamp }).eq('owner_id', owner).in('id', ids);
+        return ask ? q.select(STORED_COLS) : q;
+      }),
   });
   if (ownWrites.size > 5000) ownWrites.clear(); // echoes arrive within seconds; this only bounds memory
 }
@@ -291,28 +358,63 @@ function scheduleFlush(ms = FLUSH_WAIT_MS) {
 
 // ── download ─────────────────────────────────────────────────────────────────
 
-async function fetchAll<T>(table: 'notebooks' | 'notes', cols: string, since: string | null): Promise<T[]> {
+/**
+ * Whether the server stamps every write with its own clock (see the header). Optimistic until it says otherwise; asked again on every page load,
+ * so a person who pastes the migration sees it take effect without any setting.
+ */
+let serverStamps = true;
+
+const withStamp = (cols: string) => (serverStamps ? `${cols}, server_modified_at` : cols);
+
+/**
+ * Everything newer than `since` (all of it when null), oldest first, a page at a time. Pages are cut by the stamp itself rather than by an
+ * offset, so a row that is written while the pull is under way can't shift its neighbours out of the window; the rows that share the
+ * last stamp of a page are read again at the top of the next one and dropped as duplicates.
+ */
+async function fetchAll<T extends { id: string }>(table: 'notebooks' | 'notes', cols: string, since: string | null): Promise<T[]> {
   if (!supabase) return [];
+  const col = serverStamps ? 'server_modified_at' : 'modified_at';
   const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    let q = supabase
-      .from(table)
-      .select(cols)
-      .order('modified_at', { ascending: true })
-      .order('id', { ascending: true })
-      .range(from, from + PAGE - 1);
-    if (since) q = q.gt('modified_at', since);
+  const got = new Set<string>();
+  let after = since;
+  let inclusive = false;
+  for (;;) {
+    let q = supabase.from(table).select(cols).order(col, { ascending: true }).order('id', { ascending: true }).limit(PAGE);
+    if (after) q = inclusive ? q.gte(col, after) : q.gt(col, after);
     const { data, error } = await q;
     if (error) throw error;
-    out.push(...((data ?? []) as unknown as T[]));
-    if (!data || data.length < PAGE) return out;
+    const page = (data ?? []) as unknown as Array<T & Record<string, string>>;
+    let added = 0;
+    for (const r of page) {
+      const key = `${r.id}@${r[col]}`;
+      if (got.has(key)) continue;
+      got.add(key);
+      out.push(r);
+      added++;
+    }
+    if (page.length < PAGE) return out;
+    after = (page[page.length - 1] as Record<string, string>)[col] as string;
+    inclusive = added > 0; // (a whole page of repeats means the stamp itself is what repeats: step past it)
   }
 }
 
+/** The stamp to read from: the newest seen, less the overlap (see the header). */
+function sinceCursor(): string | null {
+  const cursor = serverStamps ? state.serverCursor : state.cursor;
+  if (!cursor) return null;
+  if (!serverStamps) return cursor;
+  const ms = stampMicros(cursor) / 1000;
+  return Number.isFinite(ms) ? new Date(ms - PULL_OVERLAP_MS).toISOString() : null;
+}
+
+/** Nothing recorded to read from, or the weekly full read is due. */
+const needsFullPull = (): boolean =>
+  (serverStamps ? state.serverCursor : state.cursor) === null || !state.fullAt || Date.now() - Date.parse(state.fullAt) > FULL_PULL_EVERY_MS;
+
 /** Merge server rows into the store — synchronously, so nothing can slip in between reading local state and writing it. */
-function mergeAndApply(remote: { notebooks: NotebookRow[]; notes: NoteRow[] }, full: boolean) {
+function mergeAndApply(remote: { notebooks: NotebookRow[]; notes: NoteRow[] }, full: boolean, advanceCursor = true) {
   guard();
-  const merged = mergeRemote(localNow(), state, remote, { full, now: nowIso(), ownWrites, label: dayLabel });
+  const merged = mergeRemote(localNow(), state, remote, { full, now: nowIso(), ownWrites, label: dayLabel, advanceCursor });
   state = merged.state;
   if (merged.changed) applyLocal(merged.local);
   persist();
@@ -321,8 +423,20 @@ function mergeAndApply(remote: { notebooks: NotebookRow[]; notes: NoteRow[] }, f
 }
 
 async function pull(full: boolean): Promise<void> {
-  const since = full ? null : state.cursor;
-  const [notebooks, notes] = await Promise.all([fetchAll<NotebookRow>('notebooks', NOTEBOOK_COLS, since), fetchAll<NoteRow>('notes', NOTE_COLS, since)]);
+  const since = full ? null : sinceCursor();
+  const stamped = serverStamps;
+  let notebooks: NotebookRow[];
+  let notes: NoteRow[];
+  try {
+    [notebooks, notes] = await Promise.all([
+      fetchAll<NotebookRow>('notebooks', withStamp(NOTEBOOK_COLS), since),
+      fetchAll<NoteRow>('notes', withStamp(NOTE_COLS), since),
+    ]);
+  } catch (err) {
+    if (!stamped || !isMissingColumn(err as { code?: string; message?: string })) throw err;
+    serverStamps = false; // no migration yet: the device clock, read in full (as before)
+    return pull(true);
+  }
   mergeAndApply({ notebooks, notes }, full);
   lastPull = Date.now();
 }
@@ -335,7 +449,8 @@ function onRealtime(table: 'notebooks' | 'notes', row: unknown) {
     return;
   }
   try {
-    mergeAndApply(table === 'notes' ? { notebooks: [], notes: [r as NoteRow] } : { notebooks: [r as NotebookRow], notes: [] }, false);
+    // (not a reason to start the next read later: see `MergeOptions.advanceCursor`)
+    mergeAndApply(table === 'notes' ? { notebooks: [], notes: [r as NoteRow] } : { notebooks: [r as NotebookRow], notes: [] }, false, false);
   } catch (err) {
     onOffline(err);
   }
@@ -356,7 +471,7 @@ async function runOnce(full: boolean): Promise<void> {
   try {
     guard();
     setStatus('syncing');
-    await pull(full || state.cursor === null);
+    await pull(full || needsFullPull());
     await flush();
     if (pendingCount(state) === 0) {
       failStreak = 0; // (a pull that worked with nothing to send: the last failure is over)
@@ -373,8 +488,10 @@ function connect(id: string) {
   userId = id;
   const saved = readSyncState();
   state = saved && saved.owner === id ? saved : emptySyncState(id); // someone else's bookkeeping is meaningless here
+  const full = needsFullPull();
+  state = settleAtStart(localNow(), state, nowIso(), { queueUnknown: !full });
   persist();
-  void run(true);
+  void run(full);
   if (!supabase) return;
   // Optional stream (shared "core" channel, closed while the page is hidden for a minute): coming back — or going live after the
   // first pull — catches up with one incremental pull, which is a no-op when nothing changed.
@@ -462,6 +579,7 @@ let started = false;
 export function startNotesSync(): void {
   if (started || !supabase) return;
   started = true;
+  onDeviceWiped(haltNotesSync); // another tab signed out / erased everything: send nothing more from here
   watchBookkeeping();
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
   if (!locks) {

@@ -33,7 +33,11 @@ describe('overBudget / budgetFrom', () => {
   it('passes a build that is within its budget and flags each metric that is over', () => {
     expect(overBudget('newtab.html', size, budgetFrom(size))).toEqual([]);
     const grown = { ...size, bytes: size.bytes * 1.2, chunks: size.chunks + 1 };
-    expect(overBudget('newtab.html', grown, { bytes: budgetFrom(size).bytes, chunks: size.chunks }).map((f) => f.metric).sort()).toEqual(['bytes', 'chunks']);
+    expect(
+      overBudget('newtab.html', grown, { bytes: budgetFrom(size).bytes, chunks: size.chunks })
+        .map((f) => f.metric)
+        .sort(),
+    ).toEqual(['bytes', 'chunks']);
   });
   it('gives about 10 % headroom, rounded up', () => {
     const b = budgetFrom(size);

@@ -7,30 +7,64 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies and build output
 node_modules
 .output
+.wxt
 stats.html
 stats-*.json
-.wxt
-web-ext.config.ts
+dist
+coverage
+.nyc_output
+*.tsbuildinfo
+
 # local tooling output / config
+web-ext.config.ts
 .vitest
 .mcp.json
+.claude/settings.local.json
+.claude/worktrees/
+.turbo
+.cache
 
+# The owner's private notes (launch and store-submission to-dos, legal and business notes, secrets handling, anything that must not be in a
+# public repository). Never commit this directory; `bun run check` and the release check read from it when it is there and skip it when not.
+.internal/
+
+# Environment files: every one is ignored; only the example (no values) is tracked
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.local
+
+# Secrets, keys and certificates never belong in the repo
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.crx
+*.xpi
+# Supabase CLI: local state and the linked project's identity
+supabase/.temp/
+supabase/.branches/
+supabase/.env
+supabase/.env.*
+!supabase/.env.example
+supabase/functions/.env
+supabase/functions/.env.*
+.supabase/
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
 *.suo
 *.ntvs*
 *.njsproj
 *.sln
 *.sw?
-
-# signing keys never belong in the repo
-*.pem

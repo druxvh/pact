@@ -6,6 +6,7 @@
  * as a guest-only app and the sign-in screen says the backend isn't configured.
  */
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { CONSENT, consentGatedFetch, watchDataConsent } from '@/lib/dataConsent';
 import { isExtension } from '@/lib/ext';
 import { connectivity, withConnectivity } from '@/lib/offline';
 import { createBreaker } from '@/lib/supabase/breaker';
@@ -28,7 +29,9 @@ export const EMAIL_SIGN_IN_ENABLED = (import.meta.env.WXT_EMAIL_SIGN_IN as strin
 /** Refusals that repeating can't fix (a dead session, a migration that isn't applied) are answered from memory for a while — see breaker.ts. */
 const breaker = createBreaker({ fetch: (input, init) => fetch(input, init) });
 /** Outside the breaker: while there is no network a request fails at once, unsent (and every answer or network failure feeds lib/offline). */
-const clientFetch = withConnectivity(breaker.fetch);
+const clientFetch = withConnectivity(consentGatedFetch(breaker.fetch));
+// (`consentGatedFetch`: on Firefox, a person who withdraws the account's data-collection consent in about:addons stops what the client SENDS from then
+// on — asked again per request, not only at sign-in. Anywhere else it is `breaker.fetch` itself.)
 
 /** localStorage, or null where a page may not touch it. */
 function localStore(): Storage | null {
@@ -64,6 +67,15 @@ export const supabase: SupabaseClient | null = isBackendConfigured
       },
     })
   : null;
+
+// A Realtime WebSocket that is already open is not a `fetch`, so the gate above cannot refuse it: when the account's data-collection consent is
+// withdrawn (Firefox, about:addons) the socket is closed here. (Anywhere else `watchDataConsent` answers "granted" once and never fires again.)
+if (supabase) {
+  const realtime = supabase.realtime;
+  watchDataConsent(CONSENT.account, (granted) => {
+    if (!granted) void realtime.disconnect();
+  });
+}
 
 /** True when a previous session is stored — lets the UI avoid flashing the guest state for a signed-in user. */
 export function hasStoredSession(): boolean {

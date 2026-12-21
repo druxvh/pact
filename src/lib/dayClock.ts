@@ -38,3 +38,53 @@ export function formatLeft(minutes: number): string {
   const h = Math.floor(m / 60);
   return h > 0 ? `${h}H ${String(m % 60).padStart(2, '0')}M` : `${m}M`;
 }
+
+/** The local calendar day as `YYYY-MM-DD` — the same shape as a task's due date. */
+export const dayKey = (d: Date = new Date()): string =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+/** Milliseconds until the next local midnight. Only used to know when to look again, never to decide what "today" is (a DST day is 23 or 25 hours). */
+export function msUntilMidnight(now: Date = new Date()): number {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime() - now.getTime();
+}
+
+/** A little after midnight, so a timer that fires a few milliseconds early still finds the new day. */
+const MIDNIGHT_SLACK_MS = 500;
+
+/**
+ * Calls `onChange(day)` when the local calendar day changes under a page that stays open: at the next midnight, and whenever the page
+ * comes back (the tab is shown, the window is focused, the page is restored) — a laptop that slept through midnight has no timer to wake
+ * it. A page that has not changed day gets no call. Returns the function that stops watching.
+ */
+export function watchDay(onChange: (day: string) => void, now: () => Date = () => new Date()): () => void {
+  let last = dayKey(now());
+  let timer: number | undefined;
+  const sync = () => {
+    const key = dayKey(now());
+    if (key === last) return;
+    last = key;
+    onChange(key);
+  };
+  const arm = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      sync();
+      arm();
+    }, msUntilMidnight(now()) + MIDNIGHT_SLACK_MS);
+  };
+  const onVisibility = () => {
+    if (document.visibilityState !== 'visible') return;
+    sync();
+    arm(); // the old timer may be hours off after a sleep
+  };
+  arm();
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('focus', sync);
+  window.addEventListener('pageshow', sync);
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('focus', sync);
+    window.removeEventListener('pageshow', sync);
+  };
+}

@@ -2,7 +2,7 @@
 
 Text for the Chrome Web Store, Firefox AMO and Microsoft Edge Add-ons. Everything here is written to be **true of the code today**
 (see `docs/COMPLIANCE.md` for the evidence). If a feature changes, change this file in the same commit. Placeholders are marked
-`TODO(owner)`; the full list is in `docs/OWNER_TODO.md`.
+`TODO(owner)`; `bun run release:check` lists every one that is left, with line numbers.
 
 Limits and field names were read from the stores' own pages on **2026-11-25** (links in `docs/COMPLIANCE.md`). Dashboards change; if a
 field is missing or renamed, trust the dashboard and tell the next person.
@@ -24,8 +24,9 @@ field is missing or renamed, trust the dashboard and tell the next person.
 A new tab with search, notes, tasks, a focus timer and tiny tools. Optional: private communities and watching YouTube together.
 ```
 
-The manifest's own `description` currently still says "chat"; it is H4's file (`wxt.config.ts`) — change it to the line above so the
-store, the manifest and this file say the same thing, and so "chat" is not mistaken for 1:1 messaging with strangers.
+The manifest's `description` is this exact line (`DESCRIPTION` in `scripts/release/manifest.ts`, used by `wxt.config.ts`; a test keeps the two
+equal), so the store, the manifest and this file say the same thing — and the word "chat" is not mistaken for 1:1 messaging with strangers. The
+"Direct messages" tab is a local simulation and is not in the summary on purpose.
 
 **Category** (confirm in each dashboard's drop-down — names change): Chrome *Productivity*; Edge *Productivity*; Firefox *Tabs*
 (and, as the second of at most two, *Productivity* or *Social & Communication* — whichever the AMO list offers).
@@ -113,7 +114,7 @@ policy and the store's payment fields must change first (`docs/COMPLIANCE.md` �
 | Official URL / Homepage | `TODO(owner)` |
 | Support URL | `TODO(owner)` |
 | Mature content | `TODO(owner)`: decide. The guidelines ban sexually explicit content and there is a Report button, but this is user-generated content; answer conservatively and re-read the store's definition on the day |
-| Visibility | start **Unlisted**, then switch to **Public** (see `docs/LAUNCH.md`) |
+| Visibility | start **Unlisted**, then switch to **Public** once the reviewer test accounts and every screen have been checked |
 
 ### Privacy practices tab
 
@@ -190,7 +191,7 @@ Guest (no account) — Home, search, Notes, Kanban, Focus, Tools, Settings, Came
 
 Sign in (the sign-in screen offers GitHub and Google):
   3. Approve the provider page. The extension's redirect is https://kkjbfallganmejcadkcdhppaokcnkefp.chromiumapp.org/  (TODO(owner): replace
-     with the store-assigned ID if it differs — see docs/LAUNCH.md). On first sign-in pact shows a welcome form: choose a name and @username.
+     with the store-assigned ID if it differs — `bun run redirect-urls` prints every address, and each one must be in Supabase's redirect allow-list). On first sign-in pact shows a welcome form: choose a name and @username.
   4. Chat → Communities → the + button ("Join or create a community") → Create a community; copy the invite; sign in with the second account in another browser profile and join.
      Post a message, a reaction and a GIF (the GIF picker needs the server function; it shows "GIF search isn't set up yet" if the key is missing).
      Use the Report button on a message; the reported person is never told who reported.
@@ -219,7 +220,7 @@ for the reviewer is the most common cause of avoidable rejection.
 length limit.
 
 **Categories:** at most two for Firefox, at most two for Android (confirm names in the form). **Support email:** required at minimum.
-**License:** `TODO(owner): choose — pact is closed source; confirm AMO accepts "All Rights Reserved"`. **Privacy policy:** paste the full
+**License:** `TODO(owner): choose a licence — the owner's decision. pact's source code is public on GitHub but no licence has been granted yet; AMO asks for one, so confirm in the form what it accepts. Do not claim an open-source licence the repository does not carry`. **Privacy policy:** paste the full
 text of `PRIVACY.md` into the policy field (AMO asks for the text in the listing even if it is hosted elsewhere).
 
 **Add-on ID:** the manifest needs `browser_specific_settings.gecko.id`. The build uses a placeholder until `WXT_GECKO_ID` is set, and
@@ -236,9 +237,11 @@ text of `PRIVACY.md` into the policy field (AMO asks for the text in the listing
 | `optional` | `browsingActivity`, `websiteContent`, `websiteActivity` | Watch parties (the YouTube video's id, title and playback state) and Now playing (the track the music tab reports). |
 | `optional` | `technicalAndInteraction` | The anonymous usage counter and error classes. Mozilla only allows this category as optional. |
 
-Mozilla's rule is that technical and interaction data is **opt-out at install**, so on Firefox pact must send the counts only when that
-permission is granted (`src/lib/dataConsent.ts`, H4). This differs from Chrome, where the counts are on by default with a switch in
-Settings — say so in the notes for the reviewer if asked.
+Mozilla only allows technical and interaction data as an **optional** category, so on Firefox pact must send the counts only when that
+permission is granted (`src/lib/dataConsent.ts`): the counter asks the browser again right before every send, so withdrawing it in
+about:addons stops the counts at once. This differs from Chrome and Edge, where the counts are on by default after a first-run notice (a
+non-blocking message with a one-click **Turn off**, shown before anything is counted) and a switch in Settings — say so in the notes for the
+reviewer if asked.
 
 ### Source code submission (AMO requires it for bundled code)
 
@@ -292,7 +295,7 @@ Partner Center, Edge programme (registration is free). The package is the **Chro
 | Notes for certification | the reviewer notes above (certification can take up to seven business days) |
 
 Edge policy points to watch (1.1.2 / 1.5.x / 2.12): do not reference other browsers in the listing; keep the privacy policy about Edge as
-well; sale or merger needs the users' prior consent (see `docs/ACQUISITION.md`); the "Mature" answer must account for user-generated
+well; transferring the extension to another owner needs the users' prior consent; the "Mature" answer must account for user-generated
 content.
 
 ## Screenshots, video and promo tiles

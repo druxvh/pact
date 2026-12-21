@@ -1,4 +1,5 @@
-import { createElement } from 'react';
+import { MotionConfig } from 'motion/react';
+import { createElement, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TYPING, TypingPlaceholder } from '@/features/home/TypingPlaceholder';
 import { type Mounted, mount, run } from '@/test/render';
@@ -18,6 +19,14 @@ afterEach(async () => {
 });
 
 const phrases = ['alpha', 'beta'] as const;
+
+/** The shell's MotionConfig, with the setting flippable from the test. */
+let setMode: (m: 'always' | 'never') => void = () => {};
+function SwitchableHost() {
+  const [mode, set] = useState<'always' | 'never'>('never');
+  setMode = set;
+  return createElement(MotionConfig, { reducedMotion: mode }, createElement(TypingPlaceholder, { phrases }));
+}
 
 describe('TypingPlaceholder', () => {
   it('shows the first phrase at once, then rubs it out and types the next', async () => {
@@ -51,5 +60,39 @@ describe('TypingPlaceholder', () => {
     view = null;
     expect(vi.getTimerCount()).toBe(0);
     expect(remove.mock.calls.some(([type]) => type === 'visibilitychange')).toBe(true);
+  });
+
+  describe('with animations reduced', () => {
+    const inConfig = (reducedMotion: 'always' | 'never') => createElement(MotionConfig, { reducedMotion }, createElement(TypingPlaceholder, { phrases }));
+    const caret = () => view?.container.querySelector('span > span:last-child');
+
+    it('shows the first phrase and never types: no timer, no blinking caret', async () => {
+      vi.useFakeTimers();
+      view = await mount(inConfig('always'));
+      expect(text()).toBe('alpha');
+      expect(vi.getTimerCount()).toBe(0);
+      await run(() => void vi.advanceTimersByTime(TYPING.first + 60_000));
+      expect(text()).toBe('alpha');
+      expect(caret()?.className).not.toContain('animate-pulse');
+    });
+
+    it('is the full typewriter, with a blinking caret, when animations are on', async () => {
+      vi.useFakeTimers();
+      view = await mount(inConfig('never'));
+      expect(vi.getTimerCount()).toBe(1);
+      expect(caret()?.className).toContain('animate-pulse');
+    });
+
+    it('stops at once, and starts again, when the setting is flipped while it is typing', async () => {
+      vi.useFakeTimers();
+      view = await mount(createElement(SwitchableHost));
+      await run(() => void vi.advanceTimersByTime(TYPING.first + TYPING.rubOut * 3));
+      expect(text()).not.toBe('alpha'); // part-way through rubbing it out
+      await run(() => setMode('always'));
+      expect(text()).toBe('alpha');
+      expect(vi.getTimerCount()).toBe(0);
+      await run(() => setMode('never'));
+      expect(vi.getTimerCount()).toBe(1);
+    });
   });
 });

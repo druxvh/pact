@@ -5,6 +5,7 @@
  * an account switch (see `NOT_BACKED_UP` and `PERSONAL_KEYS`). The photo/video choice and the brightness/contrast sliders are
  * not remembered: the studio always opens ready to take a photo, with the picture as the camera sees it.
  */
+
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { isResolutionId, type ResolutionId } from '@/features/camera/constraints';
@@ -12,6 +13,7 @@ import { isTimerSeconds, type TimerSeconds } from '@/features/camera/countdown';
 import { type FilterId, isFilterId } from '@/features/camera/filters';
 import { type AspectId, isAspectId } from '@/features/camera/geometry';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export const CAMERA_KEY = 'pact-camera';
 
@@ -78,6 +80,7 @@ export const useCameraStore = create<CameraState>()(
     }),
     {
       name: CAMERA_KEY,
+      storage: safeJSONStorage(),
       version: 1,
       partialize: (s): CameraPrefs => coercePrefs(s),
       merge: (persisted, current) => ({ ...current, ...coercePrefs(persisted) }),

@@ -84,8 +84,11 @@ export interface CommunityApi {
   removeReaction(messageId: string, emoji: string): Promise<void>;
 
   uploadAttachment(communityId: string, file: File): Promise<Attachment>;
-  /** A temporary URL for a member-only file. */
-  attachmentUrl(path: string): Promise<string | null>;
+  /**
+   * A temporary URL for a member-only file (valid for an hour; one that is still good is reused). `fresh` asks for a new one — for a
+   * picture or video that stopped loading because its address expired while the tab stayed open.
+   */
+  attachmentUrl(path: string, opts?: { fresh?: boolean }): Promise<string | null>;
   fetchLinkPreview(url: string): Promise<LinkPreview | null>;
 
   /** Channels with unread messages (never includes your own messages). */

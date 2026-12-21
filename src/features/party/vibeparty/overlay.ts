@@ -556,7 +556,7 @@ export class VibePartyOverlay {
     } else if (link.mode === 'local') {
       text = 'Only this browser is in the party — this build of pact has no account service to reach friends with.';
     } else if (link.mode === 'reconnecting') {
-      text = 'Connection lost. Your changes stay on this browser until it’s back — retrying…';
+      text = 'Connection lost. Messages you send wait here and go out when it’s back; other changes stay on this browser until then — retrying…';
     } else if (link.mode === 'error') {
       text = link.message ?? 'Can’t reach the party right now.';
       actions.append(h('button', { class: 'vp-btn vp-btn--sm', type: 'button', onclick: () => this.cb.onRetry() }, icon('retry'), 'Try again'));
@@ -599,7 +599,7 @@ export class VibePartyOverlay {
 
     this.roomInput.addEventListener('keydown', (e) => {
       const ke = e as KeyboardEvent;
-      if (ke.key === 'Enter' && !ke.isComposing) this.submitJoin();
+      if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) this.submitJoin();
     });
 
     this.startBtn = h(
@@ -832,7 +832,7 @@ export class VibePartyOverlay {
     };
     this.chatInput.addEventListener('keydown', (e) => {
       const ke = e as KeyboardEvent;
-      if (ke.key === 'Enter' && !ke.isComposing) {
+      if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) {
         ke.preventDefault();
         send();
       } else if (ke.key === 'Escape') {
@@ -876,7 +876,7 @@ export class VibePartyOverlay {
     };
     this.queueInput.addEventListener('keydown', (e) => {
       const ke = e as KeyboardEvent;
-      if (ke.key === 'Enter' && !ke.isComposing) void add();
+      if (ke.key === 'Enter' && !ke.isComposing && ke.keyCode !== 229) void add();
       else if (ke.key === 'Escape') this.queueInput.blur();
     });
     const addBtn = h('button', { class: 'vp-btn vp-btn--primary', type: 'button', onclick: () => void add() }, icon('plus'), 'Add');

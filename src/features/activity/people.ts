@@ -11,6 +11,8 @@ import { useHiddenIds } from '@/features/blocks/hooks';
 import { getCommunityApi, useCommunityStore } from '@/features/community/useCommunityStore';
 import { isUserId } from '@/features/nowplaying/api';
 import { cleanText } from '@/features/nowplaying/track';
+import { connectivity } from '@/lib/offline';
+import { failureKind, retryDelay } from '@/lib/retry';
 import type { SocialLink } from '@/lib/socialLinks';
 import { useAuthStore } from '@/store/useAuthStore';
 import { ME_ID, useUserStore } from '@/store/useUserStore';
@@ -23,8 +25,10 @@ type Cached = { name: string; username?: string; avatarUrl?: string } & ProfileE
 
 type PeopleState = {
   people: Record<string, Cached>;
-  /** Accounts we asked about and could not read (a stranger's profile is not readable): their name stays unknown. */
+  /** Accounts we asked about and the answer was "not readable" (a stranger's profile is not): their name stays unknown. Final for the session. */
   failed: Record<string, true>;
+  /** Accounts whose lookup could not be made (offline, a server error): not final — they are asked for again, with a growing pause, and when the connection is back. */
+  deferred: Record<string, true>;
   /** Look these accounts up (batched, once each). Never throws. */
   ensure(ids: readonly string[]): void;
   /** Look them up now and wait for the answer. Never throws. */
@@ -36,61 +40,121 @@ const BATCH_MS = 40;
 const asked = new Set<string>();
 let queue = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | undefined;
+/** Accounts whose lookup failed for a reason that may pass, and how many lookups in a row have failed (the pause before the next grows with it). */
+const deferredIds = new Set<string>();
+let failures = 0;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+let offNet: (() => void) | null = null;
 
-export const usePeopleStore = create<PeopleState>((set, get) => ({
-  people: {},
-  failed: {},
+function stopRetrying() {
+  clearTimeout(retryTimer);
+  retryTimer = undefined;
+  offNet?.();
+  offNet = null;
+}
 
-  async load(ids) {
-    const batch = [...new Set(ids)].filter((id) => isUserId(id) && !get().people[id]).slice(0, 100);
-    if (batch.length === 0) return;
-    for (const id of batch) asked.add(id);
-    try {
-      const found = await getCommunityApi().getProfiles(batch);
-      const got = new Set(found.map((p) => p.id));
-      set((s) => ({
-        people: {
-          ...s.people,
-          ...Object.fromEntries(
-            found.map((p) => [
-              p.id,
-              {
-                name: cleanText(p.displayName || p.username, 60),
-                username: cleanText(p.username, 30) || undefined,
-                avatarUrl: p.avatarUrl,
-                designation: p.designation || undefined,
-                bio: p.bio || undefined,
-                links: p.links,
-              },
-            ]),
-          ),
-        },
-        failed: { ...s.failed, ...Object.fromEntries(batch.filter((id) => !got.has(id)).map((id) => [id, true as const])) },
-      }));
-    } catch {
-      /* not allowed to read them, or offline: they stay "Someone" */
-      set((s) => ({ failed: { ...s.failed, ...Object.fromEntries(batch.map((id) => [id, true as const])) } }));
+export const usePeopleStore = create<PeopleState>((set, get) => {
+  /** Ask again for the accounts that could not be looked up — now if the page is showing, else when it next is checked. */
+  function retryDeferred() {
+    retryTimer = undefined;
+    const ids = [...deferredIds].filter((id) => !get().people[id]);
+    if (ids.length === 0) {
+      stopRetrying();
+      return;
     }
-  },
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      retryTimer = setTimeout(retryDeferred, retryDelay('network', Math.max(1, failures)));
+      return;
+    }
+    void get().load(ids);
+  }
 
-  ensure(ids) {
-    for (const id of ids) if (isUserId(id) && !asked.has(id) && !get().people[id]) queue.add(id);
-    if (queue.size === 0 || timer) return;
-    timer = setTimeout(() => {
+  /** One lookup failed: keep what we know, and try again later (and straight away when the connection comes back). */
+  function lookupFailed(err: unknown) {
+    failures += 1;
+    clearTimeout(retryTimer);
+    retryTimer = setTimeout(retryDeferred, retryDelay(failureKind(err), failures));
+    offNet ??= connectivity.onBackOnline(() => {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+      retryDeferred();
+    });
+  }
+
+  return {
+    people: {},
+    failed: {},
+    deferred: {},
+
+    async load(ids) {
+      const batch = [...new Set(ids)].filter((id) => isUserId(id) && !get().people[id]).slice(0, 100);
+      if (batch.length === 0) return;
+      for (const id of batch) asked.add(id);
+      try {
+        const found = await getCommunityApi().getProfiles(batch);
+        const got = new Set(found.map((p) => p.id));
+        failures = 0;
+        for (const id of batch) deferredIds.delete(id);
+        if (deferredIds.size === 0) stopRetrying();
+        else if (retryTimer === undefined) retryTimer = setTimeout(retryDeferred, BATCH_MS); // (more than one batch of them: the rest are asked for next)
+        set((s) => {
+          const deferred = { ...s.deferred };
+          for (const id of batch) delete deferred[id];
+          return {
+            people: {
+              ...s.people,
+              ...Object.fromEntries(
+                found.map((p) => [
+                  p.id,
+                  {
+                    name: cleanText(p.displayName || p.username, 60),
+                    username: cleanText(p.username, 30) || undefined,
+                    avatarUrl: p.avatarUrl,
+                    designation: p.designation || undefined,
+                    bio: p.bio || undefined,
+                    links: p.links,
+                  },
+                ]),
+              ),
+            },
+            // asked and answered, and they are not in the answer: a stranger — not readable, for good
+            failed: { ...s.failed, ...Object.fromEntries(batch.filter((id) => !got.has(id)).map((id) => [id, true as const])) },
+            deferred,
+          };
+        });
+      } catch (err) {
+        // The question could not be asked (offline, a server error, an expired session): nothing is known about these people yet, and
+        // what we already know stays. They are not "unreadable" — that would hide them until the page is reloaded — but asked again.
+        for (const id of batch) deferredIds.add(id);
+        set((s) => ({ deferred: { ...s.deferred, ...Object.fromEntries(batch.map((id) => [id, true as const])) } }));
+        lookupFailed(err);
+      }
+    },
+
+    ensure(ids) {
+      for (const id of ids) if (isUserId(id) && !asked.has(id) && !get().people[id]) queue.add(id);
+      if (queue.size === 0 || timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        const batch = [...queue].slice(0, 100);
+        queue = new Set([...queue].slice(100));
+        void get().load(batch);
+        if (queue.size > 0) get().ensure([]);
+      }, BATCH_MS);
+    },
+
+    reset() {
+      asked.clear();
+      queue = new Set();
+      clearTimeout(timer);
       timer = undefined;
-      const batch = [...queue].slice(0, 100);
-      queue = new Set([...queue].slice(100));
-      void get().load(batch);
-      if (queue.size > 0) get().ensure([]);
-    }, BATCH_MS);
-  },
-
-  reset() {
-    asked.clear();
-    queue = new Set();
-    set({ people: {}, failed: {} });
-  },
-}));
+      deferredIds.clear();
+      failures = 0;
+      stopRetrying();
+      set({ people: {}, failed: {}, deferred: {} });
+    },
+  };
+});
 
 /** My own account id (the signed-in user), or null. */
 export const myAccountId = (): string | null => useAuthStore.getState().user?.id ?? null;
@@ -166,6 +230,7 @@ export function useResolvedOwners(ids: readonly string[]): { known: ReadonlySet<
   const hidden = useHiddenIds();
   const cached = usePeopleStore((s) => s.people);
   const failed = usePeopleStore((s) => s.failed);
+  const deferred = usePeopleStore((s) => s.deferred);
   const community = useCommunityStore((s) => s.profiles);
   const me = useUserStore((s) => s.currentUser);
   const teammates = useUserStore((s) => s.teammates);
@@ -182,8 +247,8 @@ export function useResolvedOwners(ids: readonly string[]): { known: ReadonlySet<
     for (const id of list) {
       if (hidden.has(id)) continue;
       if (resolve(id, { myId, me, teammates, community, cached }).known) known.add(id);
-      else if (isUserId(id) && !failed[id]) pending = true;
+      else if (isUserId(id) && !failed[id] && !deferred[id]) pending = true; // (a lookup that could not be made is retried, but is not waited for)
     }
     return { known, pending };
-  }, [list, cached, failed, community, me, teammates, myId, hidden]);
+  }, [list, cached, failed, deferred, community, me, teammates, myId, hidden]);
 }

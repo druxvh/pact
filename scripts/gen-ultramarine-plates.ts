@@ -3,6 +3,6 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ultramarinePlatesCss } from '../src/features/ultramarine/plates';
 
-const out = resolve(import.meta.dir, '../src/styles/ultramarine-plates.css');
+const out = resolve(import.meta.dirname, '../src/styles/ultramarine-plates.css');
 writeFileSync(out, ultramarinePlatesCss());
 console.log(`wrote ${out}`);

@@ -1,50 +1,17 @@
 import { Check, Flame, Pencil, Target, Timer } from 'lucide-react';
-import { AnimatePresence, MotionConfigContext, motion, useReducedMotion } from 'motion/react';
-import { type FormEvent, useContext, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useMotionOff } from '@/components/omnibox/useMotionOff';
 import { Button, IconButton, Input } from '@/components/ui';
-import { entryFor, MAX_FOCUS_CHARS, msUntilNextDay, previousEntry, relativeDay, streak } from '@/features/home/widgets/mainFocus';
+import { entryFor, MAX_FOCUS_CHARS, previousEntry, relativeDay, streak } from '@/features/home/widgets/mainFocus';
 import { startFocusSession, useMainFocusStore } from '@/features/home/widgets/mainFocusStore';
-import { dateKey } from '@/features/home/widgets/today';
 import { WidgetCard } from '@/features/home/widgets/WidgetCard';
 import { useTimerStore } from '@/features/timer/store';
 import { cn } from '@/lib/cn';
 import { pluralize } from '@/lib/format';
 import { ease, spring } from '@/lib/motion';
+import { useDayKey } from '@/lib/useDayKey';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
-
-/**
- * Today's date string, kept fresh. The day is *derived* from the clock on every render; the timer and the focus/visibility
- * listeners only exist to trigger that render when midnight passes under a tab that stayed open (or a laptop that slept).
- */
-function useDay(): string {
-  const [day, setDay] = useState(() => dateKey());
-  useEffect(() => {
-    const sync = () => setDay((d) => (dateKey() === d ? d : dateKey()));
-    let timer = 0;
-    const arm = () => {
-      timer = window.setTimeout(() => {
-        sync();
-        arm();
-      }, msUntilNextDay(new Date()) + 500);
-    };
-    arm();
-    document.addEventListener('visibilitychange', sync);
-    window.addEventListener('focus', sync);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', sync);
-      window.removeEventListener('focus', sync);
-    };
-  }, []);
-  return day;
-}
-
-/** The app's animation preference (Settings → Animations, set on the shell's MotionConfig), falling back to the OS. */
-function useMotionOff(): boolean {
-  const configured = useContext(MotionConfigContext).reducedMotion;
-  const os = useReducedMotion();
-  return configured === 'always' || (configured !== 'never' && Boolean(os));
-}
 
 const CONFETTI = ['bg-brand', 'bg-success', 'bg-warning', 'bg-brand', 'bg-success', 'bg-warning', 'bg-brand', 'bg-success'] as const;
 
@@ -112,7 +79,7 @@ function CheckButton({ done, celebrate, onToggle }: { done: boolean; celebrate: 
  * shortcut appears for signed-in people only, because the Focus timer needs an account.
  */
 export function MainFocusWidget() {
-  const day = useDay();
+  const day = useDayKey();
   const entries = useMainFocusStore((s) => s.entries);
   const setToday = useMainFocusStore((s) => s.setToday);
   const toggleToday = useMainFocusStore((s) => s.toggleToday);
@@ -187,6 +154,7 @@ export function MainFocusWidget() {
             <p className="mb-2.5 mt-0.5 text-[13px] leading-snug text-muted-foreground">One thing that would make today a good day.</p>
             <Input
               id="main-focus-input"
+              dir="auto"
               ref={inputRef}
               value={text}
               maxLength={MAX_FOCUS_CHARS}
@@ -228,6 +196,7 @@ export function MainFocusWidget() {
             <CheckButton done={done} celebrate={celebrating} onToggle={toggle} />
             <div className="min-w-0 flex-1">
               <p
+                dir="auto"
                 className={cn(
                   'break-words text-[15px] font-medium leading-snug transition-colors duration-300',
                   done && 'text-muted-foreground line-through decoration-brand/70',

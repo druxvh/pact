@@ -1,6 +1,7 @@
 import { Dices, Shuffle, Sparkles } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
+import { useMotionOff } from '@/components/omnibox/useMotionOff';
 import { Button, Segmented, Textarea } from '@/components/ui';
 import { randomInt } from '@/features/tools/lib/password';
 import { MAX_PICKER_OPTIONS } from '@/features/tools/limits';
@@ -19,6 +20,7 @@ function Dice() {
   const [values, setValues] = useState<number[]>([]);
   const [rolling, setRolling] = useState(false);
   const [rolls, setRolls] = useState(0);
+  const motionOff = useMotionOff();
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true; // StrictMode mounts, unmounts and re-mounts in development
@@ -29,8 +31,13 @@ function Dice() {
 
   const roll = async () => {
     if (rolling) return;
-    setRolling(true);
     setRolls((r) => r + 1);
+    if (motionOff) {
+      // no tumble (a flicker of random numbers is motion too): the roll is simply the result
+      setValues(Array.from({ length: count }, () => randomInt(sides) + 1));
+      return;
+    }
+    setRolling(true);
     for (let i = 0; i < 9; i++) {
       if (!alive.current) return;
       setValues(Array.from({ length: count }, () => randomInt(sides) + 1));
@@ -85,6 +92,11 @@ function Dice() {
         )}
       </div>
 
+      {/* the dice tumble through random faces while rolling: say the result once, when they land — not every face on the way */}
+      <p role="status" className="sr-only">
+        {!rolling && values.length > 0 ? `Rolled ${values.join(', ')}${values.length > 1 ? `, total ${sum}` : ''}.` : ''}
+      </p>
+
       <div className="flex items-center justify-between">
         <Button variant="primary" size="lg" onClick={() => void roll()} disabled={rolling}>
           <Dices className={cn(rolling && 'animate-spin')} /> {rolling ? 'Rolling…' : rolls ? 'Roll again' : 'Roll'}
@@ -105,11 +117,19 @@ function Coin() {
   const [side, setSide] = useState<'heads' | 'tails' | null>(null);
   const [tally, setTally] = useState({ heads: 0, tails: 0 });
   const [flipping, setFlipping] = useState(false);
+  const motionOff = useMotionOff();
 
   const flip = async () => {
     if (flipping) return;
-    setFlipping(true);
     const result: 'heads' | 'tails' = randomInt(2) === 0 ? 'heads' : 'tails';
+    if (motionOff) {
+      // no spin, no wait: the coin just shows how it landed
+      setRotation(result === 'tails' ? 180 : 0);
+      setSide(result);
+      setTally((t) => ({ ...t, [result]: t[result] + 1 }));
+      return;
+    }
+    setFlipping(true);
     // whole spins (visual drama) + land on the right face (0° = heads, 180° = tails)
     setRotation((r) => Math.ceil(r / 360) * 360 + 1440 + (result === 'tails' ? 180 : 0));
     await sleep(1350);
@@ -175,6 +195,7 @@ function Picker() {
   const [highlight, setHighlight] = useState<number | null>(null);
   const [winner, setWinner] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const motionOff = useMotionOff();
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true; // StrictMode mounts, unmounts and re-mounts in development
@@ -192,10 +213,16 @@ function Picker() {
 
   const choose = async () => {
     if (busy || options.length < 2) return;
-    setBusy(true);
-    setWinner(null);
     const n = options.length;
     const target = randomInt(n);
+    if (motionOff) {
+      // no running highlight: the winner is shown at once
+      setHighlight(null);
+      setWinner(target);
+      return;
+    }
+    setBusy(true);
+    setWinner(null);
     // Cycle through the options, decelerating, and finish exactly on `target`:
     // start somewhere, go a few full laps, then add the remainder needed to land on it.
     const start = randomInt(n);
@@ -229,6 +256,7 @@ function Picker() {
         </label>
         <Textarea
           id="picker-options"
+          dir="auto"
           rows={9}
           value={raw}
           onChange={(e) => {
@@ -253,11 +281,17 @@ function Picker() {
         )}
       </div>
 
-      <div className="flex min-h-52 flex-wrap content-start gap-2 rounded-lg border bg-muted/30 p-4" aria-live="polite">
+      {/* not the whole list: that was read out again on every option typed and every highlight during the spin */}
+      <p role="status" className="sr-only">
+        {winner !== null && options[winner] ? `The winner is ${options[winner]}.` : ''}
+      </p>
+
+      <div className="flex min-h-52 flex-wrap content-start gap-2 rounded-lg border bg-muted/30 p-4">
         {options.map((o, i) => (
           <motion.span
             // biome-ignore lint/suspicious/noArrayIndexKey: user can repeat names
             key={`${o}-${i}`}
+            dir="auto"
             layout
             animate={{ scale: winner === i ? 1.12 : highlight === i ? 1.06 : 1 }}
             transition={spring.bouncy}

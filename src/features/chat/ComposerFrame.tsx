@@ -105,6 +105,7 @@ export function ComposerFrame({
         {tools}
 
         <textarea
+          dir="auto"
           ref={textareaRef}
           value={value}
           rows={1}

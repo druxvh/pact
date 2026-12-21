@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { DEFAULT_PRESETS, MAX_PRESETS, sanitizePreset, type TimerPreset } from './presets';
 
 export type Phase = 'focus' | 'short' | 'long';
@@ -206,6 +207,7 @@ export const useTimerStore = create<TimerState>()(
     }),
     {
       name: 'pact-timer',
+      storage: safeJSONStorage(),
       version: 2,
       // v1 had no custom timers; the starter set arrives through the initial state's defaults.
       migrate: (persisted) => persisted as TimerState,

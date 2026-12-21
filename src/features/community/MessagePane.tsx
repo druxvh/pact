@@ -1,9 +1,13 @@
 import { ArrowLeft, Hash, MessageCircleMore, Timer, Users } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Badge, Button, EmptyState, IconButton, Skeleton } from '@/components/ui';
+import { useOffline } from '@/lib/offlineHooks';
 import { scrollToElement } from '@/lib/scroll';
+import { notify } from '@/lib/toast';
 import { Composer } from './Composer';
+import { LoadError, LoadErrorLine } from './LoadError';
 import { DayDivider, MessageItem, sameDay } from './MessageItem';
+import { describeError } from './mapping';
 import { can } from './permissions';
 import { slowmodeLabel, slowmodeShort } from './safety';
 import { TypingLine } from './TypingLine';
@@ -32,6 +36,9 @@ export function MessagePane({
   const reactions = useCommunityStore((s) => s.reactions);
   const members = useCommunityStore((s) => s.members[community.id]);
   const loadOlder = useCommunityStore((s) => s.loadOlder);
+  const loadFailure = useCommunityStore((s) => s.loadFailure);
+  const channelsLoaded = useCommunityStore((s) => s.channels[community.id] !== undefined);
+  const offline = useOffline();
   const setReading = useCommunityStore((s) => s.setReading);
   const me = getCommunityApi().me;
   const timedOut = useMyTimeout(community.id) !== null;
@@ -90,6 +97,9 @@ export function MessagePane({
     setReading(true);
   }, [channelId, setReading]);
 
+  const retry = useCallback(() => void useCommunityStore.getState().retryLoad(), []);
+  const olderFailed = useCallback((err: unknown) => notify.error('Couldn’t load older messages', describeError(err)), []);
+
   const jumpTo = useCallback((id: string) => {
     const el = document.getElementById(`msg-${id}`);
     if (!el) return;
@@ -133,22 +143,35 @@ export function MessagePane({
 
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto py-2" aria-live="polite" aria-relevant="additions">
         {!messages ? (
-          <div className="space-y-4 p-4" role="status" aria-label="Loading messages">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex gap-3">
-                <Skeleton className="size-10" />
-                <div className="flex-1 space-y-2">
-                  <Skeleton className="h-3 w-32" />
-                  <Skeleton className="h-3 w-3/4" />
+          loadFailure && loadFailure.scope !== 'communities' ? (
+            // never a skeleton that waits for ever: what failed, and a way to try again
+            <LoadError
+              title={loadFailure.scope === 'channel' ? 'Couldn’t load this channel' : 'Couldn’t load this community'}
+              message={loadFailure.message}
+              offline={offline}
+              onRetry={retry}
+            />
+          ) : !channelId && channelsLoaded ? (
+            <EmptyState icon={Hash} title="No channels yet" description="This community has no channels to read." className="mx-auto mt-10 max-w-sm border-0" />
+          ) : (
+            <div className="space-y-4 p-4" role="status" aria-label="Loading messages">
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="flex gap-3">
+                  <Skeleton className="size-10" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-3 w-32" />
+                    <Skeleton className="h-3 w-3/4" />
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )
         ) : (
           <>
+            {loadFailure?.scope === 'channel' && <LoadErrorLine message={`Couldn’t refresh this channel. ${loadFailure.message}`} onRetry={retry} />}
             {hasMore && (
               <div className="flex justify-center py-2">
-                <Button variant="ghost" size="sm" onClick={() => void loadOlder()}>
+                <Button variant="ghost" size="sm" onClick={() => void loadOlder().catch(olderFailed)}>
                   Load older messages
                 </Button>
               </div>

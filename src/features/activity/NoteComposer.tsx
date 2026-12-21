@@ -7,6 +7,7 @@ import { TrackArt } from '@/features/nowplaying/TrackArt';
 import { parseTrack, type Track } from '@/features/nowplaying/track';
 import { cn } from '@/lib/cn';
 import { useFlag } from '@/lib/flags';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { explainError, timeLeft } from './describe';
@@ -149,7 +150,7 @@ function ComposerForm() {
             placeholder="Heads down until 3, then pizza"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              if (e.key === 'Enter' && !isImeEvent(e.nativeEvent)) {
                 e.preventDefault();
                 void share();
               }

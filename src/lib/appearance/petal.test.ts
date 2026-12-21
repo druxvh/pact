@@ -593,7 +593,9 @@ describe('Petal CSS rules', () => {
     expect(read('../../features/timer/TimerRing.tsx')).toContain('data-ring');
     expect(read('../../components/Logo.tsx')).toContain('data-logo');
     expect(read('../../app/Sidebar.tsx')).toContain("aria-current={active ? 'page' : undefined}");
-    expect(read('../../app/AppShell.tsx')).toContain('dataset.motion');
+    // the shell hands the setting to `applyMotionPreference`, which is what writes <html data-motion> (and silences Motion)
+    expect(read('../../app/AppShell.tsx')).toContain('applyMotionPreference(');
+    expect(read('../../lib/motion.ts')).toContain('dataset.motion');
   });
 
   it('buttons are pills, the rail’s active item carries one small sparkle, and nothing else is decorated', () => {

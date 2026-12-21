@@ -1,4 +1,5 @@
 import type { Priority, Task } from '@/features/kanban/store';
+import { dayKey } from '@/lib/dayClock';
 
 export type TodayBucket = 'overdue' | 'today' | 'progress' | 'upnext';
 export type TodayTask = { task: Task; bucket: TodayBucket };
@@ -7,7 +8,7 @@ const PRIORITY_RANK: Record<Priority, number> = { high: 0, medium: 1, low: 2, no
 const BUCKET_RANK: Record<TodayBucket, number> = { overdue: 0, today: 1, progress: 2, upnext: 3 };
 
 /** Local calendar date as `YYYY-MM-DD` — the same shape as `Task.due`. */
-export const dateKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export const dateKey = dayKey;
 
 export function bucketOf(task: Task, today: string): TodayBucket {
   if (task.due && task.due < today) return 'overdue';

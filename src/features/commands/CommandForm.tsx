@@ -20,6 +20,7 @@ import { useCommandsStore } from '@/features/commands/store';
 import { type AliasTarget, aliasTargetById, aliasTargets } from '@/features/commands/targets';
 import { emojiOf } from '@/features/timer/presets';
 import { cn } from '@/lib/cn';
+import { isImeEvent } from '@/lib/hotkeys';
 import { ALIAS_MAX, SNIPPET_MAX, shortTemplate, snippetPreview, templateHome } from '@/lib/omnibox/templates';
 import { notify } from '@/lib/toast';
 
@@ -388,7 +389,7 @@ export function CommandForm({
               onChange={(e) => set({ text: e.target.value })}
               onBlur={blur('text')}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submit();
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isImeEvent(e.nativeEvent)) submit();
               }}
               placeholder={'Best regards,\nYour name'}
               aria-invalid={inv('text')}

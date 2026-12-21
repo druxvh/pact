@@ -44,6 +44,9 @@ const MESSAGE_COLS =
 const CHANNEL_COLS = 'id, community_id, name, topic, slowmode_seconds';
 const INVITE_COLS = 'code, max_uses, uses, expires_at, created_at, created_by';
 const SIGNED_URL_SECONDS = 3600;
+/** A remembered address is handed out for the hour minus this: a picture asked for just before it ends must not expire while it loads. */
+const SIGNED_URL_MARGIN_SECONDS = 600;
+const SIGNED_URLS_KEPT = 500;
 /** Uploaded pictures never change under their path (it is derived from the content), so browsers and the CDN may keep them for a year. */
 const UPLOAD_CACHE_SECONDS = '31536000';
 /** The same GIF search (or the same trending page) asked again soon is answered from memory, not by another Edge Function call. */
@@ -121,6 +124,7 @@ async function imageSize(file: File): Promise<{ width: number; height: number } 
 
 export function createSupabaseApi(me: string): CommunityApi {
   const signed = new Map<string, { url: string; expires: number }>();
+  const signing = new Map<string, Promise<string | null>>();
   const now = () => new Date().toISOString();
   // Postgres hides rows you may not update (0 rows, no error), which surfaces here as "no such row" — to the person it's "not allowed".
   const updateMessage = async (id: string, patch: Record<string, unknown>) => {
@@ -416,13 +420,28 @@ export function createSupabaseApi(me: string): CommunityApi {
       }
       return { path, name: renamedFor(file.name, upload.type).slice(0, 120), type: upload.type, size: upload.size, ...dims };
     },
-    async attachmentUrl(path) {
+    attachmentUrl(path, opts) {
       const hit = signed.get(path);
-      if (hit && hit.expires > Date.now()) return hit.url;
-      const { data, error } = await client().storage.from(MEDIA_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
-      if (error || !data?.signedUrl) return null;
-      signed.set(path, { url: data.signedUrl, expires: Date.now() + (SIGNED_URL_SECONDS - 600) * 1000 });
-      return data.signedUrl;
+      if (!opts?.fresh && hit && hit.expires > Date.now()) return Promise.resolve(hit.url);
+      // A channel full of pictures asks for each file's address as it scrolls into view: the same file asked for twice at once is one request.
+      const running = signing.get(path);
+      if (running) return running;
+      const request = (async () => {
+        const { data, error } = await client().storage.from(MEDIA_BUCKET).createSignedUrl(path, SIGNED_URL_SECONDS);
+        if (error || !data?.signedUrl) return null;
+        signed.delete(path);
+        signed.set(path, { url: data.signedUrl, expires: Date.now() + (SIGNED_URL_SECONDS - SIGNED_URL_MARGIN_SECONDS) * 1000 });
+        while (signed.size > SIGNED_URLS_KEPT) {
+          const oldest = signed.keys().next().value;
+          if (oldest === undefined) break;
+          signed.delete(oldest);
+        }
+        return data.signedUrl;
+      })().finally(() => {
+        if (signing.get(path) === request) signing.delete(path);
+      });
+      signing.set(path, request);
+      return request;
     },
     async fetchLinkPreview(url): Promise<LinkPreview | null> {
       const { data, error } = await client().functions.invoke('link-preview', { body: { url } });
@@ -503,7 +522,9 @@ export function createSupabaseApi(me: string): CommunityApi {
           'core',
           { event: '*', table: 'messages', filter },
           (p) => p.new && 'id' in p.new && onEvent({ type: 'message', message: toMessage(p.new) }),
-          opts,
+          // The stream takes a moment to open (the shared channel is rebuilt to carry it), and the channel's first page is read in
+          // that moment: a message written between the two is in neither. When the stream is live, re-read once.
+          { ...opts, onOpen: opts.onResume },
         ),
         realtimeHub.listen<{ new: Record<string, unknown> }>(
           'core',

@@ -16,14 +16,23 @@ export function parts(text) {
   const marks = [...text.matchAll(MARKER)];
   return {
     header: text.slice(0, marks[0]?.index ?? text.length),
-    parts: marks.map((m, i) => ({ n: Number(m[1]), total: Number(m[2]), file: m[3], body: text.slice(m.index + m[0].length, marks[i + 1]?.index ?? text.length), marker: m[0] })),
+    parts: marks.map((m, i) => ({
+      n: Number(m[1]),
+      total: Number(m[2]),
+      file: m[3],
+      body: text.slice(m.index + m[0].length, marks[i + 1]?.index ?? text.length),
+      marker: m[0],
+    })),
   };
 }
 
 if (import.meta.main) {
   const { header, parts: existing } = parts(fs.readFileSync(FILE, 'utf8'));
   const known = new Set(existing.map((p) => p.file));
-  const fresh = fs.readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && f.slice(0, 14) > BASELINE && !known.has(f)).sort();
+  const fresh = fs
+    .readdirSync(MIGRATIONS)
+    .filter((f) => f.endsWith('.sql') && f.slice(0, 14) > BASELINE && !known.has(f))
+    .sort();
   const ps = [...existing, ...fresh.map((file) => ({ file }))];
   let out = header;
   ps.forEach((p, i) => {

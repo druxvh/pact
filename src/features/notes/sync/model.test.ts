@@ -21,6 +21,7 @@ import {
   pendingCount,
   quarantineRejected,
   RECOVERED_NOTEBOOK_ID,
+  stampMicros,
   trackChanges,
 } from './model';
 
@@ -41,6 +42,88 @@ const note = (id: string, over: Partial<Note> = {}): Note => ({
 });
 const nbRow = (id: string, over: Partial<NotebookRow> = {}): NotebookRow => ({ ...notebookToRow(nb(id), T(5)), ...over });
 const noteRow = (id: string, over: Partial<NoteRow> = {}): NoteRow => ({ ...noteToRow(note(id), T(5)), ...over });
+
+describe('timestamps in every spelling the server and the client use', () => {
+  const sent = '2026-11-17T12:00:07.500Z'; // what JavaScript writes
+  it('reads Postgres’s spellings (+00:00, +00, a space, any number of fraction digits, none) as the same instant', () => {
+    const same = [
+      '2026-11-17T12:00:07.500Z',
+      '2026-11-17T12:00:07.5+00:00', // PostgREST: no trailing zeros
+      '2026-11-17T12:00:07.500000+00:00',
+      '2026-11-17 12:00:07.5+00', // Realtime (WAL)
+      '2026-11-17T12:00:07.5Z',
+    ];
+    for (const s of same) expect(stampMicros(s), s).toBe(stampMicros(sent));
+    expect(stampMicros('2026-11-17T12:00:07+00:00')).toBe(stampMicros('2026-11-17T12:00:07.000Z'));
+  });
+
+  it('keeps microseconds (the server clock has them; two writes in one millisecond are two versions)', () => {
+    expect(stampMicros('2026-11-17T12:00:07.123457+00:00') - stampMicros('2026-11-17T12:00:07.123456+00:00')).toBe(1);
+    expect(stampMicros('2026-11-17T12:00:07.1234+00:00')).toBe(stampMicros('2026-11-17T12:00:07.123400Z'));
+  });
+
+  it('understands offsets other than UTC', () => {
+    expect(stampMicros('2026-11-17T14:00:07.5+02:00')).toBe(stampMicros(sent));
+    expect(stampMicros('2026-11-17T07:00:07.5-05:00')).toBe(stampMicros(sent));
+  });
+
+  it('own-write keys match across spellings, and keep different versions of one row apart', () => {
+    expect(ownKey('note', 'a', '2026-11-17T12:00:07.5+00:00')).toBe(ownKey('note', 'a', sent));
+    expect(ownKey('note', 'a', '2026-11-17T12:00:07.501+00:00')).not.toBe(ownKey('note', 'a', sent));
+    expect(ownKey('note', 'a', sent)).not.toBe(ownKey('notebook', 'a', sent));
+  });
+
+  it('a server echo of what we just sent is recognised, though the server wrote the stamp differently', () => {
+    const l = { notebooks: [nb('nb1')], notes: [note('a', { title: 'new title' })] };
+    const s = { ...emptySyncState('u'), dirtyNotes: { a: '2026-11-17T12:00:09.000Z' } }; // typed on after the upload
+    const echo = noteRow('a', { title: 'old title', modified_at: '2026-11-17T12:00:07.5+00:00' });
+    const own = new Set([ownKey('note', 'a', sent)]);
+    const r = mergeRemote(l, s, { notebooks: [], notes: [echo] }, { full: false, now: '2026-11-17T12:00:10.000Z', ownWrites: own });
+    expect(r.conflicts).toEqual([]);
+    expect(r.local.notes.map((n) => n.title)).toEqual(['new title']);
+    expect(r.local.notes).toHaveLength(1);
+  });
+});
+
+describe('the first read from a server with its own clock', () => {
+  // This device's clock ran ahead when it uploaded: what it remembers of the note is a stamp in the future of every server stamp.
+  const fastRev = T(100);
+  const serverRow = (over: Partial<NoteRow> = {}) =>
+    noteRow('a', { title: 'edited on the other device', modified_at: T(19), server_modified_at: T(20), ...over });
+  const local = () => ({ notebooks: [nb('nb1')], notes: [note('a', { title: 'old title' })] });
+  const opts = { now: T(60) };
+
+  it('takes the server’s copy of a note with nothing waiting to be sent (an earlier stamp than the remembered one no longer hides it)', () => {
+    const s = { ...emptySyncState('u'), revNotes: { a: fastRev }, cursor: T(50) }; // an account that synced before the migration: no server cursor yet
+    const r = mergeRemote(local(), s, { notebooks: [], notes: [serverRow()] }, { ...opts, full: true });
+    expect(r.local.notes.map((n) => n.title)).toEqual(['edited on the other device']);
+    expect(r.state.revNotes.a).toBe(T(20)); // the server's own stamp from now on
+    expect(r.state.serverCursor).toBe(T(20));
+    expect(r.conflicts).toEqual([]);
+  });
+
+  it('…but only that once: after it, an older server stamp is an echo or an old copy, as ever', () => {
+    const s = { ...emptySyncState('u'), revNotes: { a: T(30) }, serverCursor: T(25) };
+    const r = mergeRemote(local(), s, { notebooks: [], notes: [serverRow()] }, { ...opts, full: false });
+    expect(r.local.notes.map((n) => n.title)).toEqual(['old title']);
+    expect(r.state.revNotes.a).toBe(T(30));
+  });
+
+  it('leaves a note with a pending edit alone: its record is kept, so it is merged as before (no conflict copy out of thin air)', () => {
+    const s = { ...emptySyncState('u'), revNotes: { a: fastRev }, dirtyNotes: { a: T(40) }, cursor: T(50) };
+    const l = { notebooks: [nb('nb1')], notes: [note('a', { title: 'my pending edit' })] };
+    const r = mergeRemote(l, s, { notebooks: [], notes: [serverRow()] }, { ...opts, full: true });
+    expect(r.local.notes.map((n) => n.title)).toEqual(['my pending edit']);
+    expect(r.state.dirtyNotes.a).toBe(T(40));
+    expect(r.conflicts).toEqual([]);
+  });
+
+  it('does nothing to a server without the clock (rows have no server stamp)', () => {
+    const s = { ...emptySyncState('u'), revNotes: { a: fastRev } };
+    const r = mergeRemote(local(), s, { notebooks: [], notes: [serverRow({ server_modified_at: undefined })] }, { ...opts, full: true });
+    expect(r.local.notes.map((n) => n.title)).toEqual(['old title']);
+  });
+});
 
 describe('trackChanges', () => {
   const base = { notebooks: [nb('nb1')], notes: [note('a'), note('b')] };
@@ -202,7 +285,7 @@ describe('mergeRemote', () => {
     const local = { notebooks: [nb('nb1'), nb('nb2')], notes: [note('a', { notebookId: 'nb2' })] };
     const r = mergeRemote(
       local,
-      emptySyncState('u'),
+      { ...emptySyncState('u'), revNotes: { a: T(3) } }, // (a was uploaded before)
       { notebooks: [nbRow('nb2', { deleted_at: T(7), modified_at: T(7) })], notes: [noteRow('orphan', { notebook_id: 'nb2' })] },
       { full: false, now: T(9) },
     );
@@ -398,7 +481,7 @@ describe('edit / delete: the edit is kept', () => {
 
   it('a notebook deleted elsewhere keeps (and re-uploads) the notes we still have unsynced edits in', () => {
     const l = { notebooks: [nb('nb1'), nb('nb2')], notes: [note('keep', { notebookId: 'nb2' }), note('clean', { notebookId: 'nb2' })] };
-    const s = { ...emptySyncState('u'), dirtyNotes: { keep: T(20) } };
+    const s = { ...emptySyncState('u'), dirtyNotes: { keep: T(20) }, revNotes: { keep: T(3), clean: T(3) } };
     const r = mergeRemote(l, s, { notebooks: [nbRow('nb2', { deleted_at: T(30), modified_at: T(30) })], notes: [] }, opts);
     expect(r.local.notebooks.map((b) => b.id)).toEqual(['nb1', 'nb2']);
     expect(r.local.notes.map((n) => n.id)).toEqual(['keep']);

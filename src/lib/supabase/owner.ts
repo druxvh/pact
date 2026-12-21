@@ -14,8 +14,8 @@
  */
 import { clearCaptures } from '@/features/camera/gallery';
 import { clearBlobs } from '@/features/chat/idb';
-import { clearSnapshots } from '@/lib/backup/db';
-import { freezePersistence } from '@/lib/persist';
+import { clearSnapshots, idbSnapshotDb } from '@/lib/backup/db';
+import { freezePersistence, listenForDeviceWipe } from '@/lib/persist';
 import { AUTH_STORAGE_KEY } from '@/lib/supabase/client';
 import { parseStoredSession, storedSessionUserId } from '@/lib/supabase/stored';
 
@@ -102,18 +102,68 @@ export async function wipePersonalData(): Promise<void> {
 }
 
 /**
+ * What this device holds that is NOT in anyone's account: notes sync, so a wipe loses nothing of them, but tasks, focus history, chats and the
+ * snapshots a person made (or that sign-out left for them) exist only here.
+ */
+export type DeviceOnlyData = { tasks: number; sessions: number; messages: number; snapshots: number };
+
+export const hasDeviceOnlyData = (d: DeviceOnlyData): boolean => d.tasks + d.sessions + d.messages + d.snapshots > 0;
+
+/** How many items a persisted store holds in `field` — read from the stored JSON, without loading the store. */
+function storedCount(key: string, field: string): number {
+  try {
+    const raw = localStorage.getItem(key);
+    const list = raw ? (JSON.parse(raw) as { state?: Record<string, unknown> } | null)?.state?.[field] : undefined;
+    return Array.isArray(list) ? list.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** Count what would be lost by wiping this device's personal data (automatic snapshots don't count: they are copies of what is here). */
+export async function deviceOnlyData(): Promise<DeviceOnlyData> {
+  const snapshots = await idbSnapshotDb()
+    .list()
+    .then((metas) => metas.filter((m) => m.kind !== 'auto').length)
+    .catch(() => 0);
+  return {
+    tasks: storedCount('pact-kanban', 'tasks'),
+    sessions: storedCount('pact-timer', 'sessions'),
+    messages: storedCount('pact-chat', 'messages'),
+    snapshots,
+  };
+}
+
+/** Why `claimLocalData` did not switch: the person was asked, and kept their data. */
+export const DECLINED = 'declined' as const;
+
+/**
  * Record `userId` as the owner of this device's data. Returns `false` if the data (on disk or in this tab's memory)
  * belonged to someone else — in which case the page must reload so every store starts from a clean slate.
  *
  * `loaded` is whose data this tab's stores hold (defaults to the tab's binding). The first tab to notice a change of
  * account wipes the disk; later tabs see the new owner and only reload, so they can't destroy the new account's data.
+ *
+ * Switching accounts removes the previous person's data from this device — including what exists nowhere else (tasks, focus history, chats,
+ * snapshots), which the sign-out dialog tells them "stays put". So when `confirmWipe` is given and there is such data, the person is asked
+ * first; if they say no nothing is touched and `DECLINED` comes back (the caller signs the new account out again, so the data stays safe
+ * and they can export it). A wipe another tab has already carried out while the question was open is not repeated.
  */
-export async function claimLocalData(userId: string, loaded: string | null = tabOwner()): Promise<boolean> {
+export async function claimLocalData(
+  userId: string,
+  loaded: string | null = tabOwner(),
+  confirmWipe?: (what: DeviceOnlyData) => Promise<boolean>,
+): Promise<boolean | typeof DECLINED> {
   const owner = localOwner();
   const foreignMemory = loaded !== null && loaded !== userId;
   if (foreignMemory || (owner && owner !== userId)) {
+    if (confirmWipe && owner !== userId) {
+      const what = await deviceOnlyData();
+      if (hasDeviceOnlyData(what) && !(await confirmWipe(what))) return DECLINED;
+    }
     freezePersistence(); // the old in-memory data must not be written back, over or into the new account's
-    if (owner !== userId) {
+    if (localOwner() !== userId) {
+      // (re-read after the question: another tab may have settled it)
       await wipePersonalData();
       setOwner(userId);
     }
@@ -134,6 +184,22 @@ function foreignAccount() {
   accountGuard.reload();
 }
 
+/**
+ * How long a tab whose session was just removed waits for the announcement that the tab that signed out has wiped the notes (see
+ * `announceDeviceWipe`) before it reloads anyway. The announcement follows within milliseconds; this is only the safety net.
+ */
+export const SESSION_GONE_RELOAD_MS = 1500;
+
+/**
+ * The session this tab belongs to was ended in another tab (signed out there, or the server revoked it). That tab is about to remove the account's
+ * notes from disk; this one still holds them in memory and would write them straight back. So from this moment nothing is written, and the page
+ * starts over — at once when the wipe is announced, and in any case a moment later.
+ */
+function sessionEndedElsewhere() {
+  freezePersistence();
+  window.setTimeout(() => accountGuard.reload(), SESSION_GONE_RELOAD_MS);
+}
+
 let watching = false;
 
 /**
@@ -144,6 +210,7 @@ let watching = false;
 export function startAccountWatch(opts: { onSessionRemoved: () => void }): void {
   if (watching || typeof window === 'undefined') return;
   watching = true;
+  listenForDeviceWipe(); // a wipe announced by another tab reloads this one at once (also in a tab that has no persisted store yet)
   window.addEventListener('storage', (e) => {
     if (e.storageArea !== window.localStorage) return;
     if (e.key === OWNER_KEY) {
@@ -154,8 +221,10 @@ export function startAccountWatch(opts: { onSessionRemoved: () => void }): void 
       else if (e.newValue !== mine) foreignAccount();
     } else if (e.key === AUTH_STORAGE_KEY) {
       const next = parseStoredSession(e.newValue);
-      if (!next) opts.onSessionRemoved();
-      else {
+      if (!next) {
+        if (tabOwner() !== null) sessionEndedElsewhere(); // (a device nobody has claimed has no account data to protect)
+        opts.onSessionRemoved();
+      } else {
         const mine = tabOwner();
         if (mine !== null && next.userId !== mine) foreignAccount();
       }

@@ -2,7 +2,7 @@ import { ArrowLeftRight } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { IconButton, Input, Segmented, Select } from '@/components/ui';
-import { CATEGORIES, CATEGORY_BY_ID, convert, formatUnit } from '@/features/tools/lib/units';
+import { CATEGORIES, CATEGORY_BY_ID, convert, formatUnit, parseNumber } from '@/features/tools/lib/units';
 import { CopyButton, Field } from '@/features/tools/ui';
 import { cn } from '@/lib/cn';
 import { spring } from '@/lib/motion';
@@ -27,7 +27,7 @@ export function ConvertTool() {
   const [from, to] = pairs[categoryId] ?? DEFAULTS[categoryId] ?? ['', ''];
   const setPair = (f: string, t: string) => setPairs((p) => ({ ...p, [categoryId]: [f, t] }));
 
-  const n = Number.parseFloat(value.replace(',', '.'));
+  const n = parseNumber(value);
   const valid = Number.isFinite(n);
   const result = valid ? convert(n, categoryId, from, to) : Number.NaN;
   const options = useMemo(() => (category?.units ?? []).map((u) => ({ value: u.id, label: `${u.label} (${u.symbol})` })), [category]);

@@ -4,6 +4,7 @@ import { Button, IconButton, Input, Label } from '@/components/ui';
 import { daysUntil, useHomeLayoutStore } from '@/features/home/layout';
 import { WidgetCard } from '@/features/home/widgets/WidgetCard';
 import { pluralize } from '@/lib/format';
+import { useDayKey } from '@/lib/useDayKey';
 
 const MAX_TITLE = 40;
 
@@ -12,6 +13,7 @@ export function CountdownWidget() {
   const countdown = useHomeLayoutStore((s) => s.countdown);
   const setCountdown = useHomeLayoutStore((s) => s.setCountdown);
   const [editing, setEditing] = useState(false);
+  useDayKey(); // the count is worked out from the clock: this re-renders it when midnight passes
   const days = daysUntil(countdown.date);
   const showForm = editing || days === null;
 

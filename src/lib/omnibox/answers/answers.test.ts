@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { evaluate, formatResult, plainResult } from '@/features/tools/lib/calc';
 import { computeAnswer, parseDuration, parseIntent } from '@/lib/omnibox/answers';
 import { dateAnswer, parseDateText, ymdOf } from '@/lib/omnibox/answers/dates';
 import { timeAnswer, zoneOffsetMinutes } from '@/lib/omnibox/answers/zones';
@@ -30,6 +31,16 @@ describe('maths', () => {
     expect(answer('240 + 15%')?.value).toBe('276');
     expect(answer('100 - 20%')?.value).toBe('80');
     expect(answer('7 % 3')?.value).toBe('1'); // modulo is still modulo
+  });
+
+  it('gives the same answer as the Calculator tool, because it runs the same evaluator', () => {
+    for (const q of ['200+10%', '200 + 10%', '240 + 15%', '100 - 20%', '1+2*3+10%', '50%', '200*10%', '2^40', '0.1+0.2', '2/3*1']) {
+      const r = evaluate(q);
+      expect(r.ok, q).toBe(true);
+      if (r.ok) expect(answer(q), q).toMatchObject({ value: formatResult(r.value), copy: plainResult(r.value) });
+    }
+    expect(answer('200+10%')?.value).toBe('220');
+    expect(answer('2^40')).toMatchObject({ value: '1,099,511,627,776', copy: '1099511627776' });
   });
 
   it('does not hijack ordinary searches', () => {
@@ -76,6 +87,16 @@ describe('unit conversion', () => {
     expect(answer('2 hours in minutes')?.value).toBe('120 min');
     expect(answer('1 gb to mb')?.value).toBe('1,000 MB');
     expect(answer('60 mph in kph')?.kind).toBe('convert');
+  });
+
+  it('reads the number the way the unit converter does: comma decimals, European grouping, exponents', () => {
+    expect(answer('3,5 km in m')?.value).toBe('3,500 m');
+    expect(answer('1.234,5 m to km')?.value).toBe('1.2345 km');
+    expect(answer('1,234.5 m to km')?.value).toBe('1.2345 km');
+    expect(answer('2e3 m in km')?.value).toBe('2 km');
+    expect(answer('1.5e3 g to kg')?.value).toBe('1.5 kg');
+    expect(answer('−10 c in f')?.value).toBe('14°F');
+    expect(answer('1.2.3 km in m')).toBeNull(); // not a number
   });
 
   it('picks the category both units share, and refuses mismatches', () => {
@@ -240,6 +261,8 @@ describe('encoders', () => {
     expect(answer('b64 d aGVsbG8=')?.value).toBe('hello');
     expect(answer('base64 héllo ✓')?.value).toBe('aMOpbGxvIOKckw==');
     expect(answer('urlencode a b&c=d/é')?.value).toBe('a%20b%26c%3Dd%2F%C3%A9');
+    expect(answer('urldecode 50% off')?.value).toBe('50% off'); // a stray % does not make it silently show nothing
+    expect(answer('base64 decode aGVs bG8')?.value).toBe('hello');
     expect(answer('urldecode a%20b%26c')?.value).toBe('a b&c');
     expect(answer('base64 decode ###')).toBeNull();
     expect(answer('255 to hex')).toMatchObject({ value: '0xFF' });

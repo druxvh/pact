@@ -27,7 +27,7 @@ import {
   Users,
 } from 'lucide-react';
 import { appearanceCommands, matchAppearance, setThemeMode, toggleTheme } from '@/app/appearanceCommands';
-import { SECTION_BY_ID, SECTIONS } from '@/app/routes';
+import { needsAccount, SECTION_BY_ID, SECTIONS } from '@/app/routes';
 import { adminProvider } from '@/features/admin/palette';
 import { useChatStore } from '@/features/chat/store';
 import { commandsProvider } from '@/features/commands/provider';
@@ -112,7 +112,7 @@ function pagesProvider(o: SourceOptions): Provider {
     for (const s of SECTIONS) {
       if (s.id === current) continue;
       if (homeEmpty && !ctx.pinned.includes(`page:${s.id}`)) continue;
-      const locked = !o.signedIn && s.id !== 'home';
+      const locked = !o.signedIn && needsAccount(s.id);
       const aliased = ctx.aliased?.has(`page:${s.id}`) === true; // the user's own alias for this page, typed in full
       const found = scoreFields(q, s.label, [`go to open jump ${s.label}`, s.description]);
       const { score, matches } = aliased && found.score <= 0 ? { score: 1, matches: [] } : found;
@@ -389,9 +389,9 @@ function appearanceProvider(o: SourceOptions): Provider {
 
 /* ───────────────────────────── tools, notes, tasks, chats ───────────────────────────── */
 
-function toolsProvider(o: SourceOptions): Provider {
+/** Tools run entirely on the device, so a guest has them too (see GUEST_SECTIONS). */
+function toolsProvider(): Provider {
   return (q, ctx) => {
-    if (!o.signedIn) return [];
     const out: OmniResult[] = [];
     for (const t of TOOLS) {
       if (!q && !ctx.pinned.includes(`tool:${t.id}`)) continue; // only pinned tools are worth showing with nothing typed
@@ -771,8 +771,8 @@ function cameraProvider(): Provider {
 
 /* ───────────────────────────── assembly ───────────────────────────── */
 
-export function coreDeps(o: Pick<SourceOptions, 'signedIn' | 'recordSearch'>): CoreDeps {
-  return { recordSearch: o.recordSearch, openTool: o.signedIn ? (id) => go('tools', id) : undefined };
+export function coreDeps(o: Pick<SourceOptions, 'recordSearch'>): CoreDeps {
+  return { recordSearch: o.recordSearch, openTool: (id) => go('tools', id) };
 }
 
 /** Everything the omnibox can show, in the order providers are consulted (the engine does the ranking). */
@@ -785,7 +785,7 @@ export function buildProviders(o: SourceOptions): Provider[] {
     pagesProvider(o),
     actionsProvider(o),
     appearanceProvider(o),
-    toolsProvider(o),
+    toolsProvider(),
     notesProvider(o),
     tasksProvider(o),
     chatsProvider(o),

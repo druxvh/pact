@@ -8,10 +8,12 @@
  * How big the clock and the search box are drawn (`clockSize`, `searchSize`: Small · Medium · Large, see ./homeSize) is kept beside the layout,
  * not in it: a size is the person's taste and a preset is an arrangement, so picking a layout never changes a size and `presetOf` never sees one.
  */
+
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { DEFAULT_HOME_SIZE, type HomeSize, sanitizeSize } from '@/features/home/homeSize';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export const CLOCK_STYLES = ['digital', 'compact', 'analog', 'none'] as const;
 export type ClockStyle = (typeof CLOCK_STYLES)[number];
@@ -260,6 +262,7 @@ export const useHomeLayoutStore = create<HomeLayoutState>()(
     }),
     {
       name: 'pact-home-layout',
+      storage: safeJSONStorage(),
       version: VERSION,
       // Without this a stored older version would be thrown away (zustand drops a state it cannot migrate), taking the person's layout with it.
       migrate: (persisted) => {

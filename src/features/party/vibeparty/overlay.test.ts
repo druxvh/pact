@@ -449,6 +449,7 @@ describe('connection state', () => {
     overlay.setRoom('friday-vibes');
     overlay.setLink({ mode: 'reconnecting' });
     expect(notice().textContent).toMatch(/stay on this browser/i);
+    expect(notice().textContent).toMatch(/messages you send wait here and go out/i); // typed chat is kept and sent when the connection is back
     overlay.setLink({ mode: 'error', reason: 'failed', message: 'Can’t reach the party server. Still trying…' });
     expect(notice().textContent).toContain('Can’t reach the party server');
     [...root.querySelectorAll('.vp-link-notice button')]

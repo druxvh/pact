@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Coll } from './areas';
-import { diffColl, mergeColl, planChangesAnything, planImport } from './plan';
+import { diffColl, mergeColl, notesRemoved, planChangesAnything, planImport } from './plan';
 import { prepareBundle } from './prepare';
 import type { Bundle } from './types';
 
@@ -240,5 +240,27 @@ describe('planChangesAnything', () => {
     const p = plan(data, data, 'merge');
     expect(planChangesAnything(p, data)).toBe(false);
     expect(planChangesAnything(plan({ 'pact-notes': notesEnv([N('n1', 5), N('n2', 5)]) }, data, 'merge'), data)).toBe(true);
+  });
+});
+
+describe('notesRemoved — what Replace takes away (for a signed-in person that includes their account)', () => {
+  const local = { 'pact-notes': notesEnv([N('n1', 5), N('n2', 5), N('n3', 5)]) };
+  const backup = { 'pact-notes': notesEnv([N('n1', 5), N('n9', 5)]) };
+
+  it('Replace counts the notes here that the backup does not have', () => {
+    expect(notesRemoved(plan(backup, local, 'replace'))).toBe(2);
+  });
+
+  it('Merge removes nothing', () => {
+    expect(notesRemoved(plan(backup, local, 'merge'))).toBe(0);
+  });
+
+  it('is zero when the backup has no notes area (the notes are left alone) or nothing here is missing from it', () => {
+    expect(notesRemoved(plan({ 'pact-kanban': env({ tasks: [], boards: [] }, 1) }, local, 'replace'))).toBe(0);
+    expect(notesRemoved(plan({ 'pact-notes': notesEnv([N('n1', 5), N('n2', 5), N('n3', 5), N('n4', 5)]) }, local, 'replace'))).toBe(0);
+  });
+
+  it('counts every note when a device with notes is replaced by an empty notes area', () => {
+    expect(notesRemoved(plan({ 'pact-notes': notesEnv([]) }, local, 'replace'))).toBe(3);
   });
 });

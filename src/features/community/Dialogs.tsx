@@ -71,7 +71,7 @@ export function CreateOrJoinDialog({ open, onOpenChange, initialCode }: { open: 
       })
       .catch((err) => {
         if (cancelled) return;
-        setProblem(describeError(err));
+        setProblem(describeError(err, 'join'));
         setChecked(true);
       });
     return () => {
@@ -99,7 +99,7 @@ export function CreateOrJoinDialog({ open, onOpenChange, initialCode }: { open: 
         notify.success('You’re in', preview ? `Welcome to ${preview.name}` : undefined);
       }
     } catch (err) {
-      setProblem(describeError(err));
+      setProblem(describeError(err, 'join'));
     } finally {
       setBusy(false);
     }

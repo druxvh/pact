@@ -73,10 +73,14 @@ export function SortableTaskCard({ task, index, assignee, dragDisabled, onOpen, 
         )}
       </div>
 
-      <p className={cn('mt-2 text-[13.5px] font-medium leading-snug', done && 'text-muted-foreground line-through decoration-muted-foreground/40')}>
+      <p dir="auto" className={cn('mt-2 text-[13.5px] font-medium leading-snug', done && 'text-muted-foreground line-through decoration-muted-foreground/40')}>
         {task.title}
       </p>
-      {task.description && <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{task.description}</p>}
+      {task.description && (
+        <p dir="auto" className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+          {task.description}
+        </p>
+      )}
 
       <div className="mt-3 flex min-h-6 items-center justify-between gap-2">
         {assignee ? (

@@ -1,4 +1,4 @@
-import { AnimatePresence, MotionConfig, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { ErrorBoundary } from '@/app/ErrorBoundary';
 import { LazyHost, lazyHost } from '@/app/LazyHost';
@@ -30,7 +30,7 @@ import { Tour } from '@/features/tour/Tour';
 import { useAnalytics } from '@/lib/analytics/useAnalytics';
 import { cn } from '@/lib/cn';
 import { useHotkeys } from '@/lib/hotkeys';
-import { page } from '@/lib/motion';
+import { applyMotionPreference, motionConfigValue, page } from '@/lib/motion';
 import { reconcileDemo } from '@/store/demoServer';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
@@ -92,10 +92,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     reconcileDemo();
   }, []);
 
-  // Lets a style's CSS-only animations (Dusk's breathing colon, the style wallpaper) follow the in-app Animations setting, not only the OS one.
+  // Settings → Animations, for everything that is not React state: the stylesheets' keyframes and transitions (by <html data-motion>) and
+  // every Motion animation (skipped, not shortened, when motion is off). The OS preference is followed live while the setting is "System".
+  const osReduced = useReducedMotion();
   useEffect(() => {
-    document.documentElement.dataset.motion = motionPref;
-  }, [motionPref]);
+    applyMotionPreference(motionPref, Boolean(osReduced));
+  }, [motionPref, osReduced]);
 
   // New page → start at the top.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `section` is the trigger, not a value the effect reads
@@ -122,7 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   ]);
 
   return (
-    <MotionConfig reducedMotion={motionPref === 'system' ? 'user' : motionPref === 'reduced' ? 'always' : 'never'}>
+    <MotionConfig reducedMotion={motionConfigValue(motionPref)}>
       <TooltipProvider>
         <div className="relative isolate flex h-full w-full">
           <WallpaperLayer />

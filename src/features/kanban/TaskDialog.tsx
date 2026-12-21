@@ -1,5 +1,5 @@
 import { Trash2, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   Avatar,
   Button,
@@ -19,6 +19,7 @@ import {
 } from '@/components/ui';
 import { COLUMNS, type ColumnId, type Priority, type Task, toDateKey, useKanbanStore } from '@/features/kanban/store';
 import { cn } from '@/lib/cn';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
 import type { Person } from '@/types/user';
 
@@ -52,11 +53,13 @@ export function TaskDialog({ target, members, onClose, onDelete }: Props) {
   const [column, setColumn] = useState<ColumnId>('todo');
   const [error, setError] = useState<string | null>(null);
 
-  // Load fields whenever a different task / mode is opened.
+  // Load the fields whenever a different task / mode is opened — in the same render that opens the dialog, not in an effect after it: an
+  // effect lets the first frame show the last task's text (or an empty form) before the right one replaces it.
   const targetKey = target ? (target.kind === 'edit' ? `edit:${target.id}` : `create:${target.columnId}`) : null;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: reset only when the target changes
-  useEffect(() => {
-    if (!target) return;
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  if (!target && loadedFor !== null) setLoadedFor(null); // closed: opening the same task again loads it afresh (the fields stay put for the closing animation)
+  if (target && targetKey !== loadedFor) {
+    setLoadedFor(targetKey);
     setError(null);
     if (target.kind === 'edit' && task) {
       setTitle(task.title);
@@ -73,7 +76,7 @@ export function TaskDialog({ target, members, onClose, onDelete }: Props) {
       setAssignee(UNASSIGNED);
       setColumn(target.columnId);
     }
-  }, [targetKey]);
+  }
 
   const save = () => {
     if (!target) return;
@@ -110,7 +113,7 @@ export function TaskDialog({ target, members, onClose, onDelete }: Props) {
             save();
           }}
           onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+            if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isImeEvent(e.nativeEvent)) {
               e.preventDefault();
               save();
             }
@@ -124,6 +127,7 @@ export function TaskDialog({ target, members, onClose, onDelete }: Props) {
               <Label htmlFor="task-title">Title</Label>
               <Input
                 id="task-title"
+                dir="auto"
                 autoFocus
                 value={title}
                 maxLength={140}
@@ -141,6 +145,7 @@ export function TaskDialog({ target, members, onClose, onDelete }: Props) {
               <Label htmlFor="task-desc">Description</Label>
               <Textarea
                 id="task-desc"
+                dir="auto"
                 rows={3}
                 value={description}
                 maxLength={2000}

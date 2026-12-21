@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { looksLikeFreshInstall, type TourKind } from '@/features/tour/logic';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export const TOUR_KEY = 'pact-tour';
 
@@ -59,6 +60,7 @@ export const useTourStore = create<TourState>()(
     }),
     {
       name: TOUR_KEY,
+      storage: safeJSONStorage(),
       version: 1,
       partialize: (s) => ({ completed: s.completed, requested: s.requested }),
       merge: (persisted, current) => {

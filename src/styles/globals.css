@@ -404,14 +404,29 @@
   z-index: 2;
 }
 
-/* ─────────────── Reduced motion ─────────────── */
+/* ─────────────── Reduced motion ───────────────
+   Settings → Animations: "Reduced" always, "System" when the OS asks (prefers-reduced-motion), "Full" never. AppShell writes the setting to
+   <html data-motion>; the two rules below are the same declarations, one per way of being asked. A keyframe animation runs once and ends
+   at once (a looping one stops), a transition is instant, and a delay no longer holds an element invisible. */
+html[data-motion='reduced'] *,
+html[data-motion='reduced'] *::before,
+html[data-motion='reduced'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0s !important;
+  scroll-behavior: auto !important;
+}
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  html:not([data-motion='full']) *,
+  html:not([data-motion='full']) *::before,
+  html:not([data-motion='full']) *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }

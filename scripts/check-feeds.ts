@@ -29,7 +29,7 @@
 import { resolve4, resolve6 } from 'node:dns/promises';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { CATALOG, type Source, TOPIC_FOLLOW_SOURCES, TOPICS, sourcesForTopic } from '../src/features/discover/catalog';
+import { CATALOG, type Source, sourcesForTopic, TOPIC_FOLLOW_SOURCES, TOPICS } from '../src/features/discover/catalog';
 import { addressesArePublic, cleanUrls, FEED_TIMEOUT_MS, type HostCheck, type Item, type LoadResult, loadFeed } from '../supabase/functions/feeds/lib';
 
 // ── options ───────────────────────────────────────────────────────────────────

@@ -43,6 +43,22 @@ describe('calculator', () => {
     expect(val('sqrt(16)+50%*200')).toBe(104);
   });
 
+  it('treats a percent after + or − as a percentage of the left-hand side (the pocket-calculator rule)', () => {
+    expect(val('200+10%')).toBe(220);
+    expect(val('200-10%')).toBe(180);
+    expect(val('200 + 10%')).toBe(220);
+    expect(val('1+2*3+10%')).toBeCloseTo(7.7); // the whole left-hand side, not just the 3
+    expect(val('200+10%+5%')).toBeCloseTo(231); // each step builds on the running total
+    expect(val('sqrt(100+10%)')).toBeCloseTo(Math.sqrt(110));
+    // everywhere else a percent is just a hundredth
+    expect(val('200*10%')).toBe(20);
+    expect(val('10%')).toBe(0.1);
+    expect(val('10%+5%')).toBeCloseTo(0.15); // two bare percentages are added as numbers
+    expect(val('10%+200')).toBeCloseTo(200.1);
+    expect(val('200+10%*2')).toBeCloseTo(200.2); // "10% × 2" is a number, not a percentage of anything
+    expect(val('7%3')).toBe(1); // modulo is untouched
+  });
+
   it('evaluates functions and constants', () => {
     expect(val('sqrt(144)')).toBe(12);
     expect(val('max(1,100,7)')).toBe(100);
@@ -104,7 +120,35 @@ describe('calculator', () => {
 describe('formatting', () => {
   it('removes floating point dust', () => {
     expect(plainResult(0.1 + 0.2)).toBe('0.3');
-    expect(plainResult(1 / 3)).toBe('0.333333333333');
+    expect(plainResult(1 / 3)).toBe('0.333333333333333'); // 15 significant digits
+    expect(plainResult(4.35 * 100)).toBe('435');
+    expect(formatResult(0.1 + 0.2)).toBe('0.3');
+    expect(formatResult(1.1 * 3)).toBe('3.3');
+  });
+  it('keeps whole numbers exact up to 2^53 (2^40 is …776, not …780)', () => {
+    const p40 = val('2^40');
+    expect(plainResult(p40)).toBe('1099511627776');
+    expect(formatResult(p40)).toBe('1,099,511,627,776');
+    expect(plainResult(val('2^53'))).toBe('9007199254740992');
+    expect(plainResult(Number.MAX_SAFE_INTEGER)).toBe('9007199254740991');
+    expect(formatResult(-(2 ** 40))).toBe('−1,099,511,627,776'.replace('−', '-'));
+    // …so pressing "=" and carrying on does not drift
+    expect(val(`${plainResult(p40)}+1`)).toBe(2 ** 40 + 1);
+    expect(plainResult(val('999999999999999+1'))).toBe('1000000000000000');
+  });
+  it('writes numbers past 2^53 as a rounded magnitude that still parses', () => {
+    const big = val('2^60');
+    expect(formatResult(big)).toBe('1.15292150460685e18');
+    expect(plainResult(big)).toBe('1.15292150460685e+18');
+    expect(val(plainResult(big))).toBeCloseTo(big, -4);
+    expect(formatResult(1e21)).toBe('1e21');
+    expect(formatResult(1.7976931348623157e308)).toMatch(/e308$/); // 15 digits of it would overflow
+  });
+  it('uses an exponent for the very small too, and a plain decimal otherwise', () => {
+    expect(formatResult(1e-10)).toBe('1e-10');
+    expect(plainResult(1e-10)).toBe('1e-10');
+    expect(formatResult(0.000001234)).toBe('0.000001234');
+    expect(formatResult(-0)).toBe('0');
   });
   it('handles extremes and non-finite values', () => {
     expect(formatResult(Number.POSITIVE_INFINITY)).toBe('∞');

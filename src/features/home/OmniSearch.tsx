@@ -12,7 +12,7 @@ import { SEARCH_NARROW_QUERY, searchScale, sizeVars } from '@/features/home/home
 import { selectSearchSize, useHomeLayoutStore } from '@/features/home/layout';
 import { TypingPlaceholder } from '@/features/home/TypingPlaceholder';
 import { cn } from '@/lib/cn';
-import { modCombo, useHotkeys } from '@/lib/hotkeys';
+import { isImeEvent, modCombo, useHotkeys } from '@/lib/hotkeys';
 import { spring } from '@/lib/motion';
 import { registerHomeOmnibox, startAutoFocus } from '@/lib/omnibox/focus';
 import { useMediaQuery } from '@/lib/useMediaQuery';
@@ -100,7 +100,7 @@ export function OmniSearch({ links }: { links: SearchableLink[] }) {
     <div data-search-size={size} style={sizeVars('search', scale)} className="home-search relative w-full max-w-(--search-w)">
       {/* The focus "pop" is on this wrapper (not the form) so the effect around the box grows with it. */}
       <OmniFx effect={effect} scale={scale} className="transition-transform duration-300 ease-out-expo focus-within:scale-[1.012]">
-        {/* biome-ignore lint/a11y/useSemanticElements: <form role=search> works everywhere we support; the <search> element only landed in Chrome 118 (we target 116+) */}
+        {/* biome-ignore lint/a11y/useSemanticElements: <form role=search> works everywhere we support; the <search> element only landed in Chrome 118 (we target Chrome 120+, MIN_CHROME_VERSION in scripts/release/manifest.ts) */}
         <form
           ref={formRef}
           role="search"
@@ -142,7 +142,7 @@ export function OmniSearch({ links }: { links: SearchableLink[] }) {
             }}
             onKeyDown={(e) => {
               setEngaged(true);
-              if (e.key === 'Escape' && !e.defaultPrevented) blur();
+              if (e.key === 'Escape' && !e.defaultPrevented && !isImeEvent(e.nativeEvent)) blur(); // (Esc while composing cancels the composition)
             }}
           />
 

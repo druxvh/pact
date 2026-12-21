@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { hostnameOf } from '@/lib/url';
 
 export type Shortcut = { id: string; title: string; url: string };
@@ -71,7 +72,7 @@ export const useHomeStore = create<HomeState>()(
       removeRecent: (q) => set((s) => ({ recent: s.recent.filter((r) => r !== q) })),
       clearRecent: () => set({ recent: [] }),
     }),
-    { name: 'pact-home', version: 1 },
+    { name: 'pact-home', version: 1, storage: safeJSONStorage() },
   ),
 );
 

@@ -4,6 +4,7 @@ import { deleteBlob } from '@/features/chat/idb';
 import type { Attachment, Conversation, Message } from '@/features/chat/types';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { ME_ID } from '@/store/useUserStore';
 
 let lastStamp = 0;
@@ -192,6 +193,7 @@ export const useChatStore = create<ChatState>()(
     }),
     {
       name: 'pact-chat',
+      storage: safeJSONStorage(),
       version: 2,
       partialize: (s) => ({
         conversations: s.conversations,

@@ -1,6 +1,7 @@
-import { MotionConfigContext, motion, useReducedMotion } from 'motion/react';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useMotionOff } from '@/components/omnibox/useMotionOff';
 import { Button, Kbd } from '@/components/ui';
 import { defaultCaptureKeys, readCaptureShortcut } from '@/features/capture/shortcut';
 import { type Box, decideAutoStart, isUsable, placeCard, type Size, sameBox, spotlightBox, type TourStep, tourSteps } from '@/features/tour/logic';
@@ -13,13 +14,6 @@ import { useProfileSync } from '@/lib/supabase/profile';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUiStore } from '@/store/useUiStore';
 import { useUserStore } from '@/store/useUserStore';
-
-/** The app's animation preference (Settings → Animations lives on the shell's MotionConfig), falling back to the OS. */
-function useMotionOff(): boolean {
-  const configured = useContext(MotionConfigContext).reducedMotion;
-  const os = useReducedMotion();
-  return configured === 'always' || (configured !== 'never' && Boolean(os));
-}
 
 const box = (r: DOMRect): Box => ({ top: Math.round(r.top), left: Math.round(r.left), width: Math.round(r.width), height: Math.round(r.height) });
 

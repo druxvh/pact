@@ -51,6 +51,12 @@ const LIFECYCLE: Record<string, Fate> = {
   // not touched by these two on purpose
   'pact-auth': { backup: 'no', switch: 'kept', erase: 'kept', why: 'the sign-in session: sign-out removes it; erasing data does not sign you out' },
   'pact-local-owner': { backup: 'no', switch: 'kept', erase: 'kept', why: 'who owns this device’s data; rewritten by the switch itself' },
+  'pact-device-wiped': {
+    backup: 'no',
+    switch: 'kept',
+    erase: 'kept',
+    why: 'a signal to other tabs, set and removed in the same moment: it never holds anything',
+  },
   'pact-admin': { backup: 'no', switch: 'kept', erase: 'kept', why: 'keyed by account id, expires daily, reset on sign-out' },
   'pact-party-identity': {
     backup: 'no',
@@ -71,6 +77,7 @@ const LIFECYCLE: Record<string, Fate> = {
   'pact-analytics-session': { backup: 'no', switch: 'kept', erase: 'analytics' },
   'pact-analytics-queue': { backup: 'no', switch: 'kept', erase: 'analytics' },
   'pact-analytics-ext': { backup: 'no', switch: 'kept', erase: 'analytics' },
+  'pact-analytics-notice': { backup: 'no', switch: 'kept', erase: 'analytics', why: 'whether THIS browser has been shown the first-run usage notice' },
 };
 
 /** `pact-…` strings in the source that are not localStorage keys: IndexedDB names, locks, DOM ids, notification prefixes. */

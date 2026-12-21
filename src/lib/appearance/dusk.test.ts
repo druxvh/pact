@@ -389,7 +389,9 @@ describe('Dusk CSS rules', () => {
     expect(read('../../features/timer/TimerRing.tsx')).toMatch(/--ring-progress/);
     expect(read('../../features/timer/TimerRing.tsx')).toContain('data-ring');
     expect(read('../../components/Logo.tsx')).toContain('data-logo');
-    expect(read('../../app/AppShell.tsx')).toContain('dataset.motion');
+    // the shell hands the setting to `applyMotionPreference`, which is what writes <html data-motion> (and silences Motion)
+    expect(read('../../app/AppShell.tsx')).toContain('applyMotionPreference(');
+    expect(read('../../lib/motion.ts')).toContain('dataset.motion');
   });
 
   it('is rid of the Terminal look: no prompts, cursor, scanlines, phosphor, flicker or VT323', () => {

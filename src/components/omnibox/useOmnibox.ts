@@ -6,7 +6,7 @@ import { useCommandsStore } from '@/features/commands/store';
 import { useHomeStore } from '@/features/home/store';
 import { track } from '@/lib/analytics';
 import { getTopSites } from '@/lib/ext';
-import { IS_MAC, MOD_KEY } from '@/lib/hotkeys';
+import { IS_MAC, isImeEvent, MOD_KEY } from '@/lib/hotkeys';
 import { type Bang, bangById, chipFor } from '@/lib/omnibox/bangs';
 import { type EngineOptions, registeredProviders, runOmnibox } from '@/lib/omnibox/engine';
 import { hotkeyCaps, matchesHotkey } from '@/lib/omnibox/keys';
@@ -290,7 +290,7 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
   }, [panelOpen, query, scopeId, setQuery]);
 
   const onKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
-    if (e.nativeEvent.isComposing) return;
+    if (isImeEvent(e.nativeEvent)) return; // an Enter that confirms an IME candidate is not "go"
     const k = e.nativeEvent;
     const mod = IS_MAC ? e.metaKey : e.ctrlKey;
     const consume = () => {

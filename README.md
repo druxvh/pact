@@ -1,10 +1,10 @@
 # pact
 
-A new-tab extension for **teams, classes and friends**: notes, a kanban board, a focus timer, tiny private tools, chat — and a *watch YouTube together* mode — on the page you already open a hundred times a day.
+A new-tab extension for **teams, classes and friends**: notes, a kanban board, a focus timer, tiny private tools, optional private communities — and a *watch YouTube together* mode — on the page you already open a hundred times a day.
 
 Local-first, no ads and no third-party tracking (pact counts its own usage anonymously — and you can switch that off; see [docs/METRICS.md](docs/METRICS.md)). Built with WXT, React 19, Tailwind v4, Base UI and Motion.
 
-**Shipping it?** Start with [docs/OWNER_TODO.md](docs/OWNER_TODO.md) (everything only the owner can do, in the order it blocks a store submission), then [docs/LAUNCH.md](docs/LAUNCH.md). The legal pages are [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md) and [COMMUNITY_GUIDELINES.md](COMMUNITY_GUIDELINES.md) — also bundled as offline pages in the extension (`privacy.html`, `terms.html`, `guidelines.html`).
+**Shipping it?** The store text is [docs/STORE_LISTING.md](docs/STORE_LISTING.md), the policy checklist is [docs/COMPLIANCE.md](docs/COMPLIANCE.md), and `bun run release:check` says what still blocks a store submission (placeholders, stale builds, wrong permissions). The legal pages are [PRIVACY.md](PRIVACY.md), [TERMS.md](TERMS.md) and [COMMUNITY_GUIDELINES.md](COMMUNITY_GUIDELINES.md) — also bundled as offline pages in the extension (`privacy.html`, `terms.html`, `guidelines.html`).
 
 ## What's real and what's a demo
 
@@ -27,14 +27,14 @@ bun run dev        # WXT opens a dev browser with the extension loaded, with hot
 
 To load a production build by hand: `bun run build`, then open `chrome://extensions`, enable *Developer mode*, *Load unpacked* → `.output/chrome-mv3`.
 
-Requires Bun 1.x and a Chromium browser (Chrome 116+). A Firefox build exists too — see [Browsers](#browsers).
+Requires Bun 1.x and a Chromium browser (Chrome 120+). A Firefox build exists too — see [Browsers](#browsers).
 
 | Script | What it does |
 | --- | --- |
 | `bun run dev` / `dev:firefox` | Dev browser with hot reload |
 | `bun run build` / `build:firefox` / `build:edge` | Production bundle in `.output/` (keeps the pinned manifest `key`) |
 | `bun run zip` / `zip:edge` / `zip:firefox` | Store-ready archives (leave the pinned manifest `key` out — see [Stable extension ID](#stable-extension-id)); `zip:firefox` also writes the sources archive AMO asks for |
-| `bun run zip:manual` | The hand-install beta build: the Chrome build **with** the pinned `key`, so sign-in works on testers' machines. Never upload it to a store (see [docs/LAUNCH.md](docs/LAUNCH.md)) |
+| `bun run zip:manual` | The hand-install beta build: the Chrome build **with** the pinned `key`, so sign-in works on testers' machines. Never upload it to a store (it pins the extension ID; see [BUILD.md](BUILD.md)) |
 | `bun run release:check` | The release gate: no `key` in a store build, a real Firefox add-on ID, permissions equal the audited list, no placeholders in the legal documents, no dev leaks |
 | `bun run check` | Typecheck (TypeScript 7) + Biome + tests — run before committing |
 | `bun run test` / `test:watch` | Vitest |
@@ -145,7 +145,7 @@ Everything here lives in `supabase/migrations/20261124000000_trust_safety.sql` (
 - **Feature flags** (`feature_flags`, `feature_flags()`, `admin_set_flag()`): a public list the client reads once at start-up — `party`, `nowPlaying`, `activity`, `communities`, `gifs`, `discover`, `signUps` — each on unless a row says off. It switches the **client's** UI (turning one off does not close the database rules) and carries no personal data and no code. The owner flips them in Admin → Flags.
 - **Mute and block** for Activity: see [Activity](#activity).
 - **Terms and guidelines:** [TERMS.md](TERMS.md) and [COMMUNITY_GUIDELINES.md](COMMUNITY_GUIDELINES.md) say what is allowed and what happens after a report. They are written in plain language and **need a lawyer's review and the owner's placeholders filled** before publishing.
-- **Operations:** someone has to read the reports. Who, how fast and what to do with a serious one: [docs/LAUNCH.md](docs/LAUNCH.md) → *Support and moderation operations*.
+- **Operations:** someone has to read the reports. Who reads them, how fast, and what to do with a serious one is the owner's call and has to be settled before launch.
 
 ## Discover
 
@@ -249,12 +249,14 @@ src/
   store/          cross-cutting Zustand stores + demoServer.ts (the simulated backend)
   lib/            small, tested helpers: hotkeys, fuzzy search, url, motion presets, extension facade, appearance/ (accent, fonts, wallpaper, favicon), omnibox/ (answer engine, bangs, ranking), backup/ (snapshots, import preview), supabase/ (client, auth, profile, avatar)
   styles/         Tailwind v4 theme (OKLCH tokens, light/dark) in globals.css
-  dev/            kitchen.html (design-system gallery) and the harnesses — never shipped
+  dev/            design-system gallery and the harnesses used while developing — never shipped (local development tools; not all of them are committed)
 supabase/         migrations, Edge Functions (link-preview, gif-search, feeds) and the PGlite rule tests (tests/)
 PRIVACY.md        the privacy policy (also bundled as an offline page)
 TERMS.md          the terms of service (bundled as terms.html)
 COMMUNITY_GUIDELINES.md   the community guidelines (bundled as guidelines.html)
-docs/             METRICS (usage counts), OFFLINE, and the shipping set: OWNER_TODO, LAUNCH, STORE_LISTING, COMPLIANCE, ACQUISITION
+docs/             METRICS (usage counts), OFFLINE, STORE_LISTING (the store text) and COMPLIANCE (the policy checklist)
+public/           icons, the first-paint theme script and third-party-notices.txt (generated: `bun run notices`)
+.internal/        the owner's private notes — git-ignored, never committed (not present in a clone)
 ```
 
 Notable decisions: hash routing with lazy-loaded pages (prefetched when idle); every store is versioned with a real `migrate` and synced across open tabs; the timer stores an absolute end time so it survives navigation; the extension API is wrapped by `lib/ext.ts` so pages also run (degraded) as a plain web page during development; permissions are kept to what's used.
@@ -280,7 +282,7 @@ A wallpaper image is stored in this browser's IndexedDB and **is** part of a Set
 
 ## Usage metrics
 
-pact counts which features are used — anonymously, to your own Supabase project, never what anyone writes, searches or opens and never an IP address — and shows the owner a dashboard (profile menu → *Admin metrics*, only for accounts listed in `app_admins`). People can switch it off in Settings → Your data (or on the sign-in screen, or ⌘K → "statistics"). How it works, the SQL to apply, how to become the admin, what every number means and how to add an event: [docs/METRICS.md](docs/METRICS.md). The code is `src/lib/analytics/`, `src/features/admin/` and `supabase/migrations/20261122000000_metrics.sql`.
+pact counts which features are used — anonymously, to your own Supabase project, never what anyone writes, searches or opens and never an IP address — and shows the owner a dashboard (profile menu → *Admin metrics*, only for accounts listed in `app_admins`). The first time pact runs in a browser — with or without an account — it shows a non-blocking notice with a one-click **Turn off**, and **nothing is counted or sent before that notice has been shown**. People can also switch it off in Settings → Your data (or on the sign-in screen, or ⌘K → "statistics"). How it works, the SQL to apply, how to become the admin, what every number means and how to add an event: [docs/METRICS.md](docs/METRICS.md). The code is `src/lib/analytics/`, `src/features/admin/` and `supabase/migrations/20261122000000_metrics.sql`.
 
 ## Quality
 
@@ -290,16 +292,16 @@ pact counts which features are used — anonymously, to your own Supabase projec
 
 ## Browsers
 
-- **Chrome / Edge / Brave** (MV3, Chrome 116+): primary target.
-- **Firefox** (`bun run build:firefox`, MV2): builds and `web-ext lint` reports no errors. The manifest declares `data_collection_permissions` (nothing required; sign-in, party and Now playing data, and the anonymous usage counts are *optional* — Mozilla only allows `technicalAndInteraction` as optional, so on Firefox the counts wait for the person's consent). **Before publishing to AMO set `WXT_GECKO_ID`** to the add-on ID you registered (`bun run release:check` fails until you do) and see [docs/STORE_LISTING.md](docs/STORE_LISTING.md) for the source-submission steps. Firefox has no `favicon` or `offscreen` permission (its background page hosts VibeParty and Now playing instead).
+- **Chrome / Edge / Brave** (MV3, Chrome 120+): primary target.
+- **Firefox** (`bun run build:firefox`, MV2): builds and `web-ext lint` reports no errors. The manifest declares `data_collection_permissions` (nothing required; sign-in, party and Now playing data, and the anonymous usage counts are *optional* — Mozilla only allows `technicalAndInteraction` as optional, so on Firefox the counts wait for the person's consent, and stop when it is withdrawn in about:addons — the browser is asked again before every send; unit-tested against a fake permissions API, not yet run in a real Firefox). **Before publishing to AMO set `WXT_GECKO_ID`** to the add-on ID you registered (`bun run release:check` fails until you do) and see [docs/STORE_LISTING.md](docs/STORE_LISTING.md) for the source-submission steps. Firefox has no `favicon` or `offscreen` permission (its background page hosts VibeParty and Now playing instead).
 - **Edge** (`bun run zip:edge`): the Chrome build, uploaded without the pinned `key`.
 - Safari isn't tested.
 
 ## Before you publish
 
-The full plan — phases, exact commands, review times, rollout, support, costs — is [docs/LAUNCH.md](docs/LAUNCH.md); everything only the owner can do is [docs/OWNER_TODO.md](docs/OWNER_TODO.md); the store text is [docs/STORE_LISTING.md](docs/STORE_LISTING.md); the policy checklist is [docs/COMPLIANCE.md](docs/COMPLIANCE.md); and [docs/ACQUISITION.md](docs/ACQUISITION.md) is what a buyer will ask for. In short:
+The store text is [docs/STORE_LISTING.md](docs/STORE_LISTING.md) and the policy checklist is [docs/COMPLIANCE.md](docs/COMPLIANCE.md); the owner's launch plan and to-do list are private notes and are not part of this repository. `bun run release:check` is the gate for a store build. In short:
 
-- [ ] Rotate every secret that was on the compromised laptop, then apply the pending migrations (see `supabase/pending-setup.sql`, **again**: it now includes trust and safety), make yourself an admin, set the `KLIPY_API_KEY` secret, turn Realtime "Allow public access" **off**, add the pinned redirect URL (and later the store's) to Supabase, and decide on the Supabase Pro plan.
+- [ ] Apply the pending migrations (see `supabase/pending-setup.sql`), make yourself an admin, set the `KLIPY_API_KEY` secret, turn Realtime "Allow public access" **off**, add every sign-in redirect URL to Supabase (`bun run redirect-urls` prints them: the pinned Chrome one, the store-assigned Chrome and Edge ones, and Firefox's), and decide on the Supabase Pro plan.
 - [ ] Run a two-browser VibeParty smoke test on real YouTube (live party through Realtime, Watch-together button, invite link).
 - [ ] Now playing against the real services: play something on each of the six players and check the title/artist/cover show up on Home (the per-player track-link selectors in `features/nowplaying/reader.ts` are best effort), then share with a second account and check the badge, the profile card row and the deletion on pause.
 - [ ] Activity with two real accounts: post a note, heart it and comment from the other account, and check the owner's inbox gets one message each (and that a second heart after taking it back doesn't add another); change *who can see my notes* and check a stranger loses it at once; check live delivery through Realtime (new message, note appearing, heart count) — the publication and filters are untested against a real project.
@@ -308,6 +310,12 @@ The full plan — phases, exact commands, review times, rollout, support, costs 
 - [ ] Fill every `TODO(owner)` in `PRIVACY.md`, `TERMS.md` and `COMMUNITY_GUIDELINES.md`, have a lawyer read them, publish them at a public https URL, then run `PACT_RELEASE_CHECK=1 bunx vitest run src/entrypoints` and `bun run release:check`.
 - [ ] Store listing: screenshots, support and privacy URLs, test accounts for the reviewers, permission justifications (all drafted in `docs/STORE_LISTING.md`).
 - [ ] Add an end-to-end test that loads the built extension (Playwright + a persistent Chromium context).
+
+## Licence and third-party code
+
+pact's source code is public on GitHub so that anyone can read what the extension does. **It carries no licence yet** — choosing one is the owner's decision (`TODO(owner)`), and until a `LICENSE` file is added the code is not licensed for reuse beyond what GitHub's own terms allow (viewing and forking on GitHub). Nothing in this repository, the listing or the in-app text should be read as an open-source licence.
+
+The libraries, fonts and icons pact is built with keep their own licences. They are listed, with their full texts, in [public/third-party-notices.txt](public/third-party-notices.txt) (shipped in the extension and linked from Settings → About). The file is generated from the installed production dependencies: `bun run notices` rewrites it, `bun run notices:check` fails when it is out of date, and a test does the same.
 
 ## Roadmap
 

@@ -190,7 +190,7 @@ export function MessageBubble({ message: m, sender, position, showName, replyTar
           ) : null}
           {gif && <GifImage url={gif} />}
           {hasText && (
-            <p className="whitespace-pre-wrap break-words">
+            <p dir="auto" className="whitespace-pre-wrap break-words">
               <Linkified text={m.body} />
             </p>
           )}

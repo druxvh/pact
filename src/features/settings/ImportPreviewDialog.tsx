@@ -3,9 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Segmented } from '@/components/ui';
 import { accountFingerprint } from '@/lib/backup/collect';
 import { buildPlan, closeImportPreview, confirmImport, type PendingImport, useImportPreview } from '@/lib/backup/pending';
-import { type AreaAction, planChangesAnything } from '@/lib/backup/plan';
+import { type AreaAction, notesRemoved, planChangesAnything } from '@/lib/backup/plan';
 import type { ImportMode } from '@/lib/backup/types';
 import { formatBytes } from '@/lib/format';
+import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
+import { importModeText, replaceDeletesNotesWarning } from './dataCopy';
 
 const ACTION_BADGE: Record<AreaAction, { tone: 'brand' | 'success' | 'neutral' | 'warning'; label: string }> = {
   replace: { tone: 'brand', label: 'Replace' },
@@ -32,6 +34,7 @@ function Meta({ label, children }: { label: string; children: React.ReactNode })
 export function ImportPreviewDialog() {
   const pending = useImportPreview((s) => s.pending);
   const busy = useImportPreview((s) => s.busy);
+  const signedIn = useAuthStore(selectSignedIn);
   const [mode, setMode] = useState<ImportMode>('merge');
   const [here, setHere] = useState<string | null | undefined>(undefined);
   // keep the last content on screen while the dialog animates closed
@@ -56,6 +59,9 @@ export function ImportPreviewDialog() {
   const different = prepared.account !== here && (prepared.account !== null || here !== null) && here !== undefined;
   const changes = planChangesAnything(plan, shown.localData);
   const fromSnapshot = source.kind === 'snapshot';
+  // (for someone signed in a note removed here is removed from the account and the other devices too — say so before they confirm)
+  const deletes = replaceDeletesNotesWarning(signedIn, mode === 'replace' ? notesRemoved(plan) : 0);
+  const warnings = deletes ? [...plan.warnings, deletes] : plan.warnings;
 
   return (
     <Dialog open={pending !== null} onOpenChange={(open) => !open && !busy && closeImportPreview()}>
@@ -93,11 +99,7 @@ export function ImportPreviewDialog() {
                 { value: 'replace', label: 'Replace what’s here' },
               ]}
             />
-            <p className="text-[13px] leading-snug text-muted-foreground">
-              {mode === 'merge'
-                ? 'Adds what’s new, updates items where the backup’s copy is newer, and keeps everything else. Preferences stay as they are.'
-                : 'Makes this device match the backup for everything inside it. Things here that aren’t in it are removed, and older copies can overwrite newer edits.'}
-            </p>
+            <p className="text-[13px] leading-snug text-muted-foreground">{importModeText(mode, signedIn)}</p>
           </div>
 
           <ul className="divide-y divide-border rounded-lg border">
@@ -132,9 +134,9 @@ export function ImportPreviewDialog() {
             <p className="text-xs text-muted-foreground">Your wallpaper picture ({formatBytes(plan.wallpaper.media.blob.size)}) is restored too.</p>
           )}
 
-          {plan.warnings.length > 0 && (
+          {warnings.length > 0 && (
             <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning-soft p-3 text-xs text-warning-text">
-              {plan.warnings.map((w) => (
+              {warnings.map((w) => (
                 <li key={w}>{w}</li>
               ))}
             </ul>

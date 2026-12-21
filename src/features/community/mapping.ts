@@ -167,12 +167,30 @@ export function toCommunityError(err: unknown): CommunityError {
   return new CommunityError('unknown', message || undefined);
 }
 
-/** What to tell the person. */
-export function describeError(err: unknown): string {
+/**
+ * What the person was doing when it failed. `rate_limited` is one code the database raises for three different limits (wrong invite
+ * codes, 60 messages a minute, and the Activity limits), so only the caller knows which sentence is true.
+ */
+export type ErrorOp = 'join' | 'message' | 'other';
+
+/** The `rate_limited` sentence for what was being done. */
+function rateLimitedCopy(op: ErrorOp | undefined): string {
+  switch (op) {
+    case 'join':
+      return 'Too many wrong codes. Wait a few minutes and try again.';
+    case 'message':
+      return 'You’re sending messages too fast. Wait a moment and try again.';
+    default:
+      return 'You’re doing that a lot. Wait a little while and try again.';
+  }
+}
+
+/** What to tell the person. `op` only changes the wording of errors that mean different things in different places (see `ErrorOp`). */
+export function describeError(err: unknown, op?: ErrorOp): string {
   const e = toCommunityError(err);
   switch (e.code) {
     case 'rate_limited':
-      return 'Too many wrong codes. Wait a few minutes and try again.';
+      return rateLimitedCopy(op);
     case 'banned':
       return e.message && e.message !== 'banned' ? e.message : 'You can’t join this community.';
     case 'too_many_communities':

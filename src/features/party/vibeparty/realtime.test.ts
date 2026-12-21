@@ -465,6 +465,32 @@ describe('reconnecting', () => {
     expect(a.last(1, 'vibeparty:chat')?.message.text).toBe('back');
   });
 
+  it('chat typed while reconnecting reaches the room when the connection is back — and never disappears from the sender’s screen', async () => {
+    const a = spawn('a');
+    const b = spawn('b');
+    a.join(1, 'Alex');
+    b.join(1, 'Sam');
+    await settle();
+
+    b.client.dropNetwork(false);
+    await tick(100);
+    expect(b.mode).toBe('reconnecting');
+    b.send(1, { type: 'vibeparty:chat', text: 'typed while offline' });
+    b.send(1, { type: 'vibeparty:chat', text: 'and a second one' });
+    expect(a.msgs(1, 'vibeparty:chat')).toHaveLength(0);
+
+    b.client.restoreNetwork();
+    await tick(30_000);
+    expect(b.mode).toBe('live');
+    expect(a.msgs(1, 'vibeparty:chat').map((m) => m.message.text)).toEqual(['typed while offline', 'and a second one']); // once each, in order
+    expect(b.host.controller.stateOf(ROOM)?.chat.map((m) => m.text)).toEqual(['typed while offline', 'and a second one']);
+    // and it is now the hub's too: someone who joins later is handed it
+    const c = spawn('c');
+    c.join(1, 'Riley');
+    await tick(1_000);
+    expect(c.last(1, 'vibeparty:joined')?.state.chat.map((m) => m.text)).toEqual(['typed while offline', 'and a second one']);
+  });
+
   it('a channel that keeps reporting errors while supabase-js retries does not starve (or inflate) our own backoff', async () => {
     const a = spawn('a');
     a.join(1, 'Alex');

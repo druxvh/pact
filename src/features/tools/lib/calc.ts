@@ -5,6 +5,10 @@
  *
  * Supports: + − × ÷ * / % ^ ** ! ( ) , numbers (1.5e3), implicit multiplication (2(3+4), 2pi),
  * postfix percent (50%), constants (pi e tau phi), and common functions. Angles: deg | rad.
+ *
+ * Percent follows the pocket-calculator convention, which is also what the Home search box answers: on its own (or after × ÷) `50%` is
+ * 0.5, but after + or − it is a percentage *of the left-hand side*, so `200 + 10%` is 220 and `200 − 10%` is 180, not 200.1.
+ * `7 % 3` (a number follows) is still modulo.
  */
 import { MAX_EXPRESSION_CHARS } from '../limits';
 
@@ -119,11 +123,18 @@ export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
     /** Can this token begin a primary (used for implicit multiplication / modulo-vs-percent)? */
     const startsPrimary = (tok: Token | undefined) => tok?.t === 'num' || tok?.t === 'id' || tok?.t === '(';
 
+    /** Set by `term()`: was the term just parsed nothing but a bare percentage (`10%`)? `expr()` reads it right after the call. */
+    let lastTermWasPercent = false;
+
     function expr(): number {
       let v = term();
+      // `10% + 5%` stays plain addition (0.15); the percent-of-the-left-hand-side rule is for `200 + 10%`
+      let onlyPercents = lastTermWasPercent;
       while (isOp(peek(), '+', '-')) {
         const op = (next() as { v: string }).v;
-        const r = term();
+        let r = term();
+        if (lastTermWasPercent && !onlyPercents) r *= v;
+        else if (!lastTermWasPercent) onlyPercents = false;
         v = op === '+' ? v + r : v - r;
       }
       return v;
@@ -131,6 +142,8 @@ export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
 
     function term(): number {
       let v = unary();
+      // what has been applied to the first factor so far: nothing, exactly one postfix percent, or anything else
+      let applied: 'none' | 'percent' | 'other' = 'none';
       for (;;) {
         const tok = peek();
         if (isOp(tok, '*', '/')) {
@@ -140,6 +153,7 @@ export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
             if (r === 0) throw new CalcError('Division by zero');
             v /= r;
           } else v *= r;
+          applied = 'other';
         } else if (isOp(tok, '%')) {
           // "7 % 3" → modulo; "50%" / "50% * 2" → percent
           if (startsPrimary(tokens[pos + 1])) {
@@ -147,14 +161,18 @@ export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
             const r = unary();
             if (r === 0) throw new CalcError('Division by zero');
             v %= r;
+            applied = 'other';
           } else {
             next();
             v /= 100;
+            applied = applied === 'none' ? 'percent' : 'other';
           }
         } else if (tok?.t === '(' || tok?.t === 'id') {
           // implicit multiplication: 2(3+4), 2pi, (1+2)(3+4), 3sqrt(4)
           v *= unary();
+          applied = 'other';
         } else {
+          lastTermWasPercent = applied === 'percent';
           return v;
         }
       }
@@ -232,17 +250,42 @@ export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
   }
 }
 
-/** Display formatting: no float dust (0.1+0.2 → 0.3), grouping, and exponent notation at the extremes. */
+/** Significant digits kept: a double carries 15–17, and the 16th and 17th are where float dust (0.1 + 0.2 = 0.30000000000000004) lives. */
+const SIGNIFICANT = 15;
+/** Every whole number up to here is a double of its own: past it, neighbours start sharing one. */
+const TWO_53 = 2 ** 53;
+
+/**
+ * The number as it should read: float dust removed (15 significant digits), but a whole number up to 2^53 is kept exactly — 2^40 is
+ * 1,099,511,627,776, not …780. Anything bigger than that (or smaller than a nano-unit) is a magnitude, not a count, so it is rounded to
+ * 15 digits and written with an exponent.
+ */
+function tidy(n: number): { kind: 'exact' | 'rounded' | 'exponent'; value: number } {
+  const abs = Math.abs(n);
+  if (abs > TWO_53) {
+    const rounded = Number(n.toPrecision(SIGNIFICANT));
+    return { kind: 'exponent', value: Number.isFinite(rounded) ? rounded : n }; // (15 digits of 1.797…e308 would overflow)
+  }
+  if (Number.isInteger(n)) return { kind: 'exact', value: n };
+  const rounded = Number(n.toPrecision(SIGNIFICANT));
+  if (Number.isInteger(rounded)) return { kind: 'exact', value: rounded };
+  return { kind: abs < 1e-9 ? 'exponent' : 'rounded', value: rounded };
+}
+
+/** Display formatting: no float dust (0.1+0.2 → 0.3), exact whole numbers, grouping, and exponent notation at the extremes. */
 export function formatResult(n: number): string {
   if (!Number.isFinite(n)) return n > 0 ? '∞' : n < 0 ? '−∞' : 'Error';
   if (n === 0) return '0';
-  const abs = Math.abs(n);
-  if (abs >= 1e15 || abs < 1e-9) return Number(n.toPrecision(10)).toExponential().replace('e+', 'e');
-  return Number(n.toPrecision(12)).toLocaleString(undefined, { maximumFractionDigits: 10 });
+  const t = tidy(n);
+  if (t.kind === 'exponent') return t.value.toExponential().replace('e+', 'e');
+  if (t.kind === 'exact') return t.value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+  return t.value.toLocaleString(undefined, { maximumSignificantDigits: SIGNIFICANT });
 }
 
-/** Plain (ungrouped) string for copy/paste and for feeding back into the expression. */
+/** Plain (ungrouped) string for copy/paste and for feeding back into the expression: it parses back to the same number. */
 export function plainResult(n: number): string {
   if (!Number.isFinite(n)) return '';
-  return String(Number(n.toPrecision(12)));
+  if (n === 0) return '0';
+  const t = tidy(n);
+  return t.kind === 'exponent' ? t.value.toExponential() : String(t.value);
 }

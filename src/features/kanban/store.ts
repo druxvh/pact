@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { resolveInvite } from '@/store/members';
 import { ME_ID } from '@/store/useUserStore';
 
@@ -239,6 +240,7 @@ export const useKanbanStore = create<KanbanState>()(
     }),
     {
       name: 'pact-kanban',
+      storage: safeJSONStorage(),
       version: 2,
       migrate: (persisted) => {
         // v1: tasks were ordered by array position and had no priority/due/order.

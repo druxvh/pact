@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { INSTALL_KEY } from './identity';
 import { analyticsEnabled, analyticsPending, resetAnalyticsAfterErase, track } from './index';
+import { NOTICE_KEY, usageNoticeSeen, useUsageNoticeStore } from './noticeState';
 import { QUEUE_KEY } from './queue';
 
 beforeEach(() => {
@@ -32,6 +33,18 @@ describe('Erase everything', () => {
     expect(localStorage.getItem(INSTALL_KEY)).toBeNull();
     expect(localStorage.getItem(QUEUE_KEY)).toBeNull();
     expect(localStorage.getItem('pact-settings')).toBeNull();
+  });
+
+  it('a fresh install has not been told yet: the first-run notice comes back (unless counting was left off, when there is nothing to tell)', async () => {
+    useUsageNoticeStore.getState().markSeen(1_700_000_000_000);
+    expect(localStorage.getItem(NOTICE_KEY)).not.toBeNull();
+    await resetAnalyticsAfterErase(false);
+    expect(localStorage.getItem(NOTICE_KEY)).toBeNull();
+    expect(usageNoticeSeen()).toBe(false); // the live store too, not only the stored copy
+    useUsageNoticeStore.getState().markSeen(1_700_000_000_000);
+    await resetAnalyticsAfterErase(true);
+    expect(localStorage.getItem(NOTICE_KEY)).toBeNull();
+    expect(usageNoticeSeen()).toBe(false);
   });
 
   it('keeps a choice to be left out: the preferences are erased, and counting must not quietly switch back on', async () => {

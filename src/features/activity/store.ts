@@ -22,6 +22,7 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import { isUserId } from '@/features/nowplaying/api';
 import type { Track } from '@/features/nowplaying/track';
+import { connectivity } from '@/lib/offline';
 import { failureKind, retryDelay } from '@/lib/retry';
 import { visiblePoll } from '@/lib/visiblePoll';
 import type { ActivityApi, ActivityEvent } from './api';
@@ -89,6 +90,8 @@ export type ActivityDeps = {
   visible?: () => boolean;
   /** Everyone I muted or blocked (account ids). Read at the moment something arrives, so it is always the current list. */
   hidden?: () => Hidden;
+  /** Tells when the connection is back (default: the app's `connectivity`). What gave up while it was gone is read again then. */
+  net?: { onBackOnline(fn: () => void): () => void };
 };
 
 export type MineState = { note: Note | null; loaded: boolean; visibility: Visibility | null; unavailable: boolean };
@@ -218,6 +221,9 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
     let stopPoll: (() => void) | null = null;
     let refreshTimer: ReturnType<typeof setTimeout> | undefined;
     let removeListeners: (() => void) | null = null;
+    let stopNet: (() => void) | null = null;
+    /** My note or its setting could not be read (offline, a server error) — as opposed to "no note". Read again when the connection is back. */
+    let mineFailed = false;
     let feedPromise: Promise<void> | null = null;
     /** A change arrived while the feed was loading: ask once more when it is done. */
     let feedAgain = false;
@@ -473,6 +479,17 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
       clearTimeout(refreshTimer);
       removeListeners?.();
       removeListeners = null;
+      stopNet?.();
+      stopNet = null;
+    };
+
+    /** The connection is back: read again what gave up while it was gone — only that; nothing that loaded is asked twice. */
+    const recover = () => {
+      if (!getApi()) return;
+      const s = get();
+      if (s.messagesStatus === 'error') void s.loadMessages();
+      if (s.feedStatus === 'error') void s.refreshFeed();
+      if (mineFailed) void s.loadMine();
     };
 
     const initial = () => ({
@@ -505,6 +522,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
         const [note, visibility] = await Promise.allSettled([api.getMyNote(), api.getNotesVisibility()]);
         if (era !== epoch) return;
         const unavailable = [note, visibility].some((r) => r.status === 'rejected' && (r.reason as { code?: string })?.code === 'unavailable');
+        mineFailed = [note, visibility].some((r) => r.status === 'rejected') && !unavailable;
         set((s) => {
           const mine: MineState = {
             note: note.status === 'fulfilled' ? note.value : s.mine.note,
@@ -957,6 +975,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
         engagementFails = 0;
         engagementRetryAt = 0;
         demoLoaded = false;
+        mineFailed = false;
         allPeers = null;
         lastHidden = NOBODY;
         toRestore = new Set();
@@ -986,6 +1005,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
             window.removeEventListener('focus', back);
           };
         }
+        stopNet ??= (deps.net ?? connectivity).onBackOnline(recover);
         await Promise.all([get().loadMine(), get().loadMessages()]);
       },
     };

@@ -4,6 +4,7 @@ import { type FocusEntry, sanitizeEntries, setFocus, toggleDone } from '@/featur
 import { dateKey } from '@/features/home/widgets/today';
 import { useTimerStore } from '@/features/timer/store';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { useNavStore } from '@/store/useNavStore';
 
 export const MAIN_FOCUS_KEY = 'pact-main-focus';
@@ -27,6 +28,7 @@ export const useMainFocusStore = create<MainFocusState>()(
     }),
     {
       name: MAIN_FOCUS_KEY,
+      storage: safeJSONStorage(),
       version: 1,
       partialize: (s) => ({ entries: s.entries }),
       merge: (persisted, current) => ({ ...current, entries: sanitizeEntries((persisted as { entries?: unknown } | null)?.entries) }),

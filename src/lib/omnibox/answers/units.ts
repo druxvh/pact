@@ -1,4 +1,4 @@
-import { CATEGORIES, type Category, convert, type Unit } from '@/features/tools/lib/units';
+import { CATEGORIES, type Category, convert, parseNumber, type Unit } from '@/features/tools/lib/units';
 import type { Answer } from '@/lib/omnibox/types';
 
 type Ref = { cat: Category; unit: Unit };
@@ -129,7 +129,8 @@ function lookup(name: string): Ref[] {
   return [];
 }
 
-const PARSE = /^\s*(-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:e[-+]?\d+)?|-?\.\d+)\s*([^\d\s].*?)\s+(?:in|to|into|as|->|→|=)\s+(.+?)\s*$/i;
+/** The number is taken loosely here (digits, points and commas, an exponent) and read properly by `parseNumber`: `1,000`, `1.234,5`, `3,5`, `2e3`. */
+const PARSE = /^\s*([-+\u2212]?(?:\d[\d.,]*|[.,]\d+)(?:e[-+]?\d+)?)\s*([^\d\s].*?)\s+(?:in|to|into|as|->|→|=)\s+(.+?)\s*$/i;
 
 /** Significant digits, no float dust, grouped: 6.2137119 → "6.213712", 22.2222222 → "22.22222". */
 export function formatQuantity(n: number): string {
@@ -144,7 +145,7 @@ export function formatQuantity(n: number): string {
 export function convertAnswer(input: string): Answer | null {
   const m = PARSE.exec(input);
   if (!m) return null;
-  const value = Number((m[1] ?? '').replace(/,/g, ''));
+  const value = parseNumber(m[1] ?? '');
   if (!Number.isFinite(value)) return null;
   const from = lookup(m[2] ?? '');
   const to = lookup(m[3] ?? '');

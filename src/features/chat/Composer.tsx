@@ -7,6 +7,7 @@ import { putBlob } from '@/features/chat/idb';
 import { useChatStore } from '@/features/chat/store';
 import { type Attachment, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_LENGTH } from '@/features/chat/types';
 import { formatBytes, uid } from '@/lib/format';
+import { isImeEvent } from '@/lib/hotkeys';
 import { CHAT_IMAGE_PRESET, ImageResizeError, resizeImage } from '@/lib/imageResize';
 import { spring } from '@/lib/motion';
 import { notify } from '@/lib/toast';
@@ -184,7 +185,7 @@ export function Composer({
       limit={MAX_MESSAGE_LENGTH}
       warnWithin={500}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+        if (e.key === 'Enter' && !e.shiftKey && !isImeEvent(e.nativeEvent)) {
           e.preventDefault();
           void send();
         } else if (e.key === 'Escape' && replyId) {

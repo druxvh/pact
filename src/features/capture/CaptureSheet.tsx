@@ -9,7 +9,7 @@ import { saveCapture, useCaptureStore } from '@/features/capture/store';
 import { COLUMNS, type ColumnId, useKanbanStore } from '@/features/kanban/store';
 import { useNotesStore } from '@/features/notes/store';
 import { cn } from '@/lib/cn';
-import { MOD_KEY } from '@/lib/hotkeys';
+import { isImeEvent, MOD_KEY } from '@/lib/hotkeys';
 import { spring } from '@/lib/motion';
 
 export type Saved = Extract<SaveResult, { ok: true }>;
@@ -188,7 +188,7 @@ export function CaptureSheet({ account, variant, title, textareaRef, onDone }: P
   };
 
   const onTextKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return; // Enter confirming an IME candidate isn't "save"
+    if (isImeEvent(e.nativeEvent)) return; // Enter confirming an IME candidate isn't "save"
     const mod = e.metaKey || e.ctrlKey;
     if (e.key === 'Enter' && (mod || (kind === 'task' && !e.shiftKey && !e.altKey))) {
       e.preventDefault();

@@ -40,6 +40,33 @@ function isInteractiveTarget(t: EventTarget | null): boolean {
   return Boolean(el?.closest?.('button, a[href], summary, [role="button"], [role="tab"], [role="option"], [role="menuitem"], [role="switch"]'));
 }
 
+/** Keys that only change what the next key means (Shift for `?`, Ctrl for a combo): pressing one in the middle of `g n` must not cancel it. */
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS']);
+
+/**
+ * Is this keydown part of text being composed with an input method (Japanese, Chinese, Korean…)? Enter then *confirms the candidate*; it
+ * must not also submit the field. `isComposing` is false on the Enter that ends a composition in Safari, which reports keyCode 229 instead.
+ */
+export function isImeEvent(e: { isComposing?: boolean; keyCode?: number }): boolean {
+  return e.isComposing === true || e.keyCode === 229;
+}
+
+/**
+ * The name a hotkey binding is written with for this key press: lower-case, so `G` and `g` are the same, `' '` for Space, `'enter'`.
+ *
+ * Letters and digits follow what the key *types*, as its label says (so on Dvorak or AZERTY the key labelled G is `g`). Only when the
+ * key types something no binding can be written with — a Cyrillic, Greek, Arabic or Hebrew letter, a dead key — does it fall back to the
+ * physical key (`event.code`: KeyG, Digit1), so `g n` and `mod+k` still work on a Russian or Greek layout.
+ */
+export function keyToken(e: Pick<KeyboardEvent, 'key' | 'code'>): string {
+  const key = e.key.toLowerCase();
+  const wide = e.key.length > 1 && e.key !== 'Unidentified' && e.key !== 'Dead' && e.key !== 'Process';
+  if (wide) return key; // Enter, Escape, ArrowUp…
+  if (/^[\x20-\x7e]$/.test(e.key) || /^\p{Script=Latin}$/u.test(e.key)) return key; // typed characters, accents included
+  const physical = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(e.code);
+  return physical ? (physical[1] ?? physical[2] ?? key).toLowerCase() : key;
+}
+
 function matchesCombo(combo: string, e: KeyboardEvent): boolean {
   const parts = combo.toLowerCase().split('+');
   const key = parts[parts.length - 1] ?? '';
@@ -53,64 +80,77 @@ function matchesCombo(combo: string, e: KeyboardEvent): boolean {
   // Shift is implicit for characters like '?' — only enforce when explicitly requested.
   if (wantShift && !e.shiftKey) return false;
   // 'space' is the token for the literal Space key (a real space in `keys` means a sequence like 'g n')
-  return e.key.toLowerCase() === (key === 'space' ? ' ' : key);
+  return keyToken(e) === (key === 'space' ? ' ' : key);
+}
+
+/**
+ * Every `useHotkeys` on the page shares one listener and one "pending chord". Separate listeners could not agree about who owns a key:
+ * `g` then `n` goes to Notes (a chord of the app shell), but the Notes page's own `n` ("new note") is a listener too, and both saw the
+ * second keystroke. Here a completed chord is handled once, by whoever bound it, and the key goes no further.
+ */
+type Group = { current: readonly Binding[] };
+const groups = new Set<Group>();
+let pending: string | null = null;
+let pendingTimer: number | undefined;
+
+function clearPending(): void {
+  pending = null;
+  window.clearTimeout(pendingTimer);
+}
+
+function onKeyDown(e: KeyboardEvent): void {
+  if (isImeEvent(e) || e.repeat) return;
+  if (MODIFIER_KEYS.has(e.key)) return; // not a key of its own
+  const typing = isTypingTarget(e.target);
+  const interactive = isInteractiveTarget(e.target);
+  const live = [...groups].map((g) => g.current.filter((b) => b.enabled !== false && (!typing || b.allowInInput) && !(interactive && b.ignoreInteractive)));
+  const token = keyToken(e);
+  const plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+
+  // 1) finish a pending sequence ("g" then "n"): the chord takes the key; nothing else sees it as a key of its own
+  if (pending) {
+    const seq = `${pending} ${token}`;
+    const hit = plain ? live.flat().find((b) => b.keys.toLowerCase() === seq) : undefined;
+    clearPending();
+    if (hit) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      hit.handler(e);
+      return;
+    }
+  }
+
+  // 2) direct combos / single keys: the first match of each component's own list
+  let handled = false;
+  for (const bindings of live) {
+    const b = bindings.find((x) => !x.keys.includes(' ') && matchesCombo(x.keys, e));
+    if (!b) continue;
+    e.preventDefault();
+    b.handler(e);
+    handled = true;
+  }
+  if (handled) return;
+
+  // 3) start a sequence if any binding begins with this key
+  if (plain && live.some((bindings) => bindings.some((b) => b.keys.toLowerCase().startsWith(`${token} `)))) {
+    pending = token;
+    pendingTimer = window.setTimeout(clearPending, SEQUENCE_TIMEOUT_MS);
+  }
 }
 
 export function useHotkeys(bindings: Binding[]): void {
-  const ref = useRef(bindings);
+  const ref = useRef<readonly Binding[]>(bindings);
   ref.current = bindings;
 
   useEffect(() => {
-    let pending: string | null = null;
-    let timer: number | undefined;
-
-    const clearPending = () => {
-      pending = null;
-      window.clearTimeout(timer);
-    };
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.isComposing || e.repeat) return;
-      const typing = isTypingTarget(e.target);
-      const interactive = isInteractiveTarget(e.target);
-      const active = ref.current.filter((b) => b.enabled !== false && (!typing || b.allowInInput) && !(interactive && b.ignoreInteractive));
-
-      // 1) finish a pending sequence ("g" then "n")
-      if (pending) {
-        const seq = `${pending} ${e.key.toLowerCase()}`;
-        const hit = active.find((b) => b.keys.toLowerCase() === seq);
-        clearPending();
-        if (hit) {
-          e.preventDefault();
-          hit.handler(e);
-          return;
-        }
-      }
-
-      // 2) direct combos / single keys
-      for (const b of active) {
-        if (b.keys.includes(' ')) continue; // sequences handled below
-        if (matchesCombo(b.keys, e)) {
-          e.preventDefault();
-          b.handler(e);
-          return;
-        }
-      }
-
-      // 3) start a sequence if any binding begins with this key
-      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
-        const k = e.key.toLowerCase();
-        if (active.some((b) => b.keys.toLowerCase().startsWith(`${k} `))) {
-          pending = k;
-          timer = window.setTimeout(clearPending, SEQUENCE_TIMEOUT_MS);
-        }
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
+    if (groups.size === 0) window.addEventListener('keydown', onKeyDown);
+    groups.add(ref);
     return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.clearTimeout(timer);
+      groups.delete(ref);
+      if (groups.size === 0) {
+        window.removeEventListener('keydown', onKeyDown);
+        clearPending();
+      }
     };
   }, []);
 }

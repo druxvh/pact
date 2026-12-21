@@ -285,6 +285,14 @@ export function planImport(
   return { mode, writes, wallpaper, notes, areas, warnings };
 }
 
+/** How many notes this plan would remove from the device (they are in the notes area as it is now and not in what it will be). */
+export function notesRemoved(plan: Plan): number {
+  if (!plan.notes) return 0;
+  const idOf = (x: unknown) => (typeof x === 'object' && x !== null ? (x as { id?: unknown }).id : undefined);
+  const keep = new Set(plan.notes.next.notes.map(idOf));
+  return plan.notes.prev.notes.filter((x) => !keep.has(idOf(x))).length;
+}
+
 /** Does a plan change anything at all? (A Merge of identical data is a no-op.) */
 export function planChangesAnything(plan: Plan, localData: Record<string, string>): boolean {
   if (plan.wallpaper.action !== 'keep') return true;

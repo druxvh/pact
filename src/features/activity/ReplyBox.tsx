@@ -2,6 +2,7 @@ import { Send } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Textarea } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
 import { useNavStore } from '@/store/useNavStore';
 import { explainError } from './describe';
@@ -67,7 +68,7 @@ export function ReplyBox({
         dir="auto"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          if (e.key === 'Enter' && !isImeEvent(e.nativeEvent)) {
             e.preventDefault();
             void send();
           }

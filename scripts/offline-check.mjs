@@ -25,7 +25,9 @@ const EXT = path.resolve(flag('ext', path.join(root, '.output/chrome-mv3')));
 const SHOTS = flag('shots', '');
 const CHROME =
   process.env.CHROME ??
-  ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) => fs.existsSync(p));
+  ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((p) =>
+    fs.existsSync(p),
+  );
 if (!CHROME) throw new Error('No Chrome found: set CHROME=/path/to/chrome');
 if (!fs.existsSync(path.join(EXT, 'manifest.json'))) throw new Error(`No built extension in ${EXT} — run \`bun run build\` first`);
 
@@ -45,10 +47,33 @@ const HOST = backendHost();
 
 // ── a throw-away certificate and a stand-in backend ──────────────────────────
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pact-offline-'));
-execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-keyout', path.join(tmp, 'k.pem'), '-out', path.join(tmp, 'c.pem')], {
-  stdio: 'ignore',
-});
-const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
+execFileSync(
+  'openssl',
+  [
+    'req',
+    '-x509',
+    '-newkey',
+    'rsa:2048',
+    '-nodes',
+    '-days',
+    '1',
+    '-subj',
+    '/CN=localhost',
+    '-keyout',
+    path.join(tmp, 'k.pem'),
+    '-out',
+    path.join(tmp, 'c.pem'),
+  ],
+  {
+    stdio: 'ignore',
+  },
+);
+const CORS = {
+  'access-control-allow-origin': '*',
+  'access-control-allow-headers': '*',
+  'access-control-allow-methods': '*',
+  'access-control-expose-headers': '*',
+};
 const backend = { served: [] };
 const server = https
   .createServer({ key: fs.readFileSync(path.join(tmp, 'k.pem')), cert: fs.readFileSync(path.join(tmp, 'c.pem')) }, (req, res) => {
@@ -58,8 +83,23 @@ const server = https
       const url = new URL(req.url, 'https://x');
       backend.served.push(`${req.method} ${url.pathname}`);
       const json = (code, body) => res.writeHead(code, { ...CORS, 'content-type': 'application/json' }).end(body === undefined ? '' : JSON.stringify(body));
-      const user = { id: USER, aud: 'authenticated', role: 'authenticated', email: 'check@example.test', app_metadata: { provider: 'github' }, user_metadata: { name: 'Check' } };
-      if (url.pathname === '/auth/v1/token') return json(200, { access_token: 'a2', refresh_token: 'r2', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user });
+      const user = {
+        id: USER,
+        aud: 'authenticated',
+        role: 'authenticated',
+        email: 'check@example.test',
+        app_metadata: { provider: 'github' },
+        user_metadata: { name: 'Check' },
+      };
+      if (url.pathname === '/auth/v1/token')
+        return json(200, {
+          access_token: 'a2',
+          refresh_token: 'r2',
+          token_type: 'bearer',
+          expires_in: 3600,
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+          user,
+        });
       if (url.pathname.startsWith('/auth/')) return json(200, {});
       if (url.pathname === '/rest/v1/profiles' && req.method === 'GET') {
         const row = { id: USER, username: 'check_user', display_name: 'Check', designation: '', bio: '', onboarded: true, avatar_path: null, links: [] };
@@ -158,7 +198,8 @@ async function scenario({ name, signed, net, startOffline = false, recover = fal
         await c.send('Runtime.runIfWaitingForDebugger', {}, sessionId).catch(() => {});
       })();
     }
-    if (m.method === 'Runtime.exceptionThrown') exceptions.push((m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text ?? '').slice(0, 200));
+    if (m.method === 'Runtime.exceptionThrown')
+      exceptions.push((m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text ?? '').slice(0, 200));
     // (every request is reported to each session that watches the page: count it once)
     if (m.method === 'Network.requestWillBeSent' && HOST && m.params.request.url.includes(HOST)) requests.add(m.params.requestId);
   });

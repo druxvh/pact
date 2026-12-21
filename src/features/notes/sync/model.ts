@@ -17,7 +17,13 @@
  *                        with a fresh stamp); a note deleted here but edited elsewhere comes back with that edit.
  *   • offline → online — the same rules, applied per note when the backlog is merged.
  * Where we don't know our base (bookkeeping was reset) an unsynced deletion falls back to the old timestamp rule.
- * Timestamps are client clocks; the *decision* of who conflicts never depends on them, only who wins the note's name.
+ *
+ * Two clocks. `modified_at` is the DEVICE's clock: it only decides whose edit is later (who keeps the note's name in a
+ * conflict) and the server won't let it run more than five minutes ahead of its own. `server_modified_at` is the DATABASE's
+ * clock, strictly increasing per row: it is what a device pages by (the pull cursor) and what "have I already seen this
+ * version?" compares — so a device that uploads late, or has the wrong time, can neither hide its rows from the others nor
+ * make them ignore newer ones. (A server that hasn't had the migration yet has no such column; every rule then falls back to
+ * `modified_at`, which is exactly how this worked before.) Whether two sides conflicts never depends on a clock.
  */
 import type { Note, Notebook } from '@/features/notes/types';
 import { ME_ID } from '@/store/useUserStore';
@@ -32,9 +38,13 @@ export const RECOVERED_NOTEBOOK_ID = 'nb-recovered';
 
 export type Stamps = Record<string, string>;
 
-export type LocalOnlyReason = 'too-large' | 'rejected' | 'notebook';
+export type LocalOnlyReason = 'too-large' | 'rejected' | 'notebook' | 'quota';
+/** Which limit of the account is full: how many notes, how much text, or how many notebooks. */
+export type QuotaKind = 'notes' | 'bytes' | 'notebooks';
 export type LocalOnly = {
   reason: LocalOnlyReason;
+  /** For `reason: 'quota'` — which limit. */
+  quota?: QuotaKind;
   /** Shown to the person (SyncBadge tooltip). */
   message: string;
   /** When it was last edited here — so a later server change is detected as a conflict, not overwritten. */
@@ -54,8 +64,12 @@ export type SyncState = {
   revNotes: Stamps;
   localOnlyNotebooks: Record<string, LocalOnly>;
   localOnlyNotes: Record<string, LocalOnly>;
-  /** Newest `modified_at` seen — the cursor for incremental pulls. */
+  /** Newest `modified_at` seen on rows that carry no server stamp — the cursor for incremental pulls from a server without `server_modified_at`. */
   cursor: string | null;
+  /** Newest `server_modified_at` seen — the cursor for incremental pulls (a little of what came just before it is read again, see the engine). */
+  serverCursor: string | null;
+  /** When this device last read EVERYTHING the server has; a full read is repeated now and then as a safety net. */
+  fullAt: string | null;
 };
 
 export const emptySyncState = (owner: string | null = null): SyncState => ({
@@ -69,6 +83,8 @@ export const emptySyncState = (owner: string | null = null): SyncState => ({
   localOnlyNotebooks: {},
   localOnlyNotes: {},
   cursor: null,
+  serverCursor: null,
+  fullAt: null,
 });
 
 const cloneState = (s: SyncState): SyncState => ({
@@ -89,14 +105,22 @@ const stampsOf = (v: unknown): Stamps => {
   return out;
 };
 
+const QUOTA_KINDS: readonly string[] = ['notes', 'bytes', 'notebooks'];
+
 const localOnlyOf = (v: unknown): Record<string, LocalOnly> => {
   const out: Record<string, LocalOnly> = {};
   if (!v || typeof v !== 'object') return out;
   for (const [k, x] of Object.entries(v)) {
     const o = x as Partial<LocalOnly> | null;
     if (!o || typeof o !== 'object' || typeof o.message !== 'string' || typeof o.at !== 'string') continue;
-    const reason: LocalOnlyReason = o.reason === 'too-large' || o.reason === 'notebook' ? o.reason : 'rejected';
-    out[k] = { reason, message: o.message, at: o.at, ...(typeof o.notebookId === 'string' ? { notebookId: o.notebookId } : null) };
+    const reason: LocalOnlyReason = o.reason === 'too-large' || o.reason === 'notebook' || o.reason === 'quota' ? o.reason : 'rejected';
+    out[k] = {
+      reason,
+      message: o.message,
+      at: o.at,
+      ...(reason === 'quota' ? { quota: QUOTA_KINDS.includes(String(o.quota)) ? (o.quota as QuotaKind) : 'notes' } : null),
+      ...(typeof o.notebookId === 'string' ? { notebookId: o.notebookId } : null),
+    };
   }
   return out;
 };
@@ -116,10 +140,21 @@ export function normalizeSyncState(raw: unknown): SyncState | null {
     localOnlyNotebooks: localOnlyOf(r.localOnlyNotebooks),
     localOnlyNotes: localOnlyOf(r.localOnlyNotes),
     cursor: typeof r.cursor === 'string' ? r.cursor : null,
+    serverCursor: typeof r.serverCursor === 'string' ? r.serverCursor : null,
+    fullAt: typeof r.fullAt === 'string' ? r.fullAt : null,
   };
 }
 
-export type NotebookRow = { id: string; name: string; next_number: number; created_at: string; modified_at: string; deleted_at: string | null };
+export type NotebookRow = {
+  id: string;
+  name: string;
+  next_number: number;
+  created_at: string;
+  modified_at: string;
+  /** The database's own clock for the last write (absent from a server that hasn't had the migration). */
+  server_modified_at?: string | null;
+  deleted_at: string | null;
+};
 export type NoteRow = {
   id: string;
   notebook_id: string;
@@ -130,6 +165,7 @@ export type NoteRow = {
   created_at: string;
   updated_at: string;
   modified_at: string;
+  server_modified_at?: string | null;
   deleted_at: string | null;
 };
 
@@ -278,7 +314,7 @@ export const pendingCount = (s: SyncState) =>
 export type Local = { notebooks: Notebook[]; notes: Note[] };
 export type Remote = { notebooks: NotebookRow[]; notes: NoteRow[] };
 
-export type Quarantined = { kind: 'note' | 'notebook'; id: string; title: string; reason: LocalOnlyReason; message: string };
+export type Quarantined = { kind: 'note' | 'notebook'; id: string; title: string; reason: LocalOnlyReason; message: string; quota?: QuotaKind };
 
 export type Batch<Row> = {
   /** The new bookkeeping (anything the server can't take has moved to local-only). */
@@ -353,25 +389,42 @@ export function buildNoteBatch(local: Local, state: SyncState, ids: readonly str
   return { state: st, rows, quarantined };
 }
 
-/** Record that the server accepted `sent` — their stamp becomes the base, and the dirty mark goes unless the item changed since. */
-export function ackUpload(state: SyncState, kind: 'note' | 'notebook', sent: ReadonlyArray<readonly [string, string]>): SyncState {
+/**
+ * Record that the server accepted `sent` — their stamp becomes the base, and the dirty mark goes unless the item changed since.
+ * `versions` (id → the server's own stamp for what it stored, when the server has such a clock) is what the base becomes: the
+ * device's stamp may have been rewritten (a clock far ahead is brought back) and is never compared with another device's.
+ */
+export function ackUpload(
+  state: SyncState,
+  kind: 'note' | 'notebook',
+  sent: ReadonlyArray<readonly [string, string]>,
+  versions?: ReadonlyMap<string, string>,
+): SyncState {
   const st = cloneState(state);
   const dirty = kind === 'note' ? st.dirtyNotes : st.dirtyNotebooks;
   const rev = kind === 'note' ? st.revNotes : st.revNotebooks;
   for (const [id, stamp] of sent) {
-    rev[id] = maxStamp(rev[id] ?? null, stamp);
+    const base = versions ? versions.get(id) : stamp;
+    if (base !== undefined) rev[id] = maxStamp(rev[id] ?? null, base);
     if (dirty[id] === stamp) delete dirty[id];
   }
   return st;
 }
 
 /** Record that deletions were reported (`goneAt` is what we held per id, `stamp` what the server was given). */
-export function ackDeleted(state: SyncState, kind: 'note' | 'notebook', sent: ReadonlyArray<readonly [string, string]>, stamp: string): SyncState {
+export function ackDeleted(
+  state: SyncState,
+  kind: 'note' | 'notebook',
+  sent: ReadonlyArray<readonly [string, string]>,
+  stamp: string,
+  versions?: ReadonlyMap<string, string>,
+): SyncState {
   const st = cloneState(state);
   const gone = kind === 'note' ? st.goneNotes : st.goneNotebooks;
   const rev = kind === 'note' ? st.revNotes : st.revNotebooks;
   for (const [id, goneAt] of sent) {
-    rev[id] = maxStamp(rev[id] ?? null, stamp);
+    const base = versions ? versions.get(id) : stamp;
+    if (base !== undefined) rev[id] = maxStamp(rev[id] ?? null, base);
     if (gone[id] === goneAt) delete gone[id]; // deleted again (or restored and deleted) since → still owed
   }
   return st;
@@ -385,6 +438,61 @@ export function quarantineRejected(state: SyncState, kind: 'note' | 'notebook', 
   if (at === undefined) return st;
   (kind === 'note' ? st.localOnlyNotes : st.localOnlyNotebooks)[id] = { reason: 'rejected', message, at };
   delete dirty[id];
+  return st;
+}
+
+/**
+ * Set a note or notebook aside because the ACCOUNT is full (not because of anything about it): it stays on this device, the rest keeps
+ * syncing, and it is tried again by itself once there is room (`retryQuotaHeld`).
+ */
+export function quarantineQuota(state: SyncState, kind: 'note' | 'notebook', id: string, quota: QuotaKind, message: string): SyncState {
+  const st = cloneState(state);
+  const dirty = kind === 'note' ? st.dirtyNotes : st.dirtyNotebooks;
+  const at = dirty[id];
+  if (at === undefined) return st;
+  (kind === 'note' ? st.localOnlyNotes : st.localOnlyNotebooks)[id] = { reason: 'quota', quota, message, at };
+  delete dirty[id];
+  return st;
+}
+
+/** Anything set aside because the account was full. */
+export const hasQuotaHeld = (s: SyncState): boolean =>
+  Object.values(s.localOnlyNotes).some((o) => o.reason === 'quota') || Object.values(s.localOnlyNotebooks).some((o) => o.reason === 'quota');
+
+/** Put everything that was set aside for want of room back in the queue (with the time it was last edited, so who-is-later still holds). */
+export function retryQuotaHeld(state: SyncState): SyncState {
+  const st = cloneState(state);
+  for (const [id, o] of Object.entries(st.localOnlyNotebooks)) {
+    if (o.reason !== 'quota') continue;
+    delete st.localOnlyNotebooks[id];
+    st.dirtyNotebooks[id] = o.at;
+  }
+  for (const [id, o] of Object.entries(st.localOnlyNotes)) {
+    if (o.reason !== 'quota') continue;
+    delete st.localOnlyNotes[id];
+    st.dirtyNotes[id] = o.at;
+  }
+  return st;
+}
+
+/**
+ * What to settle when this device starts syncing, without asking the server anything:
+ *  • a version can't have been "seen" in the future (a device whose clock was wrong once could have remembered one, and would then
+ *    ignore every newer version until its own clock caught up);
+ *  • what was set aside for want of room is tried again (the person may have deleted things since);
+ *  • when only what changed will be read (`queueUnknown`): anything here the server has never been told about — not seen, not queued, not
+ *    set aside, not deleted (a note written in a tab that wasn't the one syncing, say) — is queued. A full pull used to find these;
+ *    reading everything at every start is what this replaces.
+ */
+export function settleAtStart(local: Local, state: SyncState, now: string, opts: { queueUnknown: boolean }): SyncState {
+  const st = cloneState(retryQuotaHeld(state));
+  for (const rev of [st.revNotebooks, st.revNotes]) for (const [id, stamp] of Object.entries(rev)) rev[id] = minStamp(stamp, now);
+  if (!opts.queueUnknown) return st; // (a full read is about to find these itself, in the context of what the server has)
+  for (const b of local.notebooks)
+    if (st.revNotebooks[b.id] === undefined && !st.dirtyNotebooks[b.id] && !st.goneNotebooks[b.id] && !st.localOnlyNotebooks[b.id])
+      st.dirtyNotebooks[b.id] = now;
+  for (const n of local.notes)
+    if (st.revNotes[n.id] === undefined && !st.dirtyNotes[n.id] && !st.goneNotes[n.id] && !st.localOnlyNotes[n.id]) st.dirtyNotes[n.id] = now;
   return st;
 }
 
@@ -404,14 +512,57 @@ export type MergeOptions = {
   ownWrites?: ReadonlySet<string>;
   /** Text for "(conflict copy, <this>)". Defaults to the UTC date. */
   label?: (iso: string) => string;
+  /**
+   * `false` for rows that arrive one at a time (Realtime): they are merged, but they must not move the point the next incremental read starts
+   * from — a row that is newer than rows this device has not been handed yet (it was parked, it was offline) would hide those for good.
+   * The next read starts where the last READ ended, takes these rows again, and finds them already merged.
+   */
+  advanceCursor?: boolean;
 };
 
 export type MergeResult = { local: Local; state: SyncState; changed: boolean; conflicts: Conflict[] };
 
-export const ownKey = (kind: 'note' | 'notebook', id: string, stamp: string) => `${kind}:${id}@${stamp}`;
+// ── timestamps ───────────────────────────────────────────────────────────────
 
-const newer = (a: string, b: string) => Date.parse(a) > Date.parse(b);
+const STAMP_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i;
+
+/**
+ * An instant as whole microseconds since 1970 (NaN when it can't be read), whichever way it is written. The same instant is spelled
+ * `2026-12-21T10:00:00.123Z` by JavaScript, `2026-12-21T10:00:00.123+00:00` or `…00.123456+00:00` by PostgREST (which drops trailing zeros: `.1`,
+ * or no fraction at all) and `2026-12-21 10:00:00.123+00` by Realtime — as text they never compare equal, as microseconds they do, and the
+ * server's clock needs the microseconds (two writes of one row within a millisecond are still two versions).
+ */
+export function stampMicros(s: string): number {
+  const m = STAMP_RE.exec(s.trim());
+  if (!m) return Date.parse(s) * 1000;
+  const [, y, mo, d, h, mi, se, frac = '', tz = 'Z'] = m;
+  let offset = 0;
+  if (tz.toUpperCase() !== 'Z') {
+    const digits = tz.slice(1).replace(':', '');
+    offset = (tz.startsWith('-') ? -1 : 1) * (Number(digits.slice(0, 2)) * 60 + Number(digits.slice(2, 4) || '0'));
+  }
+  const seconds = Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(se)) / 1000 - offset * 60;
+  return seconds * 1_000_000 + Number(`${frac}000000`.slice(0, 6));
+}
+
+/** Names what this device sent (`ownKey`s are compared as instants, not as text — see `stampMicros`). */
+export const ownKey = (kind: 'note' | 'notebook', id: string, stamp: string) => {
+  const t = stampMicros(stamp);
+  return `${kind}:${id}@${Number.isNaN(t) ? stamp : t}`;
+};
+
+const newer = (a: string, b: string) => stampMicros(a) > stampMicros(b);
 const maxStamp = (a: string | null, b: string): string => (a === null || newer(b, a) ? b : a);
+const minStamp = (a: string, b: string): string => (newer(a, b) ? b : a);
+
+/** The version of a row on the server: its own clock's stamp, or — from a server without one — the device's `modified_at`. */
+const versionOf = (r: { modified_at: string; server_modified_at?: string | null }): string => r.server_modified_at || r.modified_at;
+
+/** Move the pull cursor to cover `r` (the two kinds of cursor are never mixed: a row has a server stamp or it hasn't). */
+function advanceCursor(st: SyncState, r: { modified_at: string; server_modified_at?: string | null }): void {
+  if (r.server_modified_at) st.serverCursor = maxStamp(st.serverCursor, r.server_modified_at);
+  else st.cursor = maxStamp(st.cursor, r.modified_at);
+}
 
 const sameContent = (a: Note, b: Note) => a.title === b.title && a.body === b.body && a.pinned === b.pinned && a.notebookId === b.notebookId;
 const sameText = (a: Note, b: Note) => a.title === b.title && a.body === b.body;
@@ -425,7 +576,8 @@ export function conflictTitle(title: string, label: string): string {
 }
 
 /** Deterministic, so merging the same conflict twice can't create two copies. Always ≤ 64 chars. */
-export const conflictCopyId = (noteId: string, stamp: string) => `${noteId.slice(0, 40)}~c${Math.max(0, Date.parse(stamp) || 0).toString(36)}`;
+export const conflictCopyId = (noteId: string, stamp: string) =>
+  `${noteId.slice(0, 40)}~c${Math.max(0, Math.floor(stampMicros(stamp) / 1000) || 0).toString(36)}`;
 
 /**
  * Fold server rows into the local copy.
@@ -467,38 +619,55 @@ export function mergeRemote(local: Local, state: SyncState, remote: Remote, opts
     return nb.nextNumber;
   };
 
+  // The first full read from a server with its own clock: what this device remembers of each item was written down in DEVICE time (a clock
+  // that ran ahead left stamps no server version will ever be "newer" than). For items with nothing waiting to be sent, that memory is dropped
+  // — the server's copy is taken and its own stamp remembered instead; what is waiting keeps its record, so it is merged as before.
+  const rebase = opts.full && st.serverCursor === null;
+
   // — notebooks —
+  const remoteNoteIds = new Set(remote.notes.map((r) => r.id));
   for (const r of remote.notebooks) {
-    st.cursor = maxStamp(st.cursor, r.modified_at);
+    if (opts.advanceCursor !== false) advanceCursor(st, r);
+    const version = versionOf(r);
+    if (rebase && r.server_modified_at && !st.dirtyNotebooks[r.id] && !st.goneNotebooks[r.id] && !st.localOnlyNotebooks[r.id]) delete st.revNotebooks[r.id];
     const seen = st.revNotebooks[r.id];
     const gone = st.goneNotebooks[r.id];
     const dirty = st.dirtyNotebooks[r.id] ?? st.localOnlyNotebooks[r.id]?.at;
     const idx = notebooks.findIndex((b) => b.id === r.id);
 
     if (opts.ownWrites?.has(ownKey('notebook', r.id, r.modified_at))) {
-      st.revNotebooks[r.id] = maxStamp(seen ?? null, r.modified_at);
+      st.revNotebooks[r.id] = maxStamp(seen ?? null, version);
       continue;
     }
     // Already have this version — but only if we still hold the item (a wiped local copy must be restorable).
-    if (seen && idx >= 0 && !newer(r.modified_at, seen) && !gone && !dirty) continue;
+    if (seen && idx >= 0 && !newer(version, seen) && !gone && !dirty) continue;
 
     if (gone) {
       if (r.deleted_at || !newer(r.modified_at, gone)) {
-        st.revNotebooks[r.id] = r.modified_at;
+        st.revNotebooks[r.id] = version;
         continue; // our deletion wins (and is/will be reported)
       }
       delete st.goneNotebooks[r.id]; // edited elsewhere after we deleted it — bring it back
     }
     if (r.deleted_at) {
-      // Notes in here that still carry unsynced edits must survive their notebook's deletion elsewhere.
-      const keep = notes.filter((n) => n.notebookId === r.id && (st.dirtyNotes[n.id] !== undefined || st.localOnlyNotes[n.id] !== undefined));
+      // Notes in here that still carry unsynced edits must survive their notebook's deletion elsewhere — and so must notes the server has never
+      // heard of (no version seen, none in this batch, not deleted here): a guest's notes the first time they sign in to an account that deleted
+      // its default notebook on another device are not "deleted along with it", they were never part of that account.
+      const unsent = (n: Note) =>
+        st.dirtyNotes[n.id] !== undefined ||
+        st.localOnlyNotes[n.id] !== undefined ||
+        (st.revNotes[n.id] === undefined && st.goneNotes[n.id] === undefined && !remoteNoteIds.has(n.id));
+      const keep = notes.filter((n) => n.notebookId === r.id && unsent(n));
       const editedAfter = dirty !== undefined && newer(dirty, r.modified_at);
       if (idx >= 0 && (editedAfter || keep.length > 0)) {
         // we edited after it was deleted (or still hold unsynced notes in it): keep it and let it re-upload
         if (!editedAfter) st.dirtyNotebooks[r.id] = opts.now;
-        for (const n of keep) conflicts.push({ kind: 'kept-edit', noteId: n.id, title: n.title, why: 'notebook-deleted-elsewhere' });
+        for (const n of keep) {
+          conflicts.push({ kind: 'kept-edit', noteId: n.id, title: n.title, why: 'notebook-deleted-elsewhere' });
+          if (st.dirtyNotes[n.id] === undefined && st.localOnlyNotes[n.id] === undefined) st.dirtyNotes[n.id] = opts.now; // it has to be uploaded too
+        }
         notes = notes.filter((n) => n.notebookId !== r.id || keep.includes(n));
-        st.revNotebooks[r.id] = r.modified_at;
+        st.revNotebooks[r.id] = version;
         changed = changed || keep.length > 0;
         continue;
       }
@@ -510,7 +679,7 @@ export function mergeRemote(local: Local, state: SyncState, remote: Remote, opts
       }
       delete st.dirtyNotebooks[r.id];
       delete st.localOnlyNotebooks[r.id];
-      st.revNotebooks[r.id] = r.modified_at;
+      st.revNotebooks[r.id] = version;
       continue;
     }
     if (idx < 0) {
@@ -528,20 +697,22 @@ export function mergeRemote(local: Local, state: SyncState, remote: Remote, opts
         delete st.localOnlyNotebooks[r.id];
       }
     }
-    st.revNotebooks[r.id] = r.modified_at;
+    st.revNotebooks[r.id] = maxStamp(st.revNotebooks[r.id] ?? null, version);
   }
 
   // — notes —
   for (const r of remote.notes) {
-    st.cursor = maxStamp(st.cursor, r.modified_at);
+    if (opts.advanceCursor !== false) advanceCursor(st, r);
+    const version = versionOf(r);
     const id = r.id;
+    if (rebase && r.server_modified_at && !st.dirtyNotes[id] && !st.goneNotes[id] && !st.localOnlyNotes[id]) delete st.revNotes[id];
     const seen = st.revNotes[id];
     const gone = st.goneNotes[id];
     const localEdit = st.dirtyNotes[id] ?? st.localOnlyNotes[id]?.at; // when we last edited it here, if that hasn't been uploaded
     const idx = notes.findIndex((n) => n.id === id);
     const cur = idx >= 0 ? (notes[idx] as Note) : undefined;
     const see = () => {
-      st.revNotes[id] = maxStamp(st.revNotes[id] ?? null, r.modified_at);
+      st.revNotes[id] = maxStamp(st.revNotes[id] ?? null, version);
     };
 
     // Our own upload coming back (Realtime can beat the HTTP response): not somebody else's change.
@@ -551,7 +722,7 @@ export function mergeRemote(local: Local, state: SyncState, remote: Remote, opts
     }
 
     // The server holds a version we haven't seen — i.e. it changed since our base. (No base at all counts as "unseen".)
-    const unseen = seen === undefined || newer(r.modified_at, seen);
+    const unseen = seen === undefined || newer(version, seen);
     if (!unseen) {
       // An echo or an older copy. The one exception: a version we saw but no longer hold (cleared storage) comes back.
       const wiped = !r.deleted_at && !cur && !gone && localEdit === undefined;
@@ -624,7 +795,7 @@ export function mergeRemote(local: Local, state: SyncState, remote: Remote, opts
       delete st.localOnlyNotes[id];
       if (rescued && notebookId === RECOVERED_NOTEBOOK_ID) {
         st.dirtyNotes[id] = opts.now; // it moved into the recovery notebook — report that
-        st.revNotes[id] = maxStamp(st.revNotes[id] ?? null, r.modified_at);
+        st.revNotes[id] = maxStamp(st.revNotes[id] ?? null, version);
       } else see();
     };
 
@@ -675,6 +846,7 @@ export function mergeRemote(local: Local, state: SyncState, remote: Remote, opts
 
   // — a full pull: anything local the server has never heard of must be uploaded —
   if (opts.full) {
+    st.fullAt = opts.now;
     const remoteNb = new Set(remote.notebooks.map((r) => r.id));
     const remoteN = new Set(remote.notes.map((r) => r.id));
     for (const b of notebooks)

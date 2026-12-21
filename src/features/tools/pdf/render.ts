@@ -3,7 +3,7 @@
  * original bytes, so what you download is never a re-rasterised copy — with one deliberate exception: Compress →
  * Balanced / Small, which draws pages to JPEGs (`rasterizePage`) and says so.
  *
- * The *legacy* build keeps Chrome 116 working (the modern one needs newer JS features).
+ * The *legacy* build keeps Chrome 120 (our minimum) working (the modern one needs newer JS features; the legacy one still calls `Promise.withResolvers`, Chrome 119).
  */
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';

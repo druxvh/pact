@@ -4,6 +4,7 @@ import { useHomeLayoutStore } from '@/features/home/layout';
 import { splitNote } from '@/features/home/widgets/noteText';
 import { WidgetCard } from '@/features/home/widgets/WidgetCard';
 import { useNotesStore } from '@/features/notes/store';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
@@ -36,12 +37,13 @@ export function QuickNoteWidget() {
       <div className="flex flex-1 flex-col gap-2">
         <Textarea
           aria-label="Quick note"
+          dir="auto"
           placeholder="Jot something down…"
           value={draft}
           maxLength={4000}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !isImeEvent(e.nativeEvent)) {
               e.preventDefault();
               save();
             }

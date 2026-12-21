@@ -13,6 +13,8 @@ import { buildRows } from '@/features/chat/rows';
 import { DateChip, JumpToLatest, ThreadHeader, useStickToBottom } from '@/features/chat/ThreadParts';
 import { groupItems, orderedThread } from '@/features/chat/threadItems';
 import { PersonAvatar } from '@/features/nowplaying/PersonAvatar';
+import { isImeEvent } from '@/lib/hotkeys';
+import { useOnlineEpoch } from '@/lib/offlineHooks';
 import { notify } from '@/lib/toast';
 
 /** Text typed to a person and not yet sent, kept while you look at another conversation (this session only, nothing is stored). Per account. */
@@ -84,7 +86,7 @@ function PersonComposer({ personId, name }: { personId: string; name: string }) 
       hardLimit
       onKeyDown={(e) => {
         // one line of text: a line break would be flattened anyway, so Enter always sends
-        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+        if (e.key === 'Enter' && !isImeEvent(e.nativeEvent)) {
           e.preventDefault();
           void send();
         }
@@ -162,6 +164,16 @@ export function PersonThread({ personId, onBack }: { personId: string; onBack?: 
       useActivityStore.getState().setViewing(null);
     };
   }, [personId]);
+
+  // the connection came back while the conversation could not be loaded: try again without waiting for a click
+  const online = useOnlineEpoch();
+  const seenOnline = useRef(online);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new `online` epoch triggers it; the rest is read at that moment
+  useEffect(() => {
+    if (online === seenOnline.current) return;
+    seenOnline.current = online;
+    if (failed || status === 'error') load();
+  }, [online]);
 
   const loadOlder = async () => {
     if (!oldest) return;

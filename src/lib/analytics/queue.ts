@@ -12,6 +12,9 @@
  *     most 200 events, none older than 24 hours — the server stamps its own time, so a stale event would be counted on the wrong day.
  *   • The queue never holds more than 200 events, and a runaway caller is cut off at 100 events per 10 seconds.
  *   • Turning the setting off empties the queue (and the stored copy) and nothing more is queued or sent.
+ *   • Consent is asked again AT SEND TIME (`allowed`): Firefox lets a person withdraw it in about:addons while pages stay open, so a
+ *     remembered "yes" is not enough. Withdrawn → the queue is emptied and nothing is sent. (A closing page cannot await anything, so it
+ *     goes by `enabled`, which a listener keeps current.)
  *
  * Everything the outside world provides comes in through `EngineDeps`, so the timing and failure rules are tested with fake timers.
  */
@@ -48,8 +51,13 @@ export type SendResult = 'ok' | 'retry' | 'drop' | 'unavailable';
 
 export type EngineDeps = {
   now: () => number;
-  /** Is counting on? (The setting, and a backend to count in.) Asked for every event and every send. */
+  /** Is counting on? (The setting, the notice, a backend to count in.) Asked for every event and every send. */
   enabled: () => boolean;
+  /**
+   * Asked again right before each request (never when the page is closing: nothing can be awaited then). `false` — or a rejection, which counts as no —
+   * empties the queue and sends nothing. Default: always allowed.
+   */
+  allowed?: () => Promise<boolean>;
   identity: Identity;
   environment: () => Environment;
   send: (events: WireEvent[]) => Promise<SendResult>;
@@ -219,6 +227,18 @@ export function createAnalytics(deps: EngineDeps): Analytics {
       if (!deps.online() || (closing && !deps.ready())) {
         if (closing) handOver();
         return;
+      }
+      if (!closing && deps.allowed) {
+        let ok = false;
+        try {
+          ok = await deps.allowed();
+        } catch {
+          /* fail closed: an unreadable answer is "not allowed" */
+        }
+        if (!ok || !deps.enabled()) {
+          clear(); // withdrawn while this page stayed open: forget what was waiting too
+          return;
+        }
       }
       const id = closing ? deps.identity.peekInstallId() : await deps.identity.installId();
       if (!id) {
