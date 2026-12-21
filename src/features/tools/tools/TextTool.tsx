@@ -70,6 +70,7 @@ export function TextTool() {
           autoFocus
           placeholder="Paste or type text here…"
           aria-label="Text"
+          dir="auto"
           className="min-h-48 pr-24 font-mono text-[13px]"
         />
         <div className="absolute right-2 top-2 flex items-center gap-0.5">

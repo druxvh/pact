@@ -25,7 +25,7 @@ import { decodePng, encodeIndexed, encodeRgba } from './png.ts';
 /** Pixel classes in a plate PNG. */
 export const PLATE_CLASSES = { empty: 0, lit: 1, shade: 2, edge: 3 } as const;
 
-const OUT_DIR = resolve(import.meta.dir, '../../src/features/stylewall/plates');
+const OUT_DIR = resolve(import.meta.dirname, '../../src/features/stylewall/plates');
 const argv = process.argv.slice(2);
 const arg = (name: string): string | undefined => {
   const i = argv.indexOf(name);
@@ -33,7 +33,7 @@ const arg = (name: string): string | undefined => {
 };
 const previewDir = arg('--preview');
 const only = arg('--only');
-const marcusPath = resolve(arg('--marcus') ?? resolve(import.meta.dir, '../../src/features/ultramarine/assets/marcus-bust.png'));
+const marcusPath = resolve(arg('--marcus') ?? resolve(import.meta.dirname, '../../src/features/ultramarine/assets/marcus-bust.png'));
 const darg = arg('--dore');
 const uarg = arg('--durer');
 const darePath = darg ? resolve(darg) : null;
@@ -102,7 +102,7 @@ function upscale(f: Field, K: number): Field {
   return { w, h, v: out };
 }
 
-const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
 // ───────────────────────── Marcus ─────────────────────────
 
@@ -136,7 +136,7 @@ function marcusPlate(): Plate {
   const hi = vals[Math.floor(vals.length * 0.985)] as number;
   for (let i = 0; i < sw * sh; i++) {
     const t = clamp01(((adj[i] as number) - lo) / (hi - lo));
-    adj[i] = t * 0.4 + (t * t * (3 - 2 * t)) * 0.6; // a gentle S-curve: deeper shadows, cleaner lights
+    adj[i] = t * 0.4 + t * t * (3 - 2 * t) * 0.6; // a gentle S-curve: deeper shadows, cleaner lights
   }
 
   const K = 3;
@@ -182,7 +182,6 @@ function marcusPlate(): Plate {
   return { w, h, classes };
 }
 
-
 // ───────────────────────── JPEG sources: Doré and Dürer ─────────────────────────
 
 type Gray = { w: number; h: number; g: Float32Array };
@@ -194,7 +193,8 @@ function loadGray(path: string): Gray {
   const g = new Float32Array(d.width * d.height);
   for (let i = 0; i < g.length; i++) {
     const o = i * ch;
-    g[i] = ch >= 3 ? (0.2126 * (d.data[o] as number) + 0.7152 * (d.data[o + 1] as number) + 0.0722 * (d.data[o + 2] as number)) / 255 : (d.data[o] as number) / 255;
+    g[i] =
+      ch >= 3 ? (0.2126 * (d.data[o] as number) + 0.7152 * (d.data[o + 1] as number) + 0.0722 * (d.data[o + 2] as number)) / 255 : (d.data[o] as number) / 255;
   }
   return { w: d.width, h: d.height, g };
 }
@@ -392,4 +392,5 @@ function preview(id: string, plate: Plate) {
 const jobs: Array<[string, () => Plate]> = [['marcus', marcusPlate]];
 if (darePath) jobs.push(['rose', darePlate]);
 if (durerPath) jobs.push(['melencolia', durerPlate]);
-for (const [id, build] of jobs) if (!only || only === id || (only === 'dore' && id === 'rose') || (only === 'durer' && id === 'melencolia')) writePlate(id, build());
+for (const [id, build] of jobs)
+  if (!only || only === id || (only === 'dore' && id === 'rose') || (only === 'durer' && id === 'melencolia')) writePlate(id, build());

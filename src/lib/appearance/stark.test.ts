@@ -620,7 +620,9 @@ describe('Stark CSS rules', () => {
     expect(RULES.some((r) => r.selector.includes('[data-empty-icon]') && r.decls.includes('animation: none'))).toBe(true);
     expect(RULES.some((r) => r.selector.endsWith('.animate-shimmer') && r.decls.includes('animation: none'))).toBe(true);
     expect(read('../../styles/globals.css')).toContain('prefers-reduced-motion: reduce');
-    expect(read('../../app/AppShell.tsx')).toContain('dataset.motion');
+    // the shell hands the setting to `applyMotionPreference`, which is what writes <html data-motion> (and silences Motion)
+    expect(read('../../app/AppShell.tsx')).toContain('applyMotionPreference(');
+    expect(read('../../lib/motion.ts')).toContain('dataset.motion');
     // no transition is added by this style, and nothing is fixed or filtered page-wide
     expect(RULES.filter((r) => r.decls.some((d) => /^transition/.test(d)))).toHaveLength(0);
     expect(RULES.filter((r) => r.decls.some((d) => /^position:\s*fixed/.test(d)))).toHaveLength(0);

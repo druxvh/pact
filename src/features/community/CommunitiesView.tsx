@@ -8,6 +8,7 @@ import { useNavStore } from '@/store/useNavStore';
 import { ChannelPanel } from './ChannelPanel';
 import { CommunityIcon } from './CommunityIcon';
 import { CreateOrJoinDialog, InviteDialog, SettingsDialog } from './Dialogs';
+import { LoadError } from './LoadError';
 import { MembersPanel } from './MembersPanel';
 import { MessagePane } from './MessagePane';
 import { communityLinkFromSub } from './notifications';
@@ -21,7 +22,7 @@ export const inviteCodeFromSub = (sub: string | null) => (sub?.startsWith('join:
 
 export function CommunitiesView() {
   const ready = useCommunityStore((s) => s.ready);
-  const error = useCommunityStore((s) => s.error);
+  const loadFailure = useCommunityStore((s) => s.loadFailure);
   const communities = useCommunityStore((s) => s.communities);
   const activeId = useCommunityStore((s) => s.activeId);
   const select = useCommunityStore((s) => s.select);
@@ -47,13 +48,17 @@ export function CommunitiesView() {
     const link = communityLinkFromSub(useNavStore.getState().sub);
     if (!link) return;
     go('chat', null, { replace: true });
-    const store = useCommunityStore.getState();
-    if (!store.communities.some((c) => c.id === link.communityId)) await store.refreshCommunities();
-    if (!useCommunityStore.getState().communities.some((c) => c.id === link.communityId)) return; // no longer a member
-    if (useCommunityStore.getState().activeId !== link.communityId) await useCommunityStore.getState().select(link.communityId);
-    if (useCommunityStore.getState().channels[link.communityId]?.some((c) => c.id === link.channelId))
-      await useCommunityStore.getState().selectChannel(link.channelId);
-    setMobileChannel(true);
+    try {
+      const store = useCommunityStore.getState();
+      if (!store.communities.some((c) => c.id === link.communityId)) await store.refreshCommunities();
+      if (!useCommunityStore.getState().communities.some((c) => c.id === link.communityId)) return; // no longer a member
+      if (useCommunityStore.getState().activeId !== link.communityId) await useCommunityStore.getState().select(link.communityId);
+      if (useCommunityStore.getState().channels[link.communityId]?.some((c) => c.id === link.channelId))
+        await useCommunityStore.getState().selectChannel(link.channelId);
+      setMobileChannel(true);
+    } catch {
+      // offline, or the list could not be read: the view says so itself (and tries again when it can); a link that can't open is not an error to report
+    }
   }, [go]);
   useEffect(() => {
     void useCommunityStore
@@ -81,9 +86,12 @@ export function CommunitiesView() {
     go('chat', null, { replace: true });
   }, [sub, go]);
 
+  /** Try the failed load again (the store also does it by itself when the connection or the tab comes back), then follow a notification link. */
+  const retry = useCallback(() => void useCommunityStore.getState().retryLoad().then(openLink), [openLink]);
+
   const active = communities.find((c) => c.id === activeId) ?? null;
 
-  if (!ready && !error) {
+  if (!ready && !loadFailure) {
     return (
       <div className="grid min-w-0 flex-1 place-items-center" role="status" aria-label="Loading communities">
         <span className="text-sm text-muted-foreground">Loading…</span>
@@ -108,6 +116,11 @@ export function CommunitiesView() {
     </>
   );
 
+  // The list itself could not be loaded: say so (never "find your people" — they may well have some) and offer to try again.
+  if (communities.length === 0 && loadFailure?.scope === 'communities') {
+    return <LoadError className="min-w-0 flex-1" title="Couldn’t load your communities" message={loadFailure.message} offline={offline} onRetry={retry} />;
+  }
+
   if (communities.length === 0) {
     return (
       <div className="grid min-w-0 flex-1 place-items-center p-6">
@@ -115,9 +128,9 @@ export function CommunitiesView() {
           icon={Users}
           title={offline ? 'You’re offline' : 'Find your people'}
           description={
-            (offline ? 'Your communities load again as soon as you’re back online.' : null) ??
-            error ??
-            'Communities are private groups you join with an invite — share memes, GIFs and links, reply to each other, and keep it friendly with moderators.'
+            offline
+              ? 'Your communities load again as soon as you’re back online.'
+              : 'Communities are private groups you join with an invite — share memes, GIFs and links, reply to each other, and keep it friendly with moderators.'
           }
           action={
             offline ? undefined : (

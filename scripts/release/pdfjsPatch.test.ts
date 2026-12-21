@@ -33,7 +33,11 @@ describe('plugin', () => {
 
   it('rewrites the worker asset Vite copies verbatim', () => {
     const bundle = {
-      'assets/pdf.worker.min-abc.mjs': { type: 'asset', fileName: 'assets/pdf.worker.min-abc.mjs', source: new TextEncoder().encode('a||Function("return this")()') },
+      'assets/pdf.worker.min-abc.mjs': {
+        type: 'asset',
+        fileName: 'assets/pdf.worker.min-abc.mjs',
+        source: new TextEncoder().encode('a||Function("return this")()'),
+      },
       'assets/other.mjs': { type: 'asset', fileName: 'assets/other.mjs', source: 'Function("return this")()' },
     };
     plugin.generateBundle({}, bundle);

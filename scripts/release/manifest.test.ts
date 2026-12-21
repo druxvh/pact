@@ -1,8 +1,12 @@
 // @vitest-environment node
+
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   CHROMIUM_PERMISSIONS,
   DATA_COLLECTION,
+  DESCRIPTION,
   FIREFOX_PERMISSIONS,
   GECKO_ANDROID_STRICT_MIN_VERSION,
   GECKO_ID_PLACEHOLDER,
@@ -10,9 +14,51 @@ import {
   geckoSettings,
   homepageUrl,
   isPlaceholderGeckoId,
+  MIN_CHROME_VERSION,
   permissionsFor,
   placeholderWarning,
 } from './manifest';
+
+const ROOT = resolve(import.meta.dirname, '../..');
+const read = (path: string): string => readFileSync(resolve(ROOT, path), 'utf8');
+
+describe('minimum Chrome version', () => {
+  it('is at least 120: the bundled pdf.js (legacy build) calls Promise.withResolvers, which Chrome added in 119', () => {
+    expect(Number(MIN_CHROME_VERSION)).toBeGreaterThanOrEqual(120);
+    const pdf = resolve(ROOT, 'node_modules/pdfjs-dist/legacy/build/pdf.mjs');
+    // (no node_modules in some environments: the number above is still held)
+    if (existsSync(pdf)) expect(readFileSync(pdf, 'utf8')).toMatch(/Promise\.withResolvers\(\)/);
+  });
+
+  it('every place that quotes the minimum agrees with it', () => {
+    expect(read('README.md')).toContain(`Chrome ${MIN_CHROME_VERSION}+`);
+    expect(read('BUILD.md')).toContain(`\`minimum_chrome_version\` ${MIN_CHROME_VERSION}`);
+    expect(read('wxt.config.ts')).toContain('minimum_chrome_version: MIN_CHROME_VERSION');
+    expect(read('src/lib/browserSupport.ts')).not.toMatch(/\b11[0-9]\b/); // the capability table holds no version number of its own
+  });
+});
+
+describe('the manifest description', () => {
+  it('fits the Chrome Web Store limit and does not mention chat or overclaim', () => {
+    expect(DESCRIPTION.length).toBeGreaterThan(60);
+    expect(DESCRIPTION.length).toBeLessThanOrEqual(132);
+    expect(DESCRIPTION).not.toMatch(/\bchat\b|friends online|best|#1|fastest|end-to-end/i);
+    expect(DESCRIPTION).toMatch(/communities/i);
+    expect(DESCRIPTION).toMatch(/optional/i);
+  });
+
+  it('is the very sentence docs/STORE_LISTING.md pastes as the summary', () => {
+    const listing = read('docs/STORE_LISTING.md');
+    const summary = /Summary[^\n]*\n\n```\n([^\n]+)\n```/.exec(listing)?.[1];
+    expect(summary).toBe(DESCRIPTION);
+  });
+
+  it('wxt.config.ts uses the constant, not a copy of the text', () => {
+    const config = read('wxt.config.ts');
+    expect(config).toContain('description: DESCRIPTION');
+    expect(config).not.toMatch(/description:\s*'A (fun|new) tab/);
+  });
+});
 
 describe('permissionsFor', () => {
   it('Chromium keeps the full audited list', () => {

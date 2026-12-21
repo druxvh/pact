@@ -35,6 +35,7 @@ import { createErrorReporter, installErrorReporting } from './errors';
 import { type EventProps, focusBucket } from './events';
 import { consumeExtensionNote } from './extEvents';
 import { track } from './index';
+import { usageNoticeSeen, useUsageNoticeStore } from './noticeState';
 import type { Analytics } from './queue';
 
 type Emit = Analytics['track'];
@@ -242,7 +243,20 @@ export function startInstrumentation(deps: InstrumentDeps = {}): () => void {
   stops.push(installErrorReporting(createErrorReporter(emit), win));
 
   // ── the extension's own install / update ──
-  if (deps.extensionNote !== false) void consumeExtensionNote((name) => emit(name));
+  // (Counting only starts once the first-run notice has been shown — ./notice.ts — so on a brand-new install the note is kept until then:
+  // consuming it earlier would delete it and the count with it. A test that injects its own `emit` has no notice to wait for.)
+  if (deps.extensionNote !== false) {
+    const consume = () => void consumeExtensionNote((name) => emit(name));
+    if (deps.emit || usageNoticeSeen()) consume();
+    else {
+      const stop = useUsageNoticeStore.subscribe((s) => {
+        if (s.seenAt <= 0) return;
+        stop();
+        consume();
+      });
+      stops.push(stop);
+    }
+  }
 
   return () => {
     for (const stop of stops.splice(0)) stop();

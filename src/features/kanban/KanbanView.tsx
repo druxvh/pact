@@ -10,6 +10,7 @@ import { TaskDialog, type TaskDialogTarget } from '@/features/kanban/TaskDialog'
 import { useHotkeys } from '@/lib/hotkeys';
 import { spring } from '@/lib/motion';
 import { notify } from '@/lib/toast';
+import { useDayKey } from '@/lib/useDayKey';
 import { membersOf } from '@/store/members';
 import { useUiStore } from '@/store/useUiStore';
 import { ME_ID, useUserStore } from '@/store/useUserStore';
@@ -38,6 +39,7 @@ export function KanbanView() {
   const [inviteFor, setInviteFor] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<Scope>('all');
+  useDayKey(); // the due chips ("Today", "Overdue") are worked out from the clock: this re-renders them when midnight passes
 
   const board = boards.find((b) => b.id === activeBoardId) ?? boards[0];
   const boardTasks = useMemo(() => tasks.filter((t) => t.boardId === board?.id), [tasks, board?.id]);

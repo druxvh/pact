@@ -1,10 +1,12 @@
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'wxt';
 import {
+  DESCRIPTION,
   GECKO_ID_PLACEHOLDER,
   geckoSettings,
   homepageUrl,
   MIN_CHROME_VERSION,
+  PINNED_EXTENSION_KEY,
   permissionsFor,
   placeholderWarning,
   YOUTUBE_MATCH,
@@ -22,10 +24,7 @@ import { MUSIC_MATCH_PATTERNS } from './src/features/nowplaying/sources';
 // Two kinds of build, see BUILD.md:  STORE  (`bun run zip`, `zip:firefox`, `zip:edge`: no `key` — the store assigns the ID and
 // rejects/ignores a `key`)  and  MANUAL  (`bun run zip:manual`: WITH this key, so a hand-installed beta keeps the ID the sign-in
 // redirect expects). Firefox never gets a `key` (its add-on ID is `browser_specific_settings.gecko.id`).
-const EXTENSION_KEY = process.env.WXT_OMIT_KEY
-  ? undefined
-  : process.env.WXT_EXTENSION_KEY?.trim() ||
-    'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4/x6PMiVL9x/qwdvMDnr65dwZ20f0uU4IPKauIex/pHrJ/k0DXTSjVxW1UNCNLNoRCsidF90a/15KhS1k9t7x50JKdN285jBBgFzscdTNG5K+IZABaA5a5Mjj8FOJ7enP5ovxhVLdii7XlTWDpEKZ9nPmyux3F8nsgAK3JZOEDhBYnJHRDQwilCk88svoRNI/5mUC69tq32slLp8820Q30NVgQK0v97mRQ9mct8HQPhuRtl5UgSDhqY9IpF+oVFhzIiRRJiC15m3g2b/w/an4KOLZu7DRc4gnaM2i5x4GS0oqF4kmYEk3/uF4PHghUn4sKYnXjgIC6JdgUsgze8PSQIDAQAB';
+const EXTENSION_KEY = process.env.WXT_OMIT_KEY ? undefined : process.env.WXT_EXTENSION_KEY?.trim() || PINNED_EXTENSION_KEY;
 
 export default defineConfig({
   // All source lives in src/. WXT provides the `@/` and `~/` aliases → src/ out of the box.
@@ -39,10 +38,12 @@ export default defineConfig({
       name: 'pact',
       // The key is Chromium's; Firefox ignores/warns on it, and store uploads must not carry one.
       ...(EXTENSION_KEY && !firefox ? { key: EXTENSION_KEY } : null),
-      description: 'A fun, fast new tab: search, notes, kanban, focus timer, tiny tools, chat — and watch YouTube in sync with friends.',
+      // One string, shared with docs/STORE_LISTING.md (a test holds them together): see scripts/release/manifest.ts.
+      description: DESCRIPTION,
       // TODO(owner): set WXT_HOMEPAGE_URL (https) to the extension's public page; omitted until then, never invented.
       ...(homepage ? { homepage_url: homepage } : null),
-      // 116: `runtime.getContexts` (offscreen host lookup) and WebSocket-aware service-worker lifetime. Chromium only.
+      // 120: pdf.js (legacy build) needs `Promise.withResolvers` (Chrome 119); `runtime.getContexts` (offscreen host lookup) needs 116. Chromium only.
+      // The reasoning is in scripts/release/manifest.ts, where the number lives.
       ...(firefox ? null : { minimum_chrome_version: MIN_CHROME_VERSION }),
       // Firefox: the add-on id (AMO needs one to sign an MV3-or-MV2 listing), the oldest version with the data-collection consent
       // system, and what leaves the browser — see scripts/release/manifest.ts. WXT_GECKO_ID overrides the placeholder id.
@@ -117,7 +118,23 @@ export default defineConfig({
       'scripts/**',
     ],
     // WXT already drops node_modules, .output, *.test.ts and __tests__. Dev-only pages and fixtures are not part of the extension.
-    excludeSources: ['src/dev/**', 'src/test/**', '**/__fixtures__/**', '**/.DS_Store', '**/.env', '**/.env.local', '**/.env.*.local', '**/*.pem', '**/*.map'],
+    excludeSources: [
+      'src/dev/**',
+      'src/test/**',
+      '**/__fixtures__/**',
+      '.internal/**',
+      '**/.DS_Store',
+      '**/.env',
+      '**/.env.local',
+      '**/.env.*.local',
+      '**/.env.production',
+      '**/.env.development',
+      '**/.env.staging',
+      '**/.env.test',
+      '**/*.pem',
+      '**/*.key',
+      '**/*.map',
+    ],
   },
   hooks: {
     'build:manifestGenerated': (wxt, manifest) => {

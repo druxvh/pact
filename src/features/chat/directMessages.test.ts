@@ -3,7 +3,7 @@
  * conversation drawn with the same header, bubbles and message box as every other chat — nothing centred in the middle of the thread.
  */
 import { createElement, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setActivityApiForTesting, useActivityStore } from '@/features/activity/hooks';
 import { MemoryActivityServer } from '@/features/activity/memoryApi';
 import { usePeopleStore } from '@/features/activity/people';
@@ -13,6 +13,7 @@ import { setCommunityApiForTesting } from '@/features/community/useCommunityStor
 import { setNowPlayingApiForTesting } from '@/features/nowplaying/hooks';
 import { MemoryNowPlayingServer } from '@/features/nowplaying/memoryApi';
 import type { Track } from '@/features/nowplaying/track';
+import { connectivity } from '@/lib/offline';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
 import { ME_ID } from '@/store/useUserStore';
@@ -604,6 +605,43 @@ describe('a real person’s conversation', () => {
     await wait(300);
     expect(c.textContent).toContain('hello again');
     expect(c.textContent).not.toContain('Couldn’t load this conversation');
+  });
+
+  it('tries again by itself when the connection is back, without a click', async () => {
+    const real = server.api(ME);
+    let fail = true;
+    setActivityApiForTesting({ ...real, messages: (o) => (fail ? Promise.reject(new Error('offline')) : real.messages(o)) });
+    const c = await show(createElement(PersonThread, { personId: MAYA }));
+    await wait(200);
+    expect(c.textContent).toContain('Couldn’t load this conversation');
+    fail = false;
+    seed(msg(MAYA, ME, 'reply', 5 * M, 'sent while you were offline'));
+    await run(async () => {
+      connectivity.markUnreachable();
+      window.dispatchEvent(new Event('online'));
+    });
+    await wait(300);
+    expect(c.textContent).toContain('sent while you were offline');
+    expect(c.textContent).not.toContain('Couldn’t load this conversation');
+    connectivity.reset();
+  });
+
+  it('a conversation that loaded is not read again when the connection comes back', async () => {
+    seed(msg(MAYA, ME, 'reply', 5 * M, 'hello'));
+    const real = server.api(ME);
+    const reads = vi.fn(real.messages);
+    setActivityApiForTesting({ ...real, messages: reads });
+    await useActivityStore.getState().loadMessages();
+    await show(createElement(PersonThread, { personId: MAYA }));
+    await wait(300);
+    const before = reads.mock.calls.length;
+    await run(async () => {
+      connectivity.markUnreachable();
+      window.dispatchEvent(new Event('online'));
+    });
+    await wait(300);
+    expect(reads.mock.calls.length).toBe(before);
+    connectivity.reset();
   });
 
   it('with an old server (the migration missing) it says that, calmly', async () => {

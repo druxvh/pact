@@ -114,6 +114,7 @@ describe('the policy text', () => {
     expect(section.length).toBeGreaterThan(2500);
     for (const phrase of [
       'on by default',
+      'nothing is counted or sent before that notice has been shown',
       'What is counted',
       'What is never counted',
       'anything you write or type',
@@ -151,7 +152,7 @@ describe('the policy text', () => {
     const settingsRow = readFileSync(resolve(root, 'src/features/settings/AnalyticsRow.tsx'), 'utf8');
     expect(settingsRow).toContain('Anonymous usage statistics');
     const notice = readFileSync(resolve(root, 'src/lib/analytics/AnalyticsNotice.tsx'), 'utf8');
-    expect(notice).toContain('pact counts anonymous usage (no content, no IP).');
+    expect(notice).toContain('pact counts anonymous usage (no content; no IP address is stored).');
     expect(notice).toContain('Settings → Your data');
     // nothing in the catalog could hold text a person wrote: every key is one the policy's "never counted" list rules out
     for (const name of EVENT_NAMES)

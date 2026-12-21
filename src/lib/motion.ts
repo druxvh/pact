@@ -1,4 +1,5 @@
-import type { Transition, Variants } from 'motion/react';
+import { MotionGlobalConfig, type Transition, type Variants } from 'motion/react';
+import type { MotionPreference } from '@/store/useSettingsStore';
 
 /** Shared easing curves (mirror the CSS `--ease-*` tokens). */
 export const ease = {
@@ -57,3 +58,28 @@ export const pressable = {
   whileTap: { scale: 0.985 },
   transition: spring.snappy,
 } as const;
+
+/* ───────────── Settings → Animations ───────────── */
+
+/**
+ * Is motion off? "Reduced" always; "System" when the OS asks for less motion; "Full" never — the person chose it, over the OS.
+ * (The same rule as the stylesheet's: `html[data-motion='reduced']`, and `prefers-reduced-motion` unless `data-motion='full'`.)
+ */
+export const isMotionOff = (pref: MotionPreference, osReduced: boolean): boolean => pref === 'reduced' || (pref === 'system' && osReduced);
+
+/** The setting as Motion's `<MotionConfig reducedMotion>` takes it. */
+export const motionConfigValue = (pref: MotionPreference): 'user' | 'always' | 'never' =>
+  pref === 'system' ? 'user' : pref === 'reduced' ? 'always' : 'never';
+
+/**
+ * Puts the setting where the parts that are not React state can read it: `<html data-motion>` (the stylesheets stop their keyframes and
+ * transitions by it, see globals.css) and Motion's global switch. Motion's own "reduced" mode only drops transforms and layout moves — a
+ * spring on opacity or colour would still play — so with motion off every Motion animation is skipped: it jumps to its end state. That
+ * keeps state changes (a panel opening, a row leaving) instant rather than animated, and nothing is left looping.
+ */
+export function applyMotionPreference(pref: MotionPreference, osReduced: boolean, root: HTMLElement = document.documentElement): boolean {
+  const off = isMotionOff(pref, osReduced);
+  root.dataset.motion = pref;
+  MotionGlobalConfig.skipAnimations = off;
+  return off;
+}

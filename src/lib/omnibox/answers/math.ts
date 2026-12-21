@@ -5,7 +5,6 @@ const FUNCTION_WORDS = /\b(sqrt|cbrt|sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|l
 const NUM = String.raw`(\d+(?:\.\d+)?|\.\d+)`;
 const PERCENT_OF = new RegExp(String.raw`^(?:what\s+is\s+|what's\s+)?${NUM}\s*%\s*of\s+(.+)$`, 'i');
 const PERCENT_OFF = new RegExp(String.raw`^${NUM}\s*%\s*off\s+(.+)$`, 'i');
-const PERCENT_ADD = new RegExp(String.raw`^(.+?)\s*([+-])\s*${NUM}\s*%$`);
 // Things that merely look like arithmetic: 2026-12-25, 10-10-2020, 555-1234.
 const LOOKS_LIKE_DATE_OR_ID = /^\d{1,4}([-/.])\d{1,4}(\1\d{1,4})?$/;
 const PLAIN_NUMBER = /^[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?$/i;
@@ -19,7 +18,8 @@ const num = (s: string | undefined): number => Number.parseFloat(s ?? '');
 
 /**
  * Bare maths (`12*(3+4)/2`, `sqrt(144)`), `= …` and the percentage phrasings people actually type:
- * `15% of 240`, `20% off 80`, `240 + 15%` (which means 240 × 1.15, not 240.15).
+ * `15% of 240`, `20% off 80`. `240 + 15%` (which means 240 × 1.15, not 240.15) is the calculator's own rule, so this box and the Calculator tool
+ * give the same answer: both run `evaluate()`.
  * Returns null for anything that isn't clearly a calculation, so ordinary searches are never hijacked.
  */
 export function mathAnswer(input: string): Answer | null {
@@ -40,12 +40,6 @@ export function mathAnswer(input: string): Answer | null {
     const base = evaluate(off[2] ?? '');
     return base.ok ? answer(input.trim(), base.value * (1 - num(off[1]) / 100)) : null;
   }
-  const add = PERCENT_ADD.exec(text);
-  if (add && !/[%]/.test(add[1] ?? '')) {
-    const base = evaluate(add[1] ?? '');
-    if (base.ok) return answer(input.trim(), base.value * (1 + (add[2] === '-' ? -1 : 1) * (num(add[3]) / 100)));
-  }
-
   if (!forced) {
     if (!/\d/.test(text)) return null;
     if (PLAIN_NUMBER.test(text) || LOOKS_LIKE_DATE_OR_ID.test(text)) return null;

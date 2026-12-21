@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import type { FriendRequest, Person } from '@/types/user';
 
 /** The signed-in (local) user's id. Stable so existing persisted data keeps working. */
@@ -124,6 +125,7 @@ export const useUserStore = create<UserState>()(
     {
       name: 'pact-user',
       version: 4,
+      storage: safeJSONStorage(),
       migrate: (persisted) => {
         // Older versions shipped a seeded "You" profile, a static teammate list, a dead `messages` array and
         // "spaces" (replaced by notebooks/boards/group chats). Rebuilding the object here drops all of that.

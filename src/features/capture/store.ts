@@ -6,6 +6,7 @@
  * share localStorage, so an open pact tab picks the change up (`syncAcrossTabs`) and its notes-sync engine uploads it; with
  * no pact tab open, the next tab's first full pull sees a note the server has never heard of and uploads that.
  */
+
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import {
@@ -26,6 +27,7 @@ import type { Note } from '@/features/notes/types';
 import { track } from '@/lib/analytics';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 type CaptureState = CaptureTarget & {
   /** Last kind used — the sheet opens on it. */
@@ -57,6 +59,7 @@ export const useCaptureStore = create<CaptureState>()(
     }),
     {
       name: CAPTURE_KEY,
+      storage: safeJSONStorage(),
       version: 1,
       // Whatever is in storage (older build, hand edit, another account's leftovers) is coerced, never trusted.
       merge: (persisted, current) => {

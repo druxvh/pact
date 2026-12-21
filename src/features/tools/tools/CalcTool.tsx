@@ -5,6 +5,7 @@ import { Button, Segmented } from '@/components/ui';
 import { type AngleMode, evaluate, formatResult, plainResult } from '@/features/tools/lib/calc';
 import { CopyButton } from '@/features/tools/ui';
 import { cn } from '@/lib/cn';
+import { isImeEvent } from '@/lib/hotkeys';
 import { spring } from '@/lib/motion';
 
 type Key = { label: string; insert?: string; action?: 'clear' | 'back' | 'equals'; tone?: 'op' | 'accent' | 'fn' };
@@ -109,6 +110,7 @@ export function CalcTool() {
             value={expr}
             onChange={(e) => setExpr(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeEvent(e.nativeEvent)) return;
               if (e.key === 'Enter') {
                 e.preventDefault();
                 commit();

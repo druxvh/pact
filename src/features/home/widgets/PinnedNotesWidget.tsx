@@ -38,10 +38,16 @@ export function PinnedNotesWidget() {
             <li key={n.id}>
               <button type="button" onClick={() => open(n)} className="block w-full rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/60">
                 <span className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-[13px] font-medium">{n.title.trim() || 'Untitled'}</span>
+                  <span dir="auto" className="truncate text-[13px] font-medium">
+                    {n.title.trim() || 'Untitled'}
+                  </span>
                   <span className="shrink-0 text-[11px] text-subtle-foreground">{relativeTime(n.updatedAt)}</span>
                 </span>
-                {preview(n.body) && <span className="mt-0.5 block truncate text-xs text-muted-foreground">{preview(n.body)}</span>}
+                {preview(n.body) && (
+                  <span dir="auto" className="mt-0.5 block truncate text-xs text-muted-foreground">
+                    {preview(n.body)}
+                  </span>
+                )}
               </button>
             </li>
           ))}

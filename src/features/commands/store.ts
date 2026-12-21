@@ -16,6 +16,7 @@ import { uid } from '@/lib/format';
 import { setCustomBangs } from '@/lib/omnibox/bangs';
 import { useOmniStore } from '@/lib/omnibox/store';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export const COMMANDS_KEY = 'pact-commands';
 
@@ -91,6 +92,7 @@ export const useCommandsStore = create<CommandsState>()(
     }),
     {
       name: COMMANDS_KEY,
+      storage: safeJSONStorage(),
       version: 1,
       partialize: (s) => ({ items: s.items }),
       migrate: (persisted, version) => migrateCommands(persisted, version),

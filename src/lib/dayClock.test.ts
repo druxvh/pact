@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { DAY_SQUARES, dayState, formatLeft } from './dayClock';
+import { createElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type Mounted, mount, run } from '@/test/render';
+import { DAY_SQUARES, dayKey, dayState, formatLeft, msUntilMidnight, watchDay } from './dayClock';
+import { useDayKey } from './useDayKey';
 
 const at = (h: number, m = 0, s = 0) => new Date(2026, 10, 19, h, m, s);
 
@@ -83,5 +86,122 @@ describe('formatLeft', () => {
   it('never goes negative or fractional', () => {
     expect(formatLeft(-5)).toBe('0M');
     expect(formatLeft(59.6)).toBe('1H 00M');
+  });
+});
+
+describe('dayKey / msUntilMidnight', () => {
+  it('names the local calendar day, zero-padded', () => {
+    expect(dayKey(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+    expect(dayKey(new Date(2026, 11, 31, 0, 0))).toBe('2026-12-31');
+  });
+  it('counts to the next local midnight', () => {
+    expect(msUntilMidnight(new Date(2026, 10, 19, 23, 59, 30))).toBe(30_000);
+    expect(msUntilMidnight(new Date(2026, 10, 19, 12, 0, 0))).toBe(12 * 3_600_000);
+    expect(msUntilMidnight(new Date(2026, 11, 31, 23, 0, 0))).toBe(3_600_000); // over a year end
+  });
+});
+
+const setVisibility = (state: 'visible' | 'hidden') => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+  document.dispatchEvent(new Event('visibilitychange'));
+};
+
+describe('watchDay', () => {
+  afterEach(() => {
+    setVisibility('visible');
+    vi.useRealTimers();
+  });
+
+  it('calls back at the next local midnight, and again the night after — and not before', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 19, 23, 58, 0));
+    const seen: string[] = [];
+    const stop = watchDay((d) => seen.push(d));
+    vi.advanceTimersByTime(60_000);
+    expect(seen).toEqual([]); // 23:59 — still the 19th
+    vi.advanceTimersByTime(60_000 + 600);
+    expect(seen).toEqual(['2026-11-20']);
+    vi.advanceTimersByTime(24 * 3_600_000);
+    expect(seen).toEqual(['2026-11-20', '2026-11-21']);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(48 * 3_600_000);
+    expect(seen).toHaveLength(2);
+  });
+
+  it('catches up when the page comes back from a sleep that skipped midnight (no timer ran)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 19, 22, 0, 0));
+    const seen: string[] = [];
+    const stop = watchDay((d) => seen.push(d));
+    setVisibility('hidden');
+    vi.setSystemTime(new Date(2026, 10, 20, 7, 30, 0)); // the clock jumped; the timer has not fired
+    expect(seen).toEqual([]);
+    setVisibility('visible');
+    expect(seen).toEqual(['2026-11-20']);
+    // …and it is aimed at the *next* midnight now, not the old one
+    vi.advanceTimersByTime(16.5 * 3_600_000 + 600); // 07:30 → midnight
+    expect(seen).toEqual(['2026-11-20', '2026-11-21']);
+    stop();
+  });
+
+  it('also looks again when the window gets focus or the page is restored, and says nothing when the day has not changed', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 19, 10, 0, 0));
+    const seen: string[] = [];
+    const stop = watchDay((d) => seen.push(d));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    expect(seen).toEqual([]);
+    vi.setSystemTime(new Date(2026, 10, 20, 0, 0, 5));
+    window.dispatchEvent(new Event('focus'));
+    expect(seen).toEqual(['2026-11-20']);
+    window.dispatchEvent(new Event('pageshow')); // already told
+    expect(seen).toEqual(['2026-11-20']);
+    stop();
+  });
+
+  it('leaves no timer or listener behind once stopped', () => {
+    vi.useFakeTimers();
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const stop = watchDay(() => {});
+    expect(vi.getTimerCount()).toBe(1);
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(remove.mock.calls.some(([type]) => type === 'visibilitychange')).toBe(true);
+  });
+});
+
+/** A widget the way Home has them: it reads the clock while rendering and only *re-renders* because of the hook. */
+function Today() {
+  useDayKey();
+  return createElement('p', null, dayKey(new Date()));
+}
+
+describe('useDayKey', () => {
+  let view: Mounted | null = null;
+  afterEach(async () => {
+    await view?.unmount();
+    view = null;
+    vi.useRealTimers();
+  });
+
+  it('re-renders a component when midnight passes under an open tab', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 19, 23, 59, 0));
+    view = await mount(createElement(Today));
+    expect(view.container.textContent).toBe('2026-11-19');
+    await run(() => void vi.advanceTimersByTime(61_000));
+    expect(view.container.textContent).toBe('2026-11-20');
+  });
+
+  it('and when the page is shown again after the laptop slept through midnight', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 19, 21, 0, 0));
+    view = await mount(createElement(Today));
+    vi.setSystemTime(new Date(2026, 10, 20, 8, 0, 0)); // no timer fired
+    expect(view.container.textContent).toBe('2026-11-19');
+    await run(() => void window.dispatchEvent(new Event('focus')));
+    expect(view.container.textContent).toBe('2026-11-20');
   });
 });

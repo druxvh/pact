@@ -5,6 +5,7 @@ import { EmojiPicker } from '@/features/chat/EmojiPicker';
 import { cn } from '@/lib/cn';
 import { GifOffButton, useFlag } from '@/lib/flags';
 import { formatBytes } from '@/lib/format';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
 import { GifPicker } from './GifPicker';
 import { snippet } from './links';
@@ -68,7 +69,7 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
     try {
       await useCommunityStore.getState().send(url, []);
     } catch (err) {
-      notify.error('Couldn’t send the GIF', describeError(err));
+      notify.error('Couldn’t send the GIF', describeError(err, 'message'));
     }
     areaRef.current?.focus();
   };
@@ -90,7 +91,7 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
       setPending([]);
       areaRef.current?.focus();
     } catch (err) {
-      notify.error('Couldn’t send', describeError(err));
+      notify.error('Couldn’t send', describeError(err, 'message'));
     } finally {
       setSending(false);
     }
@@ -177,6 +178,7 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
           <Paperclip />
         </IconButton>
         <Textarea
+          dir="auto"
           ref={areaRef}
           value={text}
           maxLength={MESSAGE_MAX}
@@ -189,7 +191,7 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
             if (e.target.value.trim()) useCommunityStore.getState().announceTyping();
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !e.shiftKey && !isImeEvent(e.nativeEvent)) {
               e.preventDefault();
               void send(); // (does nothing while slowmode or a timeout applies)
             }

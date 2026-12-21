@@ -26,8 +26,11 @@ export const SECTIONS: readonly SectionMeta[] = [
   { id: 'settings', label: 'Settings', description: 'Profile and preferences', icon: Settings, hotkey: 's' },
 ] as const;
 
-/** What guests can use without an account: search, shortcuts and recent sites live on Home. Everything else needs sign-in. */
-export const GUEST_SECTIONS: readonly Section[] = ['home'];
+/**
+ * What guests can use without an account: search, shortcuts and recent sites live on Home, and Tools are small utilities that run entirely on
+ * the device (nothing is uploaded, nothing is stored, no account is read), which is what the Tools page itself promises. Everything else needs sign-in.
+ */
+export const GUEST_SECTIONS: readonly Section[] = ['home', 'tools'];
 export const needsAccount = (section: Section) => !GUEST_SECTIONS.includes(section);
 
 /**

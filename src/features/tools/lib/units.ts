@@ -141,3 +141,61 @@ export function formatUnit(n: number): string {
   if (abs >= 1e12 || abs < 1e-6) return Number(n.toPrecision(8)).toExponential().replace('e+', 'e');
   return Number(n.toPrecision(10)).toLocaleString(undefined, { maximumFractionDigits: 8 });
 }
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** `1,234,567` or `1.234.567`: groups of exactly three digits after a first group of one to three. */
+const grouped = (s: string, sep: string) => new RegExp(`^\\d{1,3}(?:${escapeRe(sep)}\\d{3})+$`).test(s);
+
+/**
+ * A number as people type it, anywhere in the world: `1,234.5`, `1.234,5`, `1 234,5`, `1'234`, a comma as the decimal mark (`3,5`), a real
+ * minus (`−5`), a trailing point (`5.`, mid-typing) and exponents (`1e3`, `1.5E-3`, `2,5e3`). `NaN` for anything else — `12abc` is not 12.
+ *
+ * A lone comma is a thousands mark only when it can only be one (`1,000`, `12,345`: one to three digits, then exactly three); otherwise it
+ * is the decimal mark (`1,5`, `0,500`, `1,2345`). A lone point is always the decimal point, as in JavaScript.
+ */
+export function parseNumber(input: string): number {
+  const text = input.trim().replace(/[\u2212\u2012-\u2015]/g, '-');
+  const sign = /^[+-]/.exec(text)?.[0] ?? '';
+  let body = text.slice(sign.length);
+  let exp = '';
+  const e = /[eE]([+-]?\d+)$/.exec(body);
+  if (e) {
+    exp = e[1] ?? '';
+    body = body.slice(0, e.index);
+  }
+  if (!/^[\d.,'’\s]+$/.test(body) || !/\d/.test(body)) return Number.NaN;
+  // spaces and apostrophes are only ever grouping marks between digit groups: 1 234 567 · 1'234
+  if (/['’\s]/.test(body)) {
+    if (!/^\d{1,3}(?:['’\s]\d{3})+(?:[.,]\d*)?$/.test(body)) return Number.NaN;
+    body = body.replace(/['’\s]/g, '');
+  }
+  const dots = body.split('.').length - 1;
+  const commas = body.split(',').length - 1;
+  let int = body;
+  let frac = '';
+  if (dots > 0 && commas > 0) {
+    // both: the last one is the decimal mark, the other must be a thousands mark
+    const at = Math.max(body.lastIndexOf('.'), body.lastIndexOf(','));
+    const other = body[at] === '.' ? ',' : '.';
+    int = body.slice(0, at);
+    frac = body.slice(at + 1);
+    if (!grouped(int, other)) return Number.NaN;
+    int = int.split(other).join('');
+  } else if (dots + commas > 1) {
+    const sep = dots ? '.' : ',';
+    if (!grouped(body, sep)) return Number.NaN;
+    int = body.split(sep).join('');
+  } else if (dots + commas === 1) {
+    const sep = dots ? '.' : ',';
+    const at = body.indexOf(sep);
+    const left = body.slice(0, at);
+    const right = body.slice(at + 1);
+    if (sep === ',' && /^[1-9]\d{0,2}$/.test(left) && /^\d{3}$/.test(right)) int = left + right;
+    else {
+      int = left;
+      frac = right;
+    }
+  }
+  if (!/^\d*$/.test(int) || !/^\d*$/.test(frac) || (int === '' && frac === '')) return Number.NaN;
+  return Number(`${sign}${int || '0'}${frac ? `.${frac}` : ''}${exp ? `e${exp}` : ''}`);
+}

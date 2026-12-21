@@ -1,8 +1,29 @@
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// What the device's snapshot list says (the real one is IndexedDB, which the test DOM does not have).
+const snapshots = vi.hoisted(() => ({ metas: [] as Array<{ kind: 'auto' | 'manual' | 'safety' }> }));
+vi.mock('@/lib/backup/db', async (orig) => {
+  const real = await orig<typeof import('@/lib/backup/db')>();
+  return { ...real, idbSnapshotDb: () => ({ ...real.idbSnapshotDb(), list: async () => snapshots.metas }) };
+});
+
 import { needsAccount } from '@/app/routes';
-import { persistenceFrozen, resetPersistenceForTests } from '@/lib/persist';
+import { deviceWipe, handleDeviceWiped, persistenceFrozen, resetPersistenceForTests, resetWipeListeningForTests } from '@/lib/persist';
 import { AUTH_STORAGE_KEY } from './client';
-import { accountGuard, bindTab, claimLocalData, isAccountCurrent, localOwner, OWNER_KEY, resetTabBinding, startAccountWatch, tabOwner } from './owner';
+import {
+  accountGuard,
+  bindTab,
+  claimLocalData,
+  DECLINED,
+  deviceOnlyData,
+  isAccountCurrent,
+  localOwner,
+  OWNER_KEY,
+  resetTabBinding,
+  SESSION_GONE_RELOAD_MS,
+  startAccountWatch,
+  tabOwner,
+} from './owner';
 
 describe('claimLocalData', () => {
   beforeEach(() => {
@@ -62,10 +83,104 @@ describe('claimLocalData', () => {
   });
 });
 
+describe('switching accounts asks before removing what exists only on this device', () => {
+  const stored = (key: string, state: Record<string, unknown>) => localStorage.setItem(key, JSON.stringify({ state, version: 1 }));
+  beforeEach(() => {
+    localStorage.clear();
+    resetTabBinding();
+    resetPersistenceForTests();
+    snapshots.metas = [];
+  });
+  /** A device that user-a used: a few notes (synced, so nothing to lose), and then whatever else `extra` adds. */
+  const deviceOfA = async (extra: () => void = () => {}) => {
+    await claimLocalData('user-a');
+    stored('pact-notes', { notes: [{ id: 'n1' }] });
+    extra();
+  };
+
+  it('counts what would be lost: tasks, focus sessions, messages and snapshots a person made — not notes, not automatic snapshots', async () => {
+    stored('pact-kanban', { tasks: [{}, {}, {}] });
+    stored('pact-timer', { sessions: [{}, {}] });
+    stored('pact-chat', { messages: [{}] });
+    stored('pact-notes', { notes: [{}, {}, {}, {}] });
+    snapshots.metas = [{ kind: 'auto' }, { kind: 'auto' }, { kind: 'safety' }, { kind: 'manual' }];
+    expect(await deviceOnlyData()).toEqual({ tasks: 3, sessions: 2, messages: 1, snapshots: 2 });
+  });
+
+  it('counts nothing from storage that is missing or damaged', async () => {
+    localStorage.setItem('pact-kanban', '{not json');
+    localStorage.setItem('pact-timer', JSON.stringify({ state: { sessions: 'many' } }));
+    expect(await deviceOnlyData()).toEqual({ tasks: 0, sessions: 0, messages: 0, snapshots: 0 });
+  });
+
+  it('asks, and when the person agrees the previous account’s data is wiped as before', async () => {
+    await deviceOfA(() => stored('pact-kanban', { tasks: [{ id: 't1' }, { id: 't2' }] }));
+    const confirmWipe = vi.fn(async () => true);
+    expect(await claimLocalData('user-b', tabOwner(), confirmWipe)).toBe(false); // the page reloads
+    expect(confirmWipe).toHaveBeenCalledWith({ tasks: 2, sessions: 0, messages: 0, snapshots: 0 });
+    expect(localStorage.getItem('pact-kanban')).toBeNull();
+    expect(localStorage.getItem('pact-notes')).toBeNull();
+    expect(localOwner()).toBe('user-b');
+    expect(persistenceFrozen()).toBe(true);
+  });
+
+  it('when the person says no NOTHING is touched, and the caller is told to step back (not to reload)', async () => {
+    await deviceOfA(() => {
+      stored('pact-kanban', { tasks: [{ id: 't1' }] });
+      stored('pact-chat', { messages: [{ id: 'm1' }] });
+      snapshots.metas = [{ kind: 'safety' }]; // the "Before sign-out" snapshot
+    });
+    expect(await claimLocalData('user-b', tabOwner(), async () => false)).toBe(DECLINED);
+    expect(JSON.parse(localStorage.getItem('pact-kanban') as string).state.tasks).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem('pact-chat') as string).state.messages).toHaveLength(1);
+    expect(localStorage.getItem('pact-notes')).not.toBeNull();
+    expect(localOwner()).toBe('user-a'); // the device still belongs to the previous account
+    expect(persistenceFrozen()).toBe(false); // and this tab carries on writing as before
+  });
+
+  it('does not ask when there is nothing that exists only here (notes alone sync back), and wipes as before', async () => {
+    await deviceOfA();
+    const confirmWipe = vi.fn(async () => false);
+    expect(await claimLocalData('user-b', tabOwner(), confirmWipe)).toBe(false);
+    expect(confirmWipe).not.toHaveBeenCalled();
+    expect(localStorage.getItem('pact-notes')).toBeNull();
+    expect(localOwner()).toBe('user-b');
+  });
+
+  it('does not ask the account that already owns the device, or a first account claiming a new one', async () => {
+    const confirmWipe = vi.fn(async () => false);
+    stored('pact-kanban', { tasks: [{ id: 't1' }] });
+    expect(await claimLocalData('user-a', null, confirmWipe)).toBe(true); // first claim: keeps what is there
+    expect(await claimLocalData('user-a', 'user-a', confirmWipe)).toBe(true);
+    expect(confirmWipe).not.toHaveBeenCalled();
+    expect(localStorage.getItem('pact-kanban')).not.toBeNull();
+  });
+
+  it('leaves the wipe alone when another tab settled the question while it was open (it only reloads)', async () => {
+    await deviceOfA(() => stored('pact-kanban', { tasks: [{ id: 't1' }] }));
+    const answer = async () => {
+      // the other tab answered "remove it" first: it wiped the disk and became the owner, and the new account's data is already being written
+      localStorage.removeItem('pact-kanban');
+      localStorage.setItem(OWNER_KEY, 'user-b');
+      stored('pact-kanban', { tasks: [{ id: 'new-account-task' }] });
+      return true;
+    };
+    expect(await claimLocalData('user-b', tabOwner(), answer)).toBe(false);
+    expect(JSON.parse(localStorage.getItem('pact-kanban') as string).state.tasks[0].id).toBe('new-account-task'); // not destroyed again
+  });
+
+  it('without a question to ask (the old call shape) it behaves as it always did', async () => {
+    await deviceOfA(() => stored('pact-kanban', { tasks: [{ id: 't1' }] }));
+    expect(await claimLocalData('user-b')).toBe(false);
+    expect(localStorage.getItem('pact-kanban')).toBeNull();
+  });
+});
+
 describe('what guests can use', () => {
-  it('only Home is open without an account', () => {
+  it('only Home and the Tools (they run on the device: no account, no upload) are open without an account', () => {
     expect(needsAccount('home')).toBe(false);
-    for (const s of ['notes', 'kanban', 'timer', 'tools', 'chat', 'party', 'settings'] as const) expect(needsAccount(s)).toBe(true);
+    expect(needsAccount('tools')).toBe(false);
+    for (const s of ['notes', 'kanban', 'timer', 'chat', 'party', 'settings'] as const) expect(needsAccount(s)).toBe(true);
   });
 });
 
@@ -197,5 +312,45 @@ describe('following other tabs (the storage event)', () => {
   it('the session disappearing (signed out in another tab — even by hand, with no broadcast) is reported', () => {
     fire(AUTH_STORAGE_KEY, null);
     expect(onSessionRemoved).toHaveBeenCalledOnce();
+  });
+
+  describe('signing out in ANOTHER tab, while this one holds the account’s notes in memory', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      onSessionRemoved.mockClear();
+      resetWipeListeningForTests();
+      deviceWipe.reload = vi.fn();
+      localStorage.setItem(OWNER_KEY, 'user-a');
+      bindTab();
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('stops this tab writing at once (so it cannot put the notes back after the other tab removes them), and reloads shortly after', () => {
+      fire(AUTH_STORAGE_KEY, null);
+      expect(persistenceFrozen()).toBe(true);
+      expect(onSessionRemoved).toHaveBeenCalledOnce();
+      expect(accountGuard.reload).not.toHaveBeenCalled(); // waits for the wipe to be announced…
+      vi.advanceTimersByTime(SESSION_GONE_RELOAD_MS - 1);
+      expect(accountGuard.reload).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(accountGuard.reload).toHaveBeenCalledOnce(); // …but never longer than that
+    });
+
+    it('reloads at once when the other tab announces that it has wiped the notes', () => {
+      fire(AUTH_STORAGE_KEY, null);
+      handleDeviceWiped(); // (what the announcement does)
+      expect(deviceWipe.reload).toHaveBeenCalledOnce();
+      expect(persistenceFrozen()).toBe(true);
+    });
+
+    it('does nothing to a tab on a device nobody has signed in on (there is no account data to protect)', () => {
+      localStorage.clear();
+      resetTabBinding();
+      bindTab();
+      fire(AUTH_STORAGE_KEY, null);
+      vi.advanceTimersByTime(SESSION_GONE_RELOAD_MS * 2);
+      expect(persistenceFrozen()).toBe(false);
+      expect(accountGuard.reload).not.toHaveBeenCalled();
+    });
   });
 });

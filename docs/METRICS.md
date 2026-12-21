@@ -217,8 +217,14 @@ blunt a flood you can lower the limits above, or add a Supabase network restrict
 ## Privacy law, the store listing and the opt-out
 
 - **Legal basis.** Legitimate interest (GDPR Art. 6(1)(f)) in keeping the product working and improving it, done minimally: counts,
-  not content; a random id; 90-day retention; objection = the switch. The in-app notice ("pact counts anonymous usage (no content, no IP).
-  Turn off in Settings → Your data.") is in the welcome form and on the sign-in card, and the policy (§3a) says everything else.
+  not content; a random id; 90-day retention; objection = the switch. The in-app notice ("pact counts anonymous usage (no content; no IP address
+  is stored). Turn off in Settings → Your data.") is in the welcome form and on the sign-in card, and the policy (§3a) says everything else.
+- **The first-run notice (guests included).** On by default is only fair if everyone is told before anything is counted, and a guest never opens
+  Settings or the sign-in card. So the first time a page runs in a browser (`src/lib/analytics/notice.ts`) a non-blocking toast says what is
+  counted, with a one-click **Turn off**; **nothing is queued or sent before it has been shown** (`enabled()` in `src/lib/analytics/index.ts`
+  also needs `usageNoticeSeen()`), and it only counts as shown while the page is visible. The flag is `pact-analytics-notice` in localStorage:
+  per browser, not part of a backup, reset by "Erase everything" (the notice returns) — unless counting was left off. A page restored in the
+  background, a dev build and a build with no backend never show it, because they never count.
 - **Consent regimes.** Some EU regulators treat *any* identifier stored on a device as needing consent unless it falls in a narrow
   "audience measurement" exemption (first-party, aggregate, no cross-site use, ids not kept beyond ~13 months). pact is built to fit that
   exemption, but this is not legal advice. If you want the strictest posture, make it **opt-in**: in `src/store/useSettingsStore.ts`
@@ -233,8 +239,11 @@ blunt a flood you can lower the limits above, or add a Supabase network restrict
   tick "Authentication information" and "Personally identifiable information" for that, as your listing already needs to). Tick all
   three certifications (no selling, no use unrelated to the single purpose, no creditworthiness use). Point "Privacy policy" at the
   hosted `PRIVACY.md`. In the single-purpose description mention that the extension "counts anonymous feature usage".
-- **Firefox (AMO).** The built manifest needs `data_collection_permissions` (and the gecko id). List "technicalAndInteraction" as
-  required if you keep it on by default, or optional if you make it opt-in.
+- **Firefox (AMO).** The built manifest declares `data_collection_permissions` with **`technicalAndInteraction` as optional** — Mozilla only
+  allows that category as optional (`scripts/release/manifest.ts`), so on Firefox the counts wait for the person's consent (the install prompt /
+  about:addons) and stop the moment it is withdrawn: `src/lib/analytics/queue.ts` asks the browser again right before every send (`allowed`),
+  and a page that cannot ask (one that is closing) goes by a listener that `src/lib/dataConsent.ts` keeps current. Chrome and Edge have no such
+  system; there the notice above and the switch are the disclosure.
 - **Sub-processor.** Supabase hosts the data: include them in any Data Processing Agreement and name the region in `PRIVACY.md`
   (`TODO(owner)` already marks the spot).
 

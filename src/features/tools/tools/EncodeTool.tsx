@@ -110,14 +110,15 @@ export function EncodeTool() {
             spellCheck={false}
             placeholder={kind === 'json' ? '{"paste":"JSON here"}' : kind === 'url' ? 'https://example.com/search?q=hello world & more' : 'Text or Base64'}
             aria-label="Input"
+            dir="auto"
             className="min-h-48 font-mono text-[13px]"
           />
         </Field>
         <Field
-          label={kind === 'json' ? (out.ok && input ? 'Valid JSON ✓' : 'Output') : 'Output'}
+          label={kind === 'json' ? (out.ok && input ? (out.warning ? 'Valid JSON — check the note' : 'Valid JSON ✓') : 'Output') : 'Output'}
           hint={out.ok && out.value ? `${out.value.length.toLocaleString()} chars` : undefined}
         >
-          <OutputBox value={out.ok ? out.value : ''} error={out.ok ? null : out.error} className="min-h-48" />
+          <OutputBox value={out.ok ? out.value : ''} error={out.ok ? null : out.error} warning={out.ok ? out.warning : null} className="min-h-48" />
         </Field>
       </div>
 

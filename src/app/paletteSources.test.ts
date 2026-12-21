@@ -75,11 +75,26 @@ describe('guests', () => {
     expect(useUiStore.getState().signInOpen).toBe(true);
   });
 
-  it('never get notes, tasks, tools or chats', () => {
+  it('never get notes, tasks or chats', () => {
     useNotesStore.getState().addNote({ title: 'Secret plans' });
     const groups = new Set(search('secret', o).results.map((r) => r.group));
     expect(groups.has('notes')).toBe(false);
-    expect(search('calc', o).results.some((r) => r.group === 'tools')).toBe(false);
+    expect(groups.has('tasks')).toBe(false);
+    expect(groups.has('chats')).toBe(false);
+  });
+
+  it('do get the tools (they run on the device, no account) — found by name, opened, and not behind a lock', async () => {
+    // the Tools page itself is a plain page row, not a locked one
+    const page = find(search('tools', o).results, 'page:tools');
+    expect(page).toBeDefined();
+    expect(page?.locked).not.toBe(true);
+    expect(find(search('tools', o).results, 'lock:tools')).toBeUndefined();
+
+    const tool = search('calc', o).results.find((r) => r.group === 'tools');
+    expect(tool?.title).toBe('Calculator');
+    await tool?.primary.run();
+    expect(useNavStore.getState()).toMatchObject({ section: 'tools', sub: 'calc' });
+    expect(useUiStore.getState().signInOpen).toBe(false);
   });
 
   it('get a locked note/timer card instead of creating anything', async () => {

@@ -8,10 +8,12 @@
  * This module is the real wiring of the engine (./queue.ts) to the page: the setting, the stored identity, the Supabase request.
  * It is light on purpose — `track` is imported by the stores and the capture popup — and loads the Supabase client only when it sends.
  */
-import { CONSENT, watchDataConsent } from '@/lib/dataConsent';
+import { CONSENT, hasDataConsent, watchDataConsent } from '@/lib/dataConsent';
 import { isOffline } from '@/lib/offline';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { countingAllowedFor, countingAvailableFor } from './gate';
 import { readEnvironment, realIdentity, webKV } from './identity';
+import { resetUsageNotice, usageNoticeSeen } from './noticeState';
 import { type Analytics, createAnalytics } from './queue';
 import { realTransport } from './transport';
 
@@ -37,13 +39,23 @@ watchDataConsent(CONSENT.usage, (granted) => {
   technicalConsent = granted;
 });
 
+/**
+ * Would anything be counted if the person had been told? (Everything `enabled` checks except the notice.) The first-run notice (./notice.ts) uses
+ * it to decide whether there is anything to tell.
+ */
+const facts = () => ({ setting: analyticsEnabled(), consent: technicalConsent, backend: backendConfigured(), dev: devOff() });
+export const countingAvailable = (): boolean => countingAvailableFor(facts());
+
 const identity = realIdentity();
 const transport = realTransport();
 let environment: ReturnType<typeof readEnvironment> | null = null;
 
 const engine: Analytics = createAnalytics({
   now: Date.now,
-  enabled: () => analyticsEnabled() && technicalConsent && backendConfigured() && !devOff(),
+  // Nothing is counted — let alone sent — until this browser has been shown the first-run notice (./notice.ts): a guest never opens Settings.
+  enabled: () => countingAllowedFor({ ...facts(), noticeSeen: usageNoticeSeen() }),
+  // Firefox lets a person withdraw consent in about:addons while pages stay open: asked again right before every request.
+  allowed: () => hasDataConsent(CONSENT.usage),
   identity,
   environment: () => {
     environment ??= readEnvironment();
@@ -85,6 +97,8 @@ export const analyticsPending = (): number => engine.pending();
 export async function resetAnalyticsAfterErase(keepOff: boolean): Promise<void> {
   engine.clear();
   await identity.reset();
+  // a fresh install has not been told yet: the first-run notice comes back (when counting is on)
+  resetUsageNotice();
   if (!keepOff) return;
   try {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify({ state: { analytics: false }, version: 1 }));

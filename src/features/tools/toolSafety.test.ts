@@ -112,14 +112,14 @@ describe('main paths of the simple tools', () => {
   });
   it('QR code renders an image and refuses a payload that cannot fit', async () => {
     await mount((await import('./tools/QrTool')).default);
-    expect(host.querySelector('img[alt="Generated QR code"]')).not.toBeNull();
+    expect(host.querySelector('img[alt^="Generated QR code"]')).not.toBeNull();
     await setValue(host.querySelector('textarea') as HTMLTextAreaElement, 'q'.repeat(10_000_000));
-    expect(host.querySelector('img[alt="Generated QR code"]')).toBeNull();
+    expect(host.querySelector('img[alt^="Generated QR code"]')).toBeNull();
     expect(text()).toMatch(/too much data/);
   });
   it('Password & IDs generates a password of the chosen length', async () => {
     await mount((await import('./tools/PasswordTool')).default);
-    expect(host.querySelector('[aria-live=polite]')?.textContent?.length).toBe(20);
+    expect(host.querySelector('#password-output')?.textContent?.length).toBe(20);
   });
   it('Picker only uses the first options past the cap', async () => {
     await mount((await import('./tools/RandomTool')).default);

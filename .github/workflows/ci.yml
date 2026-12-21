@@ -1,0 +1,49 @@
+# Continuous integration: the same gates as `bun run check` plus the database rule tests and the bundle budget.
+# No secrets are used or needed (the build is a guest-only build without a backend); the token can only read the repository.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Bun version the Firefox source-submission recipe (docs/STORE_LISTING.md) names; change both together.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.0
+
+      - name: Install (frozen lockfile)
+        run: bun install --frozen-lockfile
+
+      - name: Type-check
+        run: bun run compile
+
+      - name: Lint and format
+        run: bun run lint
+
+      - name: Unit tests
+        run: bun run test
+
+      - name: Database rule tests (PGlite)
+        run: bun run test:db
+
+      # The budget measures a build, so make one first.
+      - name: Build
+        run: bun run build
+
+      - name: Bundle budget
+        run: bun run bundle:budget

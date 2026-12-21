@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { isTopicId, SOURCE_BY_ID, STARTER_SOURCES, type TopicId } from './catalog';
 import { addRead, addSaved, CUSTOM_FEED_CAP, type DiscoverData, FOLLOW_CAP, feedIdFor, removeSaved, sanitizeDiscoverData, toSaved } from './logic';
 import type { CustomFeed, Density, Entry, SavedArticle, View } from './types';
@@ -104,6 +105,7 @@ export const useDiscoverStore = create<DiscoverState>()(
     }),
     {
       name: DISCOVER_KEY,
+      storage: safeJSONStorage(),
       version: 1,
       partialize: (s) => Object.fromEntries(DATA_KEYS.map((k) => [k, s[k]])) as DiscoverData,
       // Whatever is on disk (or came from a backup) is coerced field by field; a missing field keeps its default.

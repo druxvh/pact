@@ -144,6 +144,97 @@ describe('uploadPending', () => {
     });
   });
 
+  describe('a full account', () => {
+    const quota = (q: 'notes' | 'bytes' | 'notebooks'): SendError => ({ kind: 'quota', quota: q, message: `quota_${q}` });
+
+    it('sets aside the notes that do not fit (and only those), reports them as "for want of room", and syncs the rest', async () => {
+      const notes = Array.from({ length: 6 }, (_, i) => note(`n${i}`));
+      const t = setup({ notes, dirty: Object.fromEntries(notes.map((n, i) => [n.id, T(2 + i)])) });
+      let room = 2; // the account has room for two more notes
+      t.hooks.reject = (s) => {
+        if (s.table !== 'notes') return null;
+        if (s.rows.length > room) return quota('notes'); // (the whole request is refused when it doesn't fit)
+        room -= s.rows.length;
+        return null;
+      };
+      await uploadPending(t.deps); // does not throw: nothing to retry in a loop
+      expect([...t.serverRows.keys()].filter((k) => k.startsWith('notes:'))).toHaveLength(2);
+      const held = Object.entries(t.state().localOnlyNotes);
+      expect(held).toHaveLength(4);
+      expect(held.every(([, o]) => o.reason === 'quota' && o.quota === 'notes')).toBe(true);
+      expect(t.state().dirtyNotes).toEqual({});
+      expect(pendingCount(t.state())).toBe(0); // nothing is "waiting": no retry loop, no spinner
+      expect(t.deps.onQuarantine).toHaveBeenCalledWith([expect.objectContaining({ reason: 'quota', quota: 'notes' })]);
+    });
+
+    it('once the count is known to be full, the remaining NEW notes are set aside without a request each — edits of notes the server has still go through', async () => {
+      const notes = [...Array.from({ length: 30 }, (_, i) => note(`new${i}`)), note('old')];
+      const t = setup({
+        notes,
+        dirty: Object.fromEntries(notes.map((n, i) => [n.id, T(2 + i)])),
+        stamp: { ...emptySyncState('u'), revNotes: { old: T(1) } }, // the server already has "old"
+      });
+      t.hooks.reject = (s) => (s.table === 'notes' && s.rows.some((r) => String(r.id).startsWith('new')) ? quota('notes') : null);
+      await uploadPending(t.deps);
+      expect(t.serverRows.has('notes:old')).toBe(true);
+      expect(Object.keys(t.state().localOnlyNotes)).toHaveLength(30);
+      expect(t.sent.filter((s) => s.table === 'notes').length).toBeLessThanOrEqual(9); // ~log2(31) to find the wall, then no more asking
+    });
+
+    it('a note too big for the account’s text allowance is set aside on its own, smaller ones still go', async () => {
+      const notes = [note('small1'), note('big', { body: 'x'.repeat(5000) }), note('small2')];
+      const t = setup({ notes, dirty: { small1: T(2), big: T(3), small2: T(4) } });
+      t.hooks.reject = (s) => (s.rows.some((r) => r.id === 'big') ? quota('bytes') : null);
+      await uploadPending(t.deps);
+      expect(Object.keys(t.state().localOnlyNotes)).toEqual(['big']);
+      expect(t.state().localOnlyNotes.big).toMatchObject({ reason: 'quota', quota: 'bytes' });
+      expect(t.serverRows.has('notes:small1') && t.serverRows.has('notes:small2')).toBe(true);
+    });
+
+    it('a deletion still goes through while notes are being refused, and the room it makes is used in the same run', async () => {
+      const notes = [note('a'), note('b')];
+      const t = setup({
+        notes,
+        dirty: { a: T(2), b: T(3) },
+        stamp: { ...emptySyncState('u'), goneNotes: { old: T(1) }, revNotes: { old: T(0) } },
+      });
+      let deleted = false;
+      t.hooks.reject = (s) => (s.table === 'notes' && !deleted ? quota('notes') : null); // full until "old" is deleted
+      (t.deps.softDelete as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+        deleted = true;
+        return null;
+      });
+      await uploadPending(t.deps);
+      expect(t.deps.softDelete).toHaveBeenCalledWith('notes', ['old'], T(1));
+      expect(t.serverRows.has('notes:a') && t.serverRows.has('notes:b')).toBe(true); // held first, sent after the deletion
+      expect(t.state().localOnlyNotes).toEqual({});
+      expect(t.state().goneNotes).toEqual({});
+    });
+
+    it('a notebook over the account’s notebook allowance is set aside as a notebook, not as a note', async () => {
+      const t = setup({ notes: [], dirty: {} });
+      t.hooks.reject = (s) => (s.table === 'notebooks' ? quota('notebooks') : null);
+      await uploadPending(t.deps);
+      expect(t.state().localOnlyNotebooks.nb1).toMatchObject({ reason: 'quota', quota: 'notebooks' });
+      expect(t.state().dirtyNotebooks).toEqual({});
+    });
+  });
+
+  it('remembers the server’s own stamp for what it stored (not the device’s), and counts the server’s spelling of modified_at as an echo of our own', async () => {
+    const t = setup({ notes: [note('a')], dirty: { a: T(2) } });
+    t.deps.upsert = async (table, rows) => {
+      t.sent.push({ table, rows });
+      return {
+        ok: true,
+        stored: rows.map((r) => ({ id: String(r.id), modified_at: '2026-11-16T12:00:02.5+00:00', server_modified_at: '2026-11-16T12:00:09.25+00:00' })),
+      };
+    };
+    await uploadPending(t.deps);
+    expect(t.state().revNotes.a).toBe('2026-11-16T12:00:09.25+00:00');
+    expect(t.state().revNotebooks.nb1).toBe('2026-11-16T12:00:09.25+00:00');
+    expect(t.ownWrites.has(ownKey('note', 'a', '2026-11-16T12:00:02.500Z'))).toBe(true);
+  });
+
   it('checks the account before every request and sends nothing once it has changed', async () => {
     const t = setup({ notes: [note('a')], dirty: { a: T(2) } });
     let calls = 0;
@@ -196,5 +287,17 @@ describe('classifyError', () => {
     expect(classifyError({ code: '', message: 'TypeError: Failed to fetch' })?.kind).toBe('transient');
     expect(classifyError({ code: 'PGRST204', message: 'column missing' })?.kind).toBe('transient');
     expect(classifyError({ message: 'x', status: 503 })?.kind).toBe('transient');
+  });
+
+  it('recognises the account quotas (a refusal of the row that is not the row’s fault) and says which one', () => {
+    expect(classifyError({ code: 'P0001', message: 'quota_notes' })).toMatchObject({ kind: 'quota', quota: 'notes' });
+    expect(classifyError({ code: 'P0001', message: 'quota_bytes' })).toMatchObject({ kind: 'quota', quota: 'bytes' });
+    expect(classifyError({ code: 'P0001', message: 'quota_notebooks' })).toMatchObject({ kind: 'quota', quota: 'notebooks' });
+    expect(classifyError({ code: 'P0001', message: ' quota_notes ' })?.kind).toBe('quota');
+  });
+
+  it('does not take any other P0001 (a raised exception) for a quota — those stay retryable', () => {
+    expect(classifyError({ code: 'P0001', message: 'something else broke' })?.kind).toBe('transient');
+    expect(classifyError({ code: '', message: 'quota_notes' })?.kind).toBe('transient');
   });
 });

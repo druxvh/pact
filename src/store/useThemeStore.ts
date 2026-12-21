@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
@@ -74,6 +75,7 @@ export const useThemeStore = create<ThemeState>()(
     }),
     {
       name: 'pact-theme',
+      storage: safeJSONStorage(),
       version: 2,
       partialize: (s) => ({ mode: s.mode }),
       // v1 stored `{ theme: 'dark' | 'light' }`

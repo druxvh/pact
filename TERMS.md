@@ -1,8 +1,8 @@
 # pact — Terms of Service
 
 <!--
-OWNER CHECKLIST — delete this comment once every item is done. Search this file for "TODO" to find them all. docs/OWNER_TODO.md lists
-every placeholder in the repo in the order they block a store submission.
+OWNER CHECKLIST — delete this comment once every item is done. Search this file for "TODO" to find them all. `bun run release:check`
+lists every placeholder still left in the repo, with line numbers, and fails a store build until they are gone.
   1. Effective date and "last updated" date.
   2. Who runs pact (your name or company) and a real contact address — and a separate address for copyright notices (§7).
   3. Governing law and where disputes are heard (§12) — a lawyer should pick this for you.

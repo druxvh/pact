@@ -24,7 +24,7 @@ export function usageStatsProvider(): Provider {
         title,
         subtitle: on
           ? 'pact counts which features are used — never what you write or search'
-          : 'Anonymous counts of which features are used (no content, no IP)',
+          : 'Anonymous counts of which features are used (no content; no IP address is stored)',
         icon: BarChart,
         score,
         matches,

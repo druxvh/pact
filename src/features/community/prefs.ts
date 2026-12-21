@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 /**
  * Per-device community preferences. Muting is deliberately local (not a server setting): a muted community shows no badge,
@@ -28,7 +29,7 @@ export function createCommunityPrefsStore(persistKey: string = KEY) {
             return { muted: muted ? { ...rest, [communityId]: true } : rest };
           }),
       }),
-      { name: persistKey, version: 1 },
+      { name: persistKey, version: 1, storage: safeJSONStorage() },
     ),
   );
 }

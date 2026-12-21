@@ -5,6 +5,7 @@ import { cleanText } from '@/features/nowplaying/track';
 import { ReportButton } from '@/features/safety/ReportEntry';
 import { cn } from '@/lib/cn';
 import { relativeTime } from '@/lib/format';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
 import { explainError } from './describe';
 import { useActivityStore, useMyId } from './hooks';
@@ -149,7 +150,7 @@ export function CommentThread({ subject, context, id, className }: { subject: Su
           dir="auto"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            if (e.key === 'Enter' && !isImeEvent(e.nativeEvent)) {
               e.preventDefault();
               void send();
             }

@@ -2,11 +2,13 @@ import { Check, ListTodo } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { Badge, Input } from '@/components/ui';
-import { dateKey, type TodayBucket, todayTasks } from '@/features/home/widgets/today';
+import { type TodayBucket, todayTasks } from '@/features/home/widgets/today';
 import { OpenLink, WidgetCard, WidgetEmpty } from '@/features/home/widgets/WidgetCard';
 import { useKanbanStore } from '@/features/kanban/store';
 import { cn } from '@/lib/cn';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
+import { useDayKey } from '@/lib/useDayKey';
 
 const BUCKET_LABEL: Record<TodayBucket, { text: string; tone: 'destructive' | 'brand' | 'neutral' } | null> = {
   overdue: { text: 'Overdue', tone: 'destructive' },
@@ -22,7 +24,8 @@ export function TodayWidget() {
   const addTask = useKanbanStore((s) => s.addTask);
   const [draft, setDraft] = useState('');
 
-  const today = dateKey();
+  // the date itself, kept fresh: "overdue" and "due today" change at midnight, and a task added after it is due on the new day
+  const today = useDayKey();
   const { items, open } = todayTasks(tasks, today, 5);
 
   const add = () => {
@@ -68,7 +71,9 @@ export function TodayWidget() {
                   >
                     <Check className="size-3 text-brand-text opacity-0 transition-opacity group-hover:opacity-100" />
                   </button>
-                  <span className="min-w-0 flex-1 truncate text-[13px]">{task.title}</span>
+                  <span dir="auto" className="min-w-0 flex-1 truncate text-[13px]">
+                    {task.title}
+                  </span>
                   {tag && <Badge tone={tag.tone}>{tag.text}</Badge>}
                 </motion.li>
               );
@@ -79,11 +84,12 @@ export function TodayWidget() {
       <div className="mt-auto pt-3">
         <Input
           aria-label="Add a task for today"
+          dir="auto"
           placeholder="Add a task for today…"
           value={draft}
           maxLength={120}
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && add()}
+          onKeyDown={(e) => e.key === 'Enter' && !isImeEvent(e.nativeEvent) && add()}
         />
       </div>
     </WidgetCard>

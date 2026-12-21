@@ -20,6 +20,7 @@ import { PersonAvatar } from '@/features/nowplaying/PersonAvatar';
 import { useCanReport } from '@/features/safety/hooks';
 import { ReportMenuItem } from '@/features/safety/ReportEntry';
 import { cn } from '@/lib/cn';
+import { isImeEvent } from '@/lib/hotkeys';
 import { notify } from '@/lib/toast';
 import { AttachmentView } from './AttachmentView';
 import { LinkPreviewCard } from './LinkPreviewCard';
@@ -190,13 +191,14 @@ export function MessageItem({
       return (
         <div className="space-y-1.5">
           <Textarea
+            dir="auto"
             value={draft}
             autoFocus
             maxLength={4000}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setEditing(false);
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !isImeEvent(e.nativeEvent)) {
                 e.preventDefault();
                 if (draft.trim())
                   void run(async () => {
@@ -216,7 +218,7 @@ export function MessageItem({
       <>
         {gif && <GifImage url={gif} alt={`GIF from ${name}`} />}
         {m.body && !gif && (
-          <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+          <p dir="auto" className="whitespace-pre-wrap break-words text-sm leading-relaxed">
             <Linkified text={m.body} />
             {m.editedAt && <span className="ml-1.5 text-[11px] text-subtle-foreground">(edited)</span>}
           </p>

@@ -16,7 +16,18 @@ type Doc = EventTarget & { visibilityState: 'visible' | 'hidden' };
 
 function harness(store: ReturnType<typeof memoryKV> = memoryKV()) {
   const sent: WireEvent[][] = [];
-  const state = { enabled: true, online: true, visible: true, ready: true, result: 'ok' as SendResult, session: SESSION, throwOnSend: false, random: 0.5 };
+  const state = {
+    enabled: true,
+    online: true,
+    visible: true,
+    ready: true,
+    result: 'ok' as SendResult,
+    session: SESSION,
+    throwOnSend: false,
+    random: 0.5,
+    /** `undefined`: the engine is given no `allowed` at all. */
+    allowed: undefined as undefined | (() => Promise<boolean>),
+  };
   const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' as 'visible' | 'hidden' }) as Doc;
   const win = new EventTarget() as unknown as Window;
   const identity: Identity = {
@@ -28,6 +39,7 @@ function harness(store: ReturnType<typeof memoryKV> = memoryKV()) {
   const engine = createAnalytics({
     now: () => Date.now(),
     enabled: () => state.enabled,
+    allowed: () => (state.allowed ?? (async () => true))(),
     identity,
     environment: () => ENV,
     send: async (events) => {
@@ -489,5 +501,51 @@ describe('start / stop', () => {
     h.hide();
     h.pagehide();
     expect(h.sent).toEqual([]);
+  });
+});
+
+describe('consent is asked again at send time', () => {
+  it('sends while allowed, and asks before every request', async () => {
+    const h = harness();
+    const asked = vi.fn(async () => true);
+    h.state.allowed = asked;
+    h.engine.track('app_open');
+    await h.engine.flush();
+    expect(h.sent).toHaveLength(1);
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('withdrawn while the page stayed open: nothing is sent and what was waiting is forgotten, even if the cached flag still says yes', async () => {
+    const h = harness();
+    h.engine.track('app_open');
+    h.engine.track('section_view', { section: 'notes' });
+    h.state.allowed = async () => false; // about:addons → withdrawn; `enabled` (a listener's cache) has not caught up
+    await h.engine.flush();
+    expect(h.sent).toEqual([]);
+    expect(h.engine.pending()).toBe(0);
+    expect(h.store.data.has(QUEUE_KEY)).toBe(false);
+    h.state.allowed = async () => true; // granted again: the old events are NOT resurrected
+    await h.engine.flush();
+    expect(h.sent).toEqual([]);
+  });
+
+  it('an unreadable answer counts as "no" (fail closed)', async () => {
+    const h = harness();
+    h.state.allowed = async () => {
+      throw new Error('permissions API unavailable');
+    };
+    h.engine.track('app_open');
+    await h.engine.flush();
+    expect(h.sent).toEqual([]);
+  });
+
+  it('a closing page cannot await anything: it goes by `enabled`, so withdrawal that the listener saw also stops it', async () => {
+    const h = harness();
+    h.engine.track('app_open');
+    h.state.enabled = false;
+    h.pagehide();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(h.sent).toEqual([]);
+    expect(h.store.data.has(QUEUE_KEY)).toBe(false);
   });
 });

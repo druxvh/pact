@@ -853,6 +853,8 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   'pact-auth': 'the sign-in session — a secret',
   'pact-local-owner': 'which account owns this device — per device',
   'pact-sync-notes': 'notes sync bookkeeping — rebuilt from the account',
+  'pact-device-wiped':
+    'a signal to the other open tabs that this device was just wiped (sign-out, erase everything) — set and removed in the same moment, never holds anything',
   'pact-appearance-boot': 'a cache of the first-paint appearance — rebuilt on load',
   'pact-chat-tab': 'which Chat tab was open last — trivial UI state',
   'pact-community-last': 'the last community opened — belongs to the account on the server',
@@ -870,6 +872,7 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   'pact-analytics-session': 'this tab’s anonymous session id for the usage counts — per tab',
   'pact-analytics-queue': 'usage events waiting to be sent — transient',
   'pact-analytics-ext': 'a note from the service worker that the extension was installed or updated — transient',
+  'pact-analytics-notice': 'whether this browser has been shown the first-run usage-counts notice — per browser, never something to carry to another',
   'pact-admin': 'whether this account may open the usage dashboard — asked of the server once a day',
   'pact-nowplaying':
     'Now playing choices — detecting needs browser permissions that a restore can’t grant, and who may see your track is the account’s setting (read from the server)',

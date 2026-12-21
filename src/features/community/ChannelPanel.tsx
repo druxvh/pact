@@ -3,6 +3,7 @@ import { Badge, Button, confirm, DropdownContent, DropdownItem, DropdownMenu, Dr
 import { ReportMenuItem } from '@/features/safety/ReportEntry';
 import { cn } from '@/lib/cn';
 import { notify } from '@/lib/toast';
+import { LoadErrorLine } from './LoadError';
 import { describeError, toCommunityError } from './mapping';
 import { can } from './permissions';
 import { isMuted, useCommunityPrefs } from './prefs';
@@ -27,6 +28,7 @@ export function ChannelPanel({
   const activeChannelId = useCommunityStore((s) => s.activeChannelId);
   const unread = useCommunityStore((s) => s.unread);
   const selectChannel = useCommunityStore((s) => s.selectChannel);
+  const failedToLoad = useCommunityStore((s) => (s.loadFailure?.scope === 'community' && s.activeId === community.id ? s.loadFailure : null));
   const muted = useCommunityPrefs((s) => isMuted(s.muted, community.id));
 
   const leave = async () => {
@@ -90,6 +92,9 @@ export function ChannelPanel({
 
       <nav aria-label="Channels" className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2">
         <p className="px-2 pb-1 pt-1 text-[11px] font-medium uppercase tracking-wider text-subtle-foreground">Channels</p>
+        {failedToLoad && (
+          <LoadErrorLine message={`Couldn’t load channels. ${failedToLoad.message}`} onRetry={() => void useCommunityStore.getState().retryLoad()} />
+        )}
         {channels.map((c) => {
           const n = c.id === activeChannelId || muted ? 0 : (unread[c.id]?.count ?? 0);
           return (

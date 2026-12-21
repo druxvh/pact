@@ -203,8 +203,8 @@ export function SignInGate({ section }: { section: Section }) {
         <div className="space-y-1.5">
           <h1 className="text-lg font-semibold tracking-tight">Sign in to use {meta.label}</h1>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
-            Search, shortcuts and your recent sites work without an account. {meta.label}, and everything else in pact, needs one — and your notes and profile
-            then follow you to every device.
+            Search, shortcuts, your recent sites and the Tools work without an account. {meta.label}, and the rest of pact, needs one — and your notes and
+            profile then follow you to every device.
           </p>
         </div>
         <div className="text-left">

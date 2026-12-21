@@ -71,3 +71,30 @@ describe('errors', () => {
     expect(describeError(new Error('weird'))).toBe('weird');
   });
 });
+
+describe('what to say when the database says rate_limited', () => {
+  // One code, three different limits (wrong invite codes, 60 messages a minute, the Activity limits): only the operation says which sentence is true.
+  const limited = () => toCommunityError({ code: 'P0001', message: 'rate_limited' });
+
+  it('joining with a code: the wrong-codes sentence', () => {
+    expect(describeError(limited(), 'join')).toBe('Too many wrong codes. Wait a few minutes and try again.');
+  });
+  it('sending a message: never "wrong codes"', () => {
+    const text = describeError(limited(), 'message');
+    expect(text).toBe('You’re sending messages too fast. Wait a moment and try again.');
+    expect(text).not.toMatch(/code/i);
+  });
+  it('anything else, or no operation given: a general "slow down" that is true everywhere', () => {
+    for (const op of [undefined, 'other'] as const) {
+      const text = describeError(limited(), op);
+      expect(text).toBe('You’re doing that a lot. Wait a little while and try again.');
+      expect(text).not.toMatch(/code/i);
+    }
+  });
+  it('works on the raw error as well as on a CommunityError, and the operation changes nothing else', () => {
+    expect(describeError({ code: 'P0001', message: 'rate_limited' }, 'message')).toBe(describeError(new CommunityError('rate_limited'), 'message'));
+    expect(describeError(new CommunityError('network'), 'message')).toBe(describeError(new CommunityError('network'), 'join'));
+    expect(describeError(new CommunityError('slowmode', undefined, { seconds: 30 }), 'message')).toContain('30');
+    expect(describeError(new Error('weird'), 'join')).toBe('weird');
+  });
+});

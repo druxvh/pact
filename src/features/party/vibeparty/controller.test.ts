@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PartyController, PENDING_TTL_MS, STALE_MEMBER_MS } from './controller';
+import { PartyController, PENDING_TTL_MS, STALE_MEMBER_MS, UNSENT_CHAT_MAX, UNSENT_CHAT_TTL_MS } from './controller';
 import {
   type BackgroundToContent,
   type ClientMessage,
@@ -735,5 +735,163 @@ describe('who is in the party: the signed-in account', () => {
     d.c.restore(old);
     d.c.handleContent(4, { type: 'vibeparty:hello' });
     expect(d.to(4, 'vibeparty:joined')[0]).toMatchObject({ state: { room: ROOM, peers: [{ name: 'Alex' }] } }); // joins as the account now, not the old name
+  });
+});
+
+describe('chat typed while the connection is down', () => {
+  type ChatOut = Extract<ClientMessage, { t: 'chat' }>;
+  const chatsSent = (t: FakeTransport) => t.sent.filter((m): m is ChatOut => m.t === 'chat');
+  const link = (c: PartyController, t: FakeTransport, mode: ConnectionMode) => {
+    t.mode = mode;
+    c.transportStatus(ROOM, t.status());
+  };
+  const say = (c: PartyController, tab: number, text: string) => c.handleContent(tab, { type: 'vibeparty:chat', text });
+  const stateWith = (c: PartyController, chat: Array<{ id: string; text: string }>) =>
+    c.transportMessage({
+      t: 'state',
+      room: ROOM,
+      peers: c.stateOf(ROOM)?.peers ?? [],
+      queue: [],
+      chat: chat.map((m) => ({ id: m.id, peerId: 'remote', name: 'Sam', text: m.text, at: 1 })),
+      media: null,
+    });
+
+  it('is kept while the link is down and goes out when it is live again — oldest first, the sender seeing it all along', () => {
+    const { c, relay, to } = setup({ relay: true });
+    const t = relay as FakeTransport;
+    join(c, 1, 'Alex');
+    link(c, t, 'reconnecting');
+    say(c, 1, 'first');
+    say(c, 1, 'second');
+    expect(to(1, 'vibeparty:chat').map((m) => m.message.text)).toEqual(['first', 'second']);
+    expect(chatsSent(t)).toEqual([]);
+
+    link(c, t, 'live');
+    expect(chatsSent(t).map((m) => m.text)).toEqual(['first', 'second']);
+    expect(chatsSent(t).map((m) => m.id)).toEqual(to(1, 'vibeparty:chat').map((m) => m.message.id)); // the same messages, not copies
+    link(c, t, 'live'); // a repeated "live" does not send them again
+    expect(chatsSent(t)).toHaveLength(2);
+  });
+
+  it('also waits while the first connection is still being made, and while the room refuses us', () => {
+    const { c, relay } = setup({ relay: true });
+    const t = relay as FakeTransport;
+    t.mode = 'connecting';
+    join(c, 1, 'Alex');
+    say(c, 1, 'early');
+    link(c, t, 'error');
+    say(c, 1, 'refused');
+    link(c, t, 'live');
+    expect(chatsSent(t).map((m) => m.text)).toEqual(['early', 'refused']);
+  });
+
+  it('what the hub does not have yet stays in the sender’s copy when its picture of the room arrives, and is sent again; what it has is done with', () => {
+    const { c, relay, to } = setup({ relay: true });
+    const t = relay as FakeTransport;
+    join(c, 1, 'Alex');
+    link(c, t, 'reconnecting');
+    say(c, 1, 'typed offline');
+    link(c, t, 'live');
+    const id = chatsSent(t)[0]?.id as string;
+    expect(chatsSent(t)).toHaveLength(1);
+
+    // the hub answers our join with the room as it was before it processed our message: it replaces our copy…
+    stateWith(c, [{ id: 'm9', text: 'someone else' }]);
+    // …but ours is still there (and sent once more — a hub that already has it ignores the repeat)
+    expect(
+      to(1, 'vibeparty:joined')
+        .at(-1)
+        ?.state.chat.map((m) => m.text),
+    ).toEqual(['someone else', 'typed offline']);
+    expect(chatsSent(t).map((m) => m.id)).toEqual([id, id]);
+
+    // once the hub's picture has it, it is not kept or sent any more
+    stateWith(c, [
+      { id: 'm9', text: 'someone else' },
+      { id, text: 'typed offline' },
+    ]);
+    stateWith(c, [{ id: 'm9', text: 'someone else' }]);
+    expect(
+      to(1, 'vibeparty:joined')
+        .at(-1)
+        ?.state.chat.map((m) => m.text),
+    ).toEqual(['someone else']);
+    expect(chatsSent(t)).toHaveLength(2);
+  });
+
+  it('is not sent forever: at most three tries in all for a hub that keeps not having it', () => {
+    const { c, relay } = setup({ relay: true });
+    const t = relay as FakeTransport;
+    join(c, 1, 'Alex');
+    link(c, t, 'reconnecting');
+    say(c, 1, 'stubborn');
+    link(c, t, 'live');
+    for (let i = 0; i < 6; i++) stateWith(c, []);
+    expect(chatsSent(t)).toHaveLength(3);
+  });
+
+  it(`keeps at most ${UNSENT_CHAT_MAX} per room — the oldest are let go — and nothing older than five minutes`, () => {
+    const { c, relay, advance } = setup({ relay: true });
+    const t = relay as FakeTransport;
+    join(c, 1, 'Alex');
+    link(c, t, 'reconnecting');
+    for (let i = 1; i <= UNSENT_CHAT_MAX + 5; i++) say(c, 1, `m${i}`);
+    link(c, t, 'live');
+    const sent = chatsSent(t).map((m) => m.text);
+    expect(sent).toHaveLength(UNSENT_CHAT_MAX);
+    expect(sent[0]).toBe('m6');
+    expect(sent.at(-1)).toBe(`m${UNSENT_CHAT_MAX + 5}`);
+
+    t.sent.length = 0;
+    link(c, t, 'reconnecting');
+    say(c, 1, 'too late');
+    advance(UNSENT_CHAT_TTL_MS + 1);
+    link(c, t, 'live');
+    expect(chatsSent(t)).toEqual([]);
+  });
+
+  it('is not held when there is nobody to send to (this browser only), nor when the link is live', () => {
+    const local = setup({ relay: true });
+    const lt = local.relay as FakeTransport;
+    lt.mode = 'local';
+    lt.reason = 'signed-out';
+    join(local.c, 1, 'Alex');
+    say(local.c, 1, 'just here');
+    link(local.c, lt, 'live');
+    expect(chatsSent(lt)).toEqual([]);
+
+    const live = setup({ relay: true });
+    const t = live.relay as FakeTransport;
+    join(live.c, 1, 'Alex');
+    say(live.c, 1, 'now');
+    expect(chatsSent(t).map((m) => m.text)).toEqual(['now']);
+    link(live.c, t, 'reconnecting');
+    link(live.c, t, 'live');
+    expect(chatsSent(t)).toHaveLength(1); // not sent a second time when the link comes back
+  });
+
+  it('is dropped when the last tab leaves the party (it was never meant for another room)', () => {
+    const { c, relay } = setup({ relay: true });
+    const t = relay as FakeTransport;
+    join(c, 1, 'Alex');
+    link(c, t, 'reconnecting');
+    say(c, 1, 'orphan');
+    c.leaveTab(1);
+    join(c, 1, 'Alex');
+    link(c, t, 'live');
+    expect(chatsSent(t)).toEqual([]);
+  });
+
+  it('is only sent to its own room', () => {
+    const { c, relay } = setup({ relay: true });
+    const t = relay as FakeTransport;
+    join(c, 1, 'Alex', 'room-one');
+    join(c, 2, 'Sam', 'room-two');
+    t.mode = 'reconnecting';
+    c.handleContent(1, { type: 'vibeparty:chat', text: 'for one' });
+    c.handleContent(2, { type: 'vibeparty:chat', text: 'for two' });
+    t.mode = 'live';
+    c.transportStatus('room-two', t.status());
+    expect(chatsSent(t).map((m) => `${m.room}: ${m.text}`)).toEqual(['room-two: for two']);
   });
 });

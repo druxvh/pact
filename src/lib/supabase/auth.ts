@@ -3,8 +3,9 @@ import { CONSENT, CONSENT_DECLINED_MESSAGE, requestDataConsent } from '@/lib/dat
 import { getAuthRedirectUrl, isExtension, launchAuthFlow } from '@/lib/ext';
 import { connectivity, isOffline } from '@/lib/offline';
 import { supabase } from '@/lib/supabase/client';
-import { bindTab, claimLocalData, startAccountWatch, tabOwner } from '@/lib/supabase/owner';
+import { bindTab, claimLocalData, DECLINED, type DeviceOnlyData, startAccountWatch, tabOwner } from '@/lib/supabase/owner';
 import { removeStoredSession, type StoredSession, storedSession } from '@/lib/supabase/stored';
+import { notify } from '@/lib/toast';
 import { type AuthProvider, type AuthUser, useAuthStore } from '@/store/useAuthStore';
 
 const toUser = (session: Session): AuthUser => {
@@ -23,13 +24,72 @@ const fromStored = (s: StoredSession): AuthUser => ({ id: s.userId, email: s.ema
 
 const setGuest = () => useAuthStore.setState({ status: 'guest', user: null, offline: false });
 
+/** "1 task, 3 focus sessions and 40 messages" — what the question about switching accounts lists. */
+export function describeDeviceOnly(d: DeviceOnlyData): string {
+  const part = (n: number, one: string, many: string) => (n > 0 ? [`${n.toLocaleString('en-US')} ${n === 1 ? one : many}`] : []);
+  const parts = [
+    ...part(d.tasks, 'task', 'tasks'),
+    ...part(d.sessions, 'focus session', 'focus sessions'),
+    ...part(d.messages, 'chat message', 'chat messages'),
+    ...part(d.snapshots, 'saved snapshot', 'saved snapshots'),
+  ];
+  if (parts.length < 2) return parts.join('');
+  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+/** Only the tab being looked at asks (a hidden one would ask a person who isn't there — and every tab asking would be several questions). */
+const whenVisible = (): Promise<void> =>
+  document.visibilityState === 'visible'
+    ? Promise.resolve()
+    : new Promise((resolve) => {
+        const on = () => {
+          if (document.visibilityState !== 'visible') return;
+          document.removeEventListener('visibilitychange', on);
+          resolve();
+        };
+        document.addEventListener('visibilitychange', on);
+      });
+
+/** A different account is signing in on a device that still holds the previous person's data that exists nowhere else: ask before removing it. */
+async function confirmSwitch(what: DeviceOnlyData): Promise<boolean> {
+  await whenVisible();
+  const { confirm } = await import('@/components/ui'); // (loaded on demand: the auth code is needed long before any dialog is)
+  return confirm({
+    title: 'Switch accounts on this device?',
+    description: `This device still holds ${describeDeviceOnly(what)} from the previous account that aren’t saved anywhere else. Signing in as a different account removes them from this device, because they can’t be shown to someone else. To keep them, stay signed out, export a backup from Settings → Data, then sign in again.`,
+    confirmLabel: 'Remove it and sign in',
+    cancelLabel: 'Keep it, stay signed out',
+    destructive: true,
+  });
+}
+
+/** The person chose to keep what is on the device: undo this sign-in on THIS device only (the account's other devices stay signed in), and touch nothing. */
+async function stepBackFrom(): Promise<void> {
+  try {
+    await supabase?.auth.signOut({ scope: 'local' });
+  } catch {
+    /* removed by hand below */
+  }
+  if (storedSession()) removeStoredSession();
+  setGuest();
+  notify.info(
+    'You’re still signed out',
+    'Nothing on this device was changed. Export a backup from Settings → Data if you want to keep it, then sign in again.',
+  );
+}
+
 /**
  * Make `user` the signed-in account of this tab — after making sure this device's data is theirs. If it belonged to
  * someone else (or this tab's memory does), nothing is shown to the new account: persistence is frozen, the old
- * data is wiped by whichever tab noticed first, and the page reloads.
+ * data is wiped by whichever tab noticed first, and the page reloads. Data that exists only on this device is not wiped
+ * without asking (see `claimLocalData`).
  */
 async function adopt(user: AuthUser, offline: boolean): Promise<void> {
-  const clean = await claimLocalData(user.id, tabOwner());
+  const clean = await claimLocalData(user.id, tabOwner(), confirmSwitch);
+  if (clean === DECLINED) {
+    await stepBackFrom();
+    return;
+  }
   if (!clean) {
     window.location.reload();
     return;

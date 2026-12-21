@@ -187,7 +187,10 @@ export function encodeIndexed(w: number, h: number, indices: Uint8Array, palette
           const r = filterRow(f, cur, prev, 1);
           let sum = 0;
           for (let i = 1; i < r.length; i++) sum += Math.abs(((r[i] as number) << 24) >> 24);
-          if (sum < bestSum) (bestSum = sum), (bestRow = r);
+          if (sum < bestSum) {
+            bestSum = sum;
+            bestRow = r;
+          }
         }
         parts.push(bestRow as Uint8Array);
       }
@@ -202,7 +205,9 @@ export function encodeIndexed(w: number, h: number, indices: Uint8Array, palette
   ihdr[8] = depth;
   ihdr[9] = 3;
   const plte = new Uint8Array(palette.length * 3);
-  palette.forEach((c, i) => plte.set([c[0], c[1], c[2]], i * 3));
+  palette.forEach((c, i) => {
+    plte.set([c[0], c[1], c[2]], i * 3);
+  });
   const alphas = palette.map((c) => c[3] ?? 255);
   const hasAlpha = alphas.some((a) => a !== 255);
   const parts: Uint8Array[] = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('PLTE', plte)];
@@ -222,5 +227,10 @@ export function encodeRgba(w: number, h: number, rgba: Uint8Array): Uint8Array {
   dv.setUint32(4, h);
   ihdr[8] = 8;
   ihdr[9] = 6;
-  return Buffer.concat([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(parts), { level: 9 })), chunk('IEND', new Uint8Array(0))]);
+  return Buffer.concat([
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(Buffer.concat(parts), { level: 9 })),
+    chunk('IEND', new Uint8Array(0)),
+  ]);
 }

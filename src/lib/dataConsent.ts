@@ -8,7 +8,13 @@
  *
  *   • `hasDataConsent`      — is it granted right now?
  *   • `requestDataConsent`  — ask (a browser prompt; must be called straight from a click, like any permission request);
- *   • `watchDataConsent`    — follow changes made in about:addons.
+ *   • `watchDataConsent`    — follow changes made in about:addons;
+ *   • `consentGatedFetch`   — a `fetch` that re-asks at SEND time, for the Supabase client (below).
+ *
+ * "Optional" is a promise that nothing is sent without consent — at any moment, not only at the click that asked. A person can withdraw a
+ * category later in about:addons; `requestDataConsent` is only the first question. So the browser is asked again, at the moment of sending,
+ * by whatever sends: the usage counter (src/lib/analytics/queue.ts `allowed`), a watch party starting or joining, and every request the
+ * Supabase client makes (`consentGatedFetch`). A long-lived Realtime socket is the one thing a fetch wrapper cannot stop: see the note there.
  *
  * Chromium has no such system (its store listing carries the disclosure), so on every other build everything is "granted" and
  * nothing is ever asked. Outside an extension (the dev server) and on a Firefox that doesn't know the property: also granted —
@@ -114,3 +120,76 @@ export function withConsent<T extends object>(
 /** The answer given to the person when a feature needs consent they did not give. */
 export const CONSENT_DECLINED_MESSAGE =
   'Firefox is set not to let pact share this. Turn it on in about:addons → pact → Permissions (data collection), then try again.';
+
+// ── send-time gate for the Supabase client ──────────────────────────────────────────────────────────────────────────────
+
+type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+
+/** Public Supabase Auth endpoints: provider list, health, and ending a session send nothing about the person. */
+const OPEN_AUTH_PATHS = new Set(['/auth/v1/health', '/auth/v1/settings', '/auth/v1/logout']);
+
+function headerOf(input: RequestInfo | URL, init: RequestInit | undefined, name: string): string | null {
+  try {
+    if (init?.headers) return new Headers(init.headers).get(name);
+    if (typeof Request !== 'undefined' && input instanceof Request) return input.headers.get(name);
+  } catch {
+    /* unreadable headers: treated as absent */
+  }
+  return null;
+}
+
+/**
+ * Does this request carry something about the person? Yes when it is an Auth call (sign-in, token refresh, the user's own record) or is made
+ * with a user's access token. A request made with only the publishable key (a guest: the public feature-switch list, §3c of the privacy
+ * policy) carries nothing personal, so it is never held back — a guest who declined everything still gets the app.
+ */
+export function isPersonalRequest(input: RequestInfo | URL, init?: RequestInit): boolean {
+  let path = '';
+  try {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    path = new URL(raw, 'https://placeholder.invalid').pathname;
+  } catch {
+    /* an odd input: judged by its headers alone */
+  }
+  if (path.startsWith('/auth/v1/')) return !OPEN_AUTH_PATHS.has(path);
+  const bearer = headerOf(input, init, 'authorization')?.replace(/^Bearer\s+/i, '') ?? '';
+  const apikey = headerOf(input, init, 'apikey') ?? '';
+  return bearer !== '' && bearer !== apikey;
+}
+
+/** What a refused request gets: a 403 with the reason, shaped like Supabase's own errors (so callers show `message`, and a sign-out still completes locally). */
+export const consentRefusal = (): Response =>
+  new Response(JSON.stringify({ message: CONSENT_DECLINED_MESSAGE, error: 'data_collection_consent_withdrawn', code: 'consent_withdrawn' }), {
+    status: 403,
+    headers: { 'content-type': 'application/json' },
+  });
+
+/**
+ * Wraps a `fetch` so that, on Firefox, every request that carries something about the person re-asks `permissions.contains` and is ANSWERED
+ * (403, nothing sent) when the account categories have been withdrawn in about:addons. The answer is shared for `ttlMs` (default 1.5 s) so a
+ * burst of requests costs one question. Anywhere else (`active` false) it returns `base` itself — no wrapper, no cost.
+ *
+ * Not covered, and why: a Realtime WebSocket that is already open keeps delivering until it closes (the browser has no hook to cut it from
+ * here). Cutting it when the consent is withdrawn is the owner of the client's job: `watchDataConsent(CONSENT.account, (ok) => ok || supabase.realtime.disconnect())`.
+ */
+export function consentGatedFetch(
+  base: FetchLike,
+  categories: readonly DataCategory[] = CONSENT.account,
+  deps: ConsentDeps & { ttlMs?: number; now?: () => number } = {},
+): FetchLike {
+  const { active } = resolve(deps);
+  if (!active) return base;
+  const ttl = deps.ttlMs ?? 1500;
+  const now = deps.now ?? Date.now;
+  let answer: { at: number; value: Promise<boolean> } | null = null;
+  const granted = (): Promise<boolean> => {
+    const t = now();
+    if (!answer || t - answer.at > ttl) answer = { at: t, value: hasDataConsent(categories, deps) };
+    return answer.value;
+  };
+  return async (input, init) => {
+    if (!isPersonalRequest(input, init)) return base(input, init);
+    if (!(await granted())) return consentRefusal();
+    return base(input, init);
+  };
+}

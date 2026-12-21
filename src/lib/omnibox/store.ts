@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import { forgetUsage, recordUsage, togglePinned } from '@/lib/omnibox/frecency';
 import type { UsageEntry } from '@/lib/omnibox/types';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 type OmniState = {
   entries: Record<string, UsageEntry>;
@@ -25,7 +26,7 @@ export const useOmniStore = create<OmniState>()(
       togglePin: (key) => set((s) => togglePinned(s, key)),
       clear: () => set({ entries: {}, pinned: [] }),
     }),
-    { name: 'pact-omnibox', version: 1 },
+    { name: 'pact-omnibox', version: 1, storage: safeJSONStorage() },
   ),
 );
 

@@ -6,6 +6,7 @@ import { Badge, IconButton } from '@/components/ui';
 import { type ColumnId, type Task, useKanbanStore } from '@/features/kanban/store';
 import { SortableTaskCard } from '@/features/kanban/TaskCard';
 import { cn } from '@/lib/cn';
+import { isImeEvent } from '@/lib/hotkeys';
 import { spring } from '@/lib/motion';
 import type { Person } from '@/types/user';
 
@@ -89,12 +90,13 @@ export function KanbanColumn({ column, index, boardId, ids, tasksById, memberByI
               <input
                 // biome-ignore lint/a11y/noAutofocus: the field appears because the person pressed “Add task”
                 autoFocus
+                dir="auto"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') {
                     e.preventDefault();
-                    commit();
+                    if (!isImeEvent(e.nativeEvent)) commit(); // (Enter that confirms an IME candidate is not "add")
                   } else if (e.key === 'Escape') {
                     e.stopPropagation();
                     setDraft('');

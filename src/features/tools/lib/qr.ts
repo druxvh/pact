@@ -1,4 +1,5 @@
 import { encode } from 'uqr';
+import { contrastRatio, parseColor, relativeLuminance } from '@/features/tools/lib/color';
 
 export type Ecc = 'L' | 'M' | 'Q' | 'H';
 export type ModuleStyle = 'square' | 'dots';
@@ -8,6 +9,33 @@ export type QrOptions = { ecc: Ecc; style: ModuleStyle; fg: string; bg: string; 
 /** Generate the boolean module matrix for `text`. */
 export function qrMatrix(text: string, ecc: Ecc): boolean[][] {
   return encode(text, { ecc, border: 0 }).data;
+}
+
+/**
+ * What a screen reader says for the picture: the content (shortened) for text, or the network's *name* for Wi-Fi — never its password,
+ * which is in the code but not something to read out loud.
+ */
+export function qrAlt(kind: 'text' | 'wifi', value: string): string {
+  const flat = value.replace(/\s+/g, ' ').trim();
+  if (!flat) return 'Generated QR code';
+  const shown = Array.from(flat).length > 60 ? `${Array.from(flat).slice(0, 60).join('')}…` : flat;
+  return kind === 'wifi' ? `Generated QR code for joining the Wi-Fi network “${shown}”` : `Generated QR code for “${shown}”`;
+}
+
+/**
+ * A text colour that reads (4.5:1) on whatever background the person picked for the code — the preview box takes that background, not the
+ * page's. A soft grey when that is enough, black or white (whichever is further from the background) when it is not.
+ */
+export function readableInk(background: string): string {
+  const bg = parseColor(background);
+  if (!bg) return '#525252';
+  const solid = { ...bg, a: 1 };
+  const soft = relativeLuminance(solid) > 0.18 ? '#525252' : '#d4d4d4';
+  const softRgb = parseColor(soft);
+  if (softRgb && contrastRatio(softRgb, solid) >= 4.5) return soft;
+  const black = { r: 0, g: 0, b: 0, a: 1 };
+  const white = { r: 255, g: 255, b: 255, a: 1 };
+  return contrastRatio(black, solid) >= contrastRatio(white, solid) ? '#000000' : '#ffffff';
 }
 
 /** Wi-Fi share string understood by phone cameras. */

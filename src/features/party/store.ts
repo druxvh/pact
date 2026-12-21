@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { isValidRoomCode, normalizeRoomCode } from '@/features/party/roomCode';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export type RecentRoom = { code: string; at: number };
 
@@ -45,6 +46,7 @@ export const usePartyStore = create<PartyState>()(
     }),
     {
       name: 'pact-party',
+      storage: safeJSONStorage(),
       // v2: the "name in the party" setting is gone — a party uses your pact account's name, @username and picture. Rebuilding the
       // object here drops the old `name` instead of carrying it around forever.
       version: 2,

@@ -11,7 +11,7 @@ export function AnalyticsNotice({ canToggle = false, className }: { canToggle?: 
   const set = useSettingsStore((s) => s.set);
   return (
     <p data-analytics-notice className={cn('text-xs leading-relaxed text-subtle-foreground', className)}>
-      {on ? 'pact counts anonymous usage (no content, no IP).' : 'Anonymous usage counting is off.'}{' '}
+      {on ? 'pact counts anonymous usage (no content; no IP address is stored).' : 'Anonymous usage counting is off.'}{' '}
       {canToggle ? (
         <button type="button" onClick={() => set('analytics', !on)} className="rounded-sm underline underline-offset-4 hover:text-foreground">
           {on ? 'Turn off' : 'Turn on'}

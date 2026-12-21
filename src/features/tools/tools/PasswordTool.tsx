@@ -1,6 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconButton, Slider, Switch } from '@/components/ui';
 import { entropyBits, generatePassword, type PasswordOptions, randomId, SETS, type SetKey, strengthLabel } from '@/features/tools/lib/password';
 import { CopyButton, Field, ResultRow } from '@/features/tools/ui';
@@ -40,6 +40,17 @@ export function PasswordTool() {
   const regenerate = useCallback(() => setPassword(generatePassword(opts)), [opts]);
   useEffect(regenerate, [regenerate]);
 
+  // One polite status line for screen readers, and only when the person asks for something new. The password itself is *not* a live
+  // region: that read the whole secret out loud on every slider tick and toggle, and once more when the page opened.
+  const [announcement, setAnnouncement] = useState('');
+  const announceTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(announceTimer.current), []);
+  const announce = (message: string) => {
+    window.clearTimeout(announceTimer.current);
+    setAnnouncement(''); // clearing first makes the same message speak again when the same button is pressed twice
+    announceTimer.current = window.setTimeout(() => setAnnouncement(message), 60);
+  };
+
   const enabledCount = Object.values(opts.sets).filter(Boolean).length;
   const bits = entropyBits(opts);
   const strength = strengthLabel(bits);
@@ -54,8 +65,11 @@ export function PasswordTool() {
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="space-y-6">
         <div className="relative rounded-lg border bg-muted/30 p-5 pr-24">
-          <p className="min-h-[3.25rem] break-all font-mono text-xl leading-relaxed tracking-wide sm:text-2xl" aria-live="polite">
+          <p id="password-output" className="min-h-[3.25rem] break-all font-mono text-xl leading-relaxed tracking-wide sm:text-2xl">
             <Colored value={password} />
+          </p>
+          <p role="status" className="sr-only">
+            {announcement}
           </p>
           <div className="absolute right-3 top-3 flex items-center gap-1">
             <IconButton
@@ -64,6 +78,7 @@ export function PasswordTool() {
               onClick={() => {
                 regenerate();
                 setSpin((n) => n + 1);
+                announce(`New password generated: ${opts.length} characters, ${strength.label.toLowerCase()}.`);
               }}
             >
               <motion.span animate={{ rotate: spin * 360 }} transition={spring.soft} className="grid place-items-center">
@@ -86,6 +101,7 @@ export function PasswordTool() {
             aria-valuenow={Math.round(bits)}
             aria-valuemin={0}
             aria-valuemax={128}
+            aria-valuetext={`${strength.label}, ${Math.round(bits)} bits of entropy`}
             aria-label="Password strength"
           >
             <motion.div
@@ -128,7 +144,14 @@ export function PasswordTool() {
       <aside className="space-y-3 rounded-lg border bg-card/60 p-4" aria-label="Random identifiers">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-semibold">Identifiers</h3>
-          <IconButton label="Regenerate identifiers" size="icon-sm" onClick={newIds}>
+          <IconButton
+            label="Regenerate identifiers"
+            size="icon-sm"
+            onClick={() => {
+              newIds();
+              announce('New identifiers generated.');
+            }}
+          >
             <RefreshCw />
           </IconButton>
         </div>

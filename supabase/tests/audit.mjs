@@ -72,10 +72,10 @@ await t('notes: 30 MB of text per person, on insert and when a note grows; shrin
   await as(db, u, `update public.notes set body = repeat('z', 400000) where id = 'big1'`); // shrinking
   await as(db, u, `update public.notes set body = 'hello world' where id = 'small'`); // a small edit
 });
-await t('notebooks: at most 100 per person', async () => {
+await t('notebooks: at most 100 per person (and the error names notebooks, not notes)', async () => {
   const u = await mk('shelver');
   await as(db, u, `insert into public.notebooks (id, name) select 'b' || g, 'x' from generate_series(1, 100) g`);
-  await denied(as(db, u, `insert into public.notebooks (id, name) values ('b101', 'x')`), /quota_notes/);
+  await denied(as(db, u, `insert into public.notebooks (id, name) values ('b101', 'x')`), /quota_notebooks/);
   await as(db, u, `insert into public.notebooks (id, name) values ('b1', 'renamed') on conflict (owner_id, id) do update set name = excluded.name`);
 });
 await t('messages: 60 a minute per person, then rate_limited — and it only counts the person posting', async () => {

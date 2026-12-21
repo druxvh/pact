@@ -17,7 +17,30 @@ export const FIREFOX_PERMISSIONS: readonly string[] = CHROMIUM_PERMISSIONS.filte
 /** The only site with a REQUIRED host permission (and the only static content script): see wxt.config.ts. */
 export const YOUTUBE_MATCH = 'https://www.youtube.com/*';
 
-export const MIN_CHROME_VERSION = '116';
+/**
+ * 120, not the 116 the first drafts said. Two things decide it:
+ *   • the bundled pdf.js *legacy* build calls `Promise.withResolvers` directly (a plain call, not polyfilled) — Chrome 119 added it, so PDF
+ *     tools throw on 116-118 — checked in node_modules/pdfjs-dist/legacy/build/pdf.mjs, and scripts/release/manifest.test.ts re-checks it;
+ *   • `runtime.getContexts` (the offscreen host lookup) and the WebSocket-aware service-worker lifetime are older (116).
+ * 120 is the first stable after 119, so nobody is asked to run a version that only just shipped the missing feature.
+ * Everything that quotes the number (README, BUILD.md, the listing) is held to this constant by manifest.test.ts.
+ */
+export const MIN_CHROME_VERSION = '120';
+
+/**
+ * The store summary and the manifest `description`: ONE string, so the listing and the manifest cannot drift (a test holds docs/STORE_LISTING.md
+ * to it). Chrome allows at most 132 characters. It says what the product is; the social parts are "optional" because a guest never needs them,
+ * and nothing here suggests 1:1 messaging — Direct messages with the demo friends are a local simulation (README, docs/STORE_LISTING.md).
+ */
+export const DESCRIPTION = 'A new tab with search, notes, tasks, a focus timer and tiny tools. Optional: private communities and watching YouTube together.';
+
+/**
+ * The PUBLIC half of the key that pins the Chromium extension id for hand-installed betas (`bun run zip:manual`); store builds omit it.
+ * The matching private key was discarded and nothing needs it. The id it yields is checked in redirectUrls.test.ts.
+ * (Moved here from wxt.config.ts so the sign-in redirect URL it implies can be computed and listed by `bun run release:check`.)
+ */
+export const PINNED_EXTENSION_KEY =
+  'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4/x6PMiVL9x/qwdvMDnr65dwZ20f0uU4IPKauIex/pHrJ/k0DXTSjVxW1UNCNLNoRCsidF90a/15KhS1k9t7x50JKdN285jBBgFzscdTNG5K+IZABaA5a5Mjj8FOJ7enP5ovxhVLdii7XlTWDpEKZ9nPmyux3F8nsgAK3JZOEDhBYnJHRDQwilCk88svoRNI/5mUC69tq32slLp8820Q30NVgQK0v97mRQ9mct8HQPhuRtl5UgSDhqY9IpF+oVFhzIiRRJiC15m3g2b/w/an4KOLZu7DRc4gnaM2i5x4GS0oqF4kmYEk3/uF4PHghUn4sKYnXjgIC6JdgUsgze8PSQIDAQAB';
 
 // ── Firefox ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -78,7 +101,8 @@ export function geckoSettings(envId: string | undefined): BrowserSpecificSetting
   };
 }
 
-export const isPlaceholderGeckoId = (id: unknown): boolean => typeof id !== 'string' || id === '' || id === GECKO_ID_PLACEHOLDER || /\.invalid$/.test(id) || /@example\.(com|org|net)$/i.test(id);
+export const isPlaceholderGeckoId = (id: unknown): boolean =>
+  typeof id !== 'string' || id === '' || id === GECKO_ID_PLACEHOLDER || /\.invalid$/.test(id) || /@example\.(com|org|net)$/i.test(id);
 
 /** The text printed by `build:firefox` / `zip:firefox` while the placeholder id is in use. */
 export function placeholderWarning(): string {

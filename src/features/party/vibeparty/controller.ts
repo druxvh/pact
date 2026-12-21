@@ -38,6 +38,8 @@ import { cleanIdentity, cleanIntent, cleanRoom, makeIdentity, parseContentMessag
 
 type Member = { room: string; peerId: string; lastSeen: number } & Identity;
 type Pending = { room: string; at: number; intent?: JoinIntent };
+/** A chat message typed while the room's link was down, until the hub is known to have it. */
+type UnsentChat = { room: string; message: ChatMessage; queuedAt: number; attempts: number };
 
 export type ControllerDeps = {
   now: () => number;
@@ -72,6 +74,15 @@ export type PersistedController = {
 export const STALE_MEMBER_MS = 70_000;
 /** How long a tab we opened for a party may take to load YouTube before we stop expecting it. */
 export const PENDING_TTL_MS = 120_000;
+/**
+ * Chat typed while a room's connection is down (connecting, reconnecting, refused) is kept — at most this many messages per room, the
+ * oldest let go first — and sent when the room is live again. Anything older than the TTL is let go: a message that arrives ten minutes
+ * late is worse than one that never does.
+ */
+export const UNSENT_CHAT_MAX = 20;
+export const UNSENT_CHAT_TTL_MS = 5 * 60_000;
+/** Sent when the link came back, and again (at most this many times in all) each time the hub's picture of the room still lacks it. */
+const UNSENT_CHAT_ATTEMPTS = 3;
 
 /** A member's identity without its bookkeeping. */
 const whoIs = (m: Member): Identity => makeIdentity(m.name, m.username, m.avatar);
@@ -80,6 +91,7 @@ export class PartyController {
   private readonly rooms = new Map<string, Room>();
   private readonly members = new Map<number, Member>();
   private readonly pending = new Map<number, Pending>();
+  private unsent: UnsentChat[] = [];
   private latencyMs = 0;
 
   constructor(private readonly deps: ControllerDeps) {}
@@ -164,7 +176,9 @@ export class PartyController {
         const message: ChatMessage = { id: this.deps.uuid(), peerId, ...whoIs(member), text: msg.text, at: this.deps.now() };
         room.addChat(message);
         this.broadcast(room.id, { type: 'vibeparty:chat', message });
-        this.deps.transport?.send({ t: 'chat', room: room.id, peerId, id: message.id, text: message.text, at: message.at });
+        // The sender sees their own message at once. If the room's link is down it cannot have left, so it waits for the link
+        // (the hub's picture of the room would otherwise replace this copy, and the message would vanish for everybody).
+        if (this.deps.transport && !this.sendChat(message, room.id) && this.linkExpected(room.id)) this.holdChat(room.id, message);
         this.changed();
         return;
       }
@@ -368,8 +382,10 @@ export class PartyController {
     this.deps.transport?.send({ t: 'leave', room: member.room, peerId: member.peerId });
     if (!silent) this.deps.send(tabId, { type: 'vibeparty:left' });
     if (room) {
-      if (this.tabsIn(member.room).length === 0) this.rooms.delete(member.room);
-      else this.broadcast(member.room, { type: 'vibeparty:presence', peers: room.peers() });
+      if (this.tabsIn(member.room).length === 0) {
+        this.rooms.delete(member.room);
+        this.unsent = this.unsent.filter((u) => u.room !== member.room);
+      } else this.broadcast(member.room, { type: 'vibeparty:presence', peers: room.peers() });
     }
     this.changed();
   }
@@ -388,6 +404,7 @@ export class PartyController {
     for (const [tabId, p] of [...this.pending]) {
       if (now - p.at > PENDING_TTL_MS) this.pending.delete(tabId);
     }
+    if (this.unsent.length > 0) this.unsent = this.unsent.filter((u) => now - u.queuedAt <= UNSENT_CHAT_TTL_MS);
   }
 
   // ── from the transport ──────────────────────────────────────────────────────
@@ -404,6 +421,7 @@ export class PartyController {
   /** A room's connection changed (connecting → live → reconnecting …). */
   transportStatus(roomId: string, status: LinkStatus): void {
     this.broadcast(roomId, { type: 'vibeparty:status', room: roomId, ...status });
+    if (status.mode === 'live') this.flushChat(roomId);
   }
 
   transportMessage(msg: ServerMessage): void {
@@ -418,6 +436,7 @@ export class PartyController {
     switch (msg.t) {
       case 'state': {
         room.replace(msg, this.latencyMs);
+        this.reconcileChat(room, msg.chat);
         for (const tabId of this.tabsIn(room.id)) this.sendJoined(tabId);
         break;
       }
@@ -509,6 +528,55 @@ export class PartyController {
     } catch {
       /* corrupt snapshot: start clean */
     }
+  }
+
+  // ── chat typed while the connection was down ────────────────────────────────
+
+  private sendChat(message: ChatMessage, roomId: string): boolean {
+    return this.deps.transport?.send({ t: 'chat', room: roomId, peerId: message.peerId, id: message.id, text: message.text, at: message.at }) ?? false;
+  }
+
+  /** Is the room's link one that comes back by itself (still connecting, dropped, refused)? Not "this browser only" — that has nobody to send to. */
+  private linkExpected(roomId: string): boolean {
+    const { mode } = this.linkOf(roomId);
+    return mode === 'connecting' || mode === 'reconnecting' || mode === 'error';
+  }
+
+  private holdChat(roomId: string, message: ChatMessage): void {
+    this.unsent.push({ room: roomId, message, queuedAt: this.deps.now(), attempts: 0 });
+    const mine = this.unsent.filter((u) => u.room === roomId);
+    if (mine.length > UNSENT_CHAT_MAX) {
+      const drop = new Set(mine.slice(0, mine.length - UNSENT_CHAT_MAX));
+      this.unsent = this.unsent.filter((u) => !drop.has(u));
+    }
+  }
+
+  /** The room is live again: what was typed meanwhile goes out, oldest first. */
+  private flushChat(roomId: string): void {
+    const now = this.deps.now();
+    this.unsent = this.unsent.filter((u) => now - u.queuedAt <= UNSENT_CHAT_TTL_MS);
+    for (const u of this.unsent) {
+      if (u.room !== roomId || u.attempts > 0) continue;
+      if (this.sendChat(u.message, roomId)) u.attempts = 1;
+    }
+  }
+
+  /**
+   * The hub told us how the room stands. Our own messages that it does not have yet are kept in our copy (its picture replaced ours) and
+   * sent again — it ignores one it already has, so this is safe — and the ones it has are done with. (A hub never echoes a message back to
+   * the member who sent it, so this is the only way to know.)
+   */
+  private reconcileChat(room: Room, inState: ChatMessage[]): void {
+    if (this.unsent.length === 0) return;
+    const now = this.deps.now();
+    const have = new Set(inState.map((m) => m.id));
+    this.unsent = this.unsent.filter((u) => {
+      if (u.room !== room.id) return true;
+      if (have.has(u.message.id) || now - u.queuedAt > UNSENT_CHAT_TTL_MS) return false;
+      room.addChat(u.message);
+      if (u.attempts < UNSENT_CHAT_ATTEMPTS && this.sendChat(u.message, room.id)) u.attempts += 1;
+      return true;
+    });
   }
 
   // ── helpers ─────────────────────────────────────────────────────────────────

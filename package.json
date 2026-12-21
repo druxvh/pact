@@ -1,6 +1,6 @@
 {
   "name": "pact",
-  "description": "pact — a new tab for notes, tasks, focus, tiny tools, chat and watching YouTube in sync with friends.",
+  "description": "pact — a new tab for notes, tasks, focus and tiny tools, with optional private communities and watching YouTube together.",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -14,6 +14,9 @@
     "zip:firefox": "WXT_OMIT_KEY=1 wxt zip -b firefox",
     "zip:edge": "WXT_OMIT_KEY=1 wxt zip -b edge",
     "zip:manual": "bun scripts/zip-manual.ts",
+    "redirect-urls": "bun scripts/redirect-urls.ts",
+    "notices": "bun scripts/third-party-notices.ts",
+    "notices:check": "bun scripts/third-party-notices.ts --check",
     "release:check": "bun scripts/check-release.ts",
     "release:check:manual": "bun scripts/check-release.ts --kind=manual",
     "bundle:budget": "bun scripts/bundle-budget.ts",

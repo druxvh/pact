@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useMemo, useState } from 'react';
 import { Button, GroupLabel, Input, Segmented, Select, Slider, Switch, Textarea } from '@/components/ui';
 import { contrastRatio, parseColor } from '@/features/tools/lib/color';
-import { type Ecc, type ModuleStyle, qrMatrix, qrPng, qrSvg, wifiPayload } from '@/features/tools/lib/qr';
+import { type Ecc, type ModuleStyle, qrAlt, qrMatrix, qrPng, qrSvg, readableInk, wifiPayload } from '@/features/tools/lib/qr';
 import { MAX_QR_BYTES } from '@/features/tools/limits';
 import { Field } from '@/features/tools/ui';
 import { spring } from '@/lib/motion';
@@ -58,9 +58,16 @@ export function QrTool() {
   const ratio = fgC && bgC ? contrastRatio(fgC, bgC) : 21;
   const inverted = fgC && bgC ? contrastRatio(fgC, { r: 255, g: 255, b: 255, a: 1 }) < contrastRatio(bgC, { r: 255, g: 255, b: 255, a: 1 }) : false;
 
+  const ink = readableInk(bg);
+  const alt = qrAlt(mode, mode === 'wifi' ? ssid : text);
+
   const savePng = async () => {
     if (!matrix) return;
-    download(await qrPng(matrix, opts, Number(pxSize)), 'pact-qr.png');
+    try {
+      download(await qrPng(matrix, opts, Number(pxSize)), 'pact-qr.png');
+    } catch {
+      notify.error('Couldn’t make the PNG', 'Try a smaller size, or download the SVG instead.');
+    }
   };
   const saveSvg = () => {
     if (!matrix) return;
@@ -91,17 +98,40 @@ export function QrTool() {
 
         {mode === 'text' ? (
           <Field label="Content" hint={`${text.length} chars`}>
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} autoFocus placeholder="https://… or any text" aria-label="QR content" />
+            <Textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={4}
+              autoFocus
+              dir="auto"
+              placeholder="https://… or any text"
+              aria-label="QR content"
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? 'qr-error' : undefined}
+            />
           </Field>
         ) : (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Network name (SSID)" className="sm:col-span-2">
-              <Input value={ssid} onChange={(e) => setSsid(e.target.value)} placeholder="My Wi-Fi" autoFocus />
+              <Input
+                value={ssid}
+                onChange={(e) => setSsid(e.target.value)}
+                placeholder="My Wi-Fi"
+                autoFocus
+                dir="auto"
+                autoComplete="off"
+                aria-label="Network name (SSID)"
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'qr-error' : undefined}
+              />
             </Field>
             <Field label="Password">
               <Input
                 value={wifiPass}
                 onChange={(e) => setWifiPass(e.target.value)}
+                aria-label="Wi-Fi password"
+                autoComplete="off"
+                spellCheck={false}
                 disabled={security === 'nopass'}
                 placeholder={security === 'nopass' ? 'Open network' : 'Password'}
               />
@@ -160,8 +190,8 @@ export function QrTool() {
             ).map(([label, val, set]) => (
               <div key={label}>
                 <GroupLabel>{label}</GroupLabel>
-                <label className="flex h-8 cursor-pointer items-center gap-2 rounded-md border bg-card/50 px-2 transition-colors hover:border-foreground/25">
-                  <span className="size-5 rounded-md border" style={{ background: val }} />
+                <label className="flex h-8 cursor-pointer items-center gap-2 rounded-md border bg-card/50 px-2 transition-colors hover:border-foreground/25 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring">
+                  <span className="size-5 rounded-md border" style={{ background: val }} aria-hidden="true" />
                   <span className="font-mono text-xs">{val}</span>
                   <input type="color" aria-label={label} value={val} onChange={(e) => set(e.target.value)} className="sr-only" />
                 </label>
@@ -173,15 +203,23 @@ export function QrTool() {
           </Field>
         </div>
 
+        {error && (
+          <p id="qr-error" role="alert" className="flex items-start gap-2 rounded-lg bg-destructive-soft px-3 py-2 text-[13px] text-destructive-text">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        )}
+
         <AnimatePresence>
           {matrix && (ratio < 3 || inverted) && (
             <motion.p
+              role="status"
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
               className="flex items-start gap-2 overflow-hidden rounded-lg bg-warning-soft px-3 py-2 text-[13px] text-warning-text"
             >
-              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
               {ratio < 3 ? 'Low contrast — some scanners may fail to read this code.' : 'Light-on-dark (inverted) codes aren’t supported by every scanner app.'}
             </motion.p>
           )}
@@ -195,7 +233,7 @@ export function QrTool() {
               <motion.img
                 key={src.length + fg + bg + style}
                 src={src}
-                alt="Generated QR code"
+                alt={alt}
                 initial={{ opacity: 0, scale: 0.94, filter: 'blur(6px)' }}
                 animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
                 exit={{ opacity: 0 }}
@@ -208,10 +246,12 @@ export function QrTool() {
                 key="empty"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
-                className="flex flex-col items-center gap-2 text-center text-neutral-400"
+                className="flex flex-col items-center gap-2 text-center"
+                style={{ color: ink }}
               >
-                <QrCode className="size-16" strokeWidth={1.2} />
-                <p className="max-w-[16ch] text-[13px]">{error ?? (mode === 'wifi' ? 'Enter a network name' : 'Type something to encode')}</p>
+                <QrCode className="size-16" strokeWidth={1.2} aria-hidden="true" />
+                {/* the reason for an empty preview is in the alert beside the field; this is only the placeholder, in a colour that reads on the code's own background */}
+                <p className="max-w-[16ch] text-[13px]">{error ? 'No code to show' : mode === 'wifi' ? 'Enter a network name' : 'Type something to encode'}</p>
               </motion.div>
             )}
           </AnimatePresence>

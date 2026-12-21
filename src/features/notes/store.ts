@@ -3,6 +3,7 @@ import { persist } from 'zustand/middleware';
 import type { Note, Notebook } from '@/features/notes/types';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { resolveInvite } from '@/store/members';
 import { ME_ID } from '@/store/useUserStore';
 
@@ -185,6 +186,8 @@ export const useNotesStore = create<NotesState>()(
     {
       name: 'pact-notes',
       version: 3,
+      // a full browser must not throw from inside `set()` (and lose the edit silently): the edit stays in memory and the person is told
+      storage: safeJSONStorage(),
       partialize: (s) => ({
         notebooks: s.notebooks,
         notes: s.notes,

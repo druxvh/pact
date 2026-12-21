@@ -80,15 +80,17 @@ export function ResultRow({ label, value, mono = true }: { label: string; value:
   );
 }
 
-/** Output box with an optional error state. */
+/** Output box with an optional error state, and a note (`warning`) for a result that came out but that the person should look at twice. */
 export function OutputBox({
   value,
   error,
+  warning,
   className,
   placeholder = 'Result appears here',
 }: {
   value: string;
   error?: string | null;
+  warning?: string | null;
   className?: string;
   placeholder?: string;
 }) {
@@ -104,7 +106,9 @@ export function OutputBox({
         <p className="font-sans text-[13px] text-destructive-text">{error}</p>
       ) : value ? (
         <>
-          <pre className="whitespace-pre-wrap break-all">{value.length > MAX_OUTPUT_SHOWN ? value.slice(0, MAX_OUTPUT_SHOWN) : value}</pre>
+          <pre dir="auto" className="whitespace-pre-wrap break-all">
+            {value.length > MAX_OUTPUT_SHOWN ? value.slice(0, MAX_OUTPUT_SHOWN) : value}
+          </pre>
           {value.length > MAX_OUTPUT_SHOWN && (
             <p className="mt-2 font-sans text-[11px] text-subtle-foreground">
               Showing the first {MAX_OUTPUT_SHOWN.toLocaleString()} of {value.length.toLocaleString()} characters — Copy takes all of it.
@@ -113,6 +117,11 @@ export function OutputBox({
         </>
       ) : (
         <p className="font-sans text-subtle-foreground">{placeholder}</p>
+      )}
+      {!error && value && warning && (
+        <p role="status" className="mt-2 border-t border-warning/30 pt-2 font-sans text-[12px] leading-snug text-warning-text">
+          {warning}
+        </p>
       )}
       {!error && value && <CopyButton text={value} size="icon-xs" className="absolute right-2 top-2" />}
     </div>

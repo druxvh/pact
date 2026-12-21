@@ -4,17 +4,18 @@ import { Button, confirm } from '@/components/ui';
 import { useChatStore } from '@/features/chat/store';
 import { useKanbanStore } from '@/features/kanban/store';
 import { useNotesStore } from '@/features/notes/store';
+import { drainNotes, useNotesSync } from '@/features/notes/sync/engine';
 import { AnalyticsRow } from '@/features/settings/AnalyticsRow';
 import { SnapshotRows } from '@/features/settings/DataSafety';
 import { DeleteAccountSection } from '@/features/settings/DeleteAccount';
+import { eraseCopy, eraseRowDescription, sampleWorkspaceCopy } from '@/features/settings/dataCopy';
+import { eraseThisDevice } from '@/features/settings/eraseDevice';
 import { useTimerStore } from '@/features/timer/store';
-import { resetAnalyticsAfterErase } from '@/lib/analytics';
 import { createSnapshot, exportBackupFile, startImportFromFile } from '@/lib/backup';
-import { clearSnapshots } from '@/lib/backup/db';
 import { pluralize } from '@/lib/format';
 import { notify } from '@/lib/toast';
-import { loadSampleWorkspace, resetAllData } from '@/store/demoServer';
-import { useSettingsStore } from '@/store/useSettingsStore';
+import { loadSampleWorkspace } from '@/store/demoServer';
+import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { useUserStore } from '@/store/useUserStore';
 import { SettingsRow, SettingsSection } from './ui';
 
@@ -24,6 +25,7 @@ export function DataSection() {
   const sessions = useTimerStore((s) => s.sessions.length);
   const messages = useChatStore((s) => s.messages.length);
   const friends = useUserStore((s) => s.friendIds.length);
+  const signedIn = useAuthStore(selectSignedIn);
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
 
@@ -40,14 +42,9 @@ export function DataSection() {
 
   const loadSample = async () => {
     const hasData = notes + tasks + messages + friends > 0;
-    const ok = await confirm({
-      title: 'Load the sample workspace?',
-      description: hasData
-        ? 'This replaces your current notes, boards, chats and friends on this device with example data. Export a backup first if you want to keep what you have.'
-        : 'Fills pact with example notes, a board, chats and friends so you can explore everything.',
-      confirmLabel: hasData ? 'Replace with samples' : 'Load samples',
-      destructive: hasData,
-    });
+    // (notes sync: for someone signed in, replacing them here replaces them in the account too, and the words say so)
+    const copy = sampleWorkspaceCopy({ signedIn, notes, hasData });
+    const ok = await confirm({ title: 'Load the sample workspace?', description: copy.description, confirmLabel: copy.confirmLabel, destructive: hasData });
     if (!ok) return;
     if (hasData) await createSnapshot({ kind: 'safety', label: 'Before loading the sample workspace' }).catch(() => null);
     loadSampleWorkspace();
@@ -55,19 +52,18 @@ export function DataSection() {
   };
 
   const reset = async () => {
+    // Let what can still be saved to the account be saved first, then say what is left that the erase would really lose.
+    const unsynced = signedIn ? await drainNotes(4000) : 0;
+    const onlyHere = signedIn ? useNotesSync.getState().localOnly.filter((i) => i.kind === 'note').length : 0;
     const ok = await confirm({
       title: 'Erase everything on this device?',
-      description:
-        'Notes, boards, chats, attachments, timer history, settings, your profile and every saved snapshot will be deleted from this device. Notes in your account aren’t deleted — they sync back the next time you’re signed in. This can’t be undone.',
+      description: eraseCopy({ signedIn, unsynced, onlyHere }),
       confirmLabel: 'Erase everything',
       destructive: true,
     });
     if (!ok) return;
     setBusy(true);
-    const countingOff = useSettingsStore.getState().analytics === false; // a choice to be left out must survive the erase
-    await resetAllData();
-    await clearSnapshots().catch(() => {});
-    await resetAnalyticsAfterErase(countingOff).catch(() => {});
+    await eraseThisDevice();
     location.reload();
   };
 
@@ -102,7 +98,7 @@ export function DataSection() {
             <Sparkles /> Load samples
           </Button>
         </SettingsRow>
-        <SettingsRow label="Erase everything" description="Resets pact to a fresh install on this device. Notes in your account sync back.">
+        <SettingsRow label="Erase everything" description={eraseRowDescription(signedIn)}>
           <Button variant="danger" size="sm" loading={busy} onClick={() => void reset()}>
             <Trash2 /> Erase all data
           </Button>

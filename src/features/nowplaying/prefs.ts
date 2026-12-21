@@ -10,10 +10,12 @@
  * Not part of a backup (a restore can't grant browser permissions, and sharing is the account's), and wiped when another account
  * signs in on this device. sync.ts keeps the service worker and the account in step.
  */
+
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { track } from '@/lib/analytics';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import { NowPlayingError } from './api';
 import { canDetect, dropMusicAccess, requestMusicAccess } from './extension';
 import { getNowPlayingApi, requireNowPlayingApi } from './hooks';
@@ -91,6 +93,7 @@ export const useNowPlayingPrefs = create<PrefsState>()(
     }),
     {
       name: NOWPLAYING_KEY,
+      storage: safeJSONStorage(),
       version: 1,
       partialize: (s) => ({ detect: s.detect, share: s.share, paused: s.paused }),
       merge: (persisted, current) => {
