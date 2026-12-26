@@ -1,0 +1,154 @@
+.tools {
+  position: relative;
+  min-height: inherit;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding: clamp(28px, 5svh, 56px) var(--gut) clamp(20px, 3.500svh, 40px);
+  overflow: clip;
+}
+.tools-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  align-items: end;
+  gap: clamp(24px, 5vw, 90px);
+}
+.tools-title {
+  font-size: clamp(40px, 5.600vw, 104px);
+  font-weight: 200;
+  line-height: 0.98;
+  letter-spacing: -0.055em;
+  margin-left: -0.05em;
+}
+.tools-head p {
+  color: var(--soft);
+  max-width: 30em;
+}
+.tools-rule {
+  display: block;
+  height: 1px;
+  margin-top: clamp(18px, 3svh, 34px);
+  background: var(--ink);
+  transform-origin: left;
+}
+.tools-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
+  align-items: center;
+  gap: clamp(24px, 4vw, 70px);
+}
+.tool-search {
+  position: relative;
+  display: inline-block;
+  font-size: clamp(14px, 1.15vw, 18px);
+  color: var(--soft);
+}
+.tool-strike {
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  top: 56%;
+  height: 1.5px;
+  background: var(--ink);
+  transform-origin: left;
+}
+.tool-name {
+  display: block;
+  font-size: clamp(30px, 3.900vw, 70px);
+  font-weight: 200;
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  white-space: nowrap;
+}
+.tools-frame {
+  position: relative;
+  aspect-ratio: 960 / 651;
+  max-height: 100%;
+  border: 1px solid var(--ink);
+  overflow: hidden;
+}
+.tool-pic {
+  overflow: hidden;
+}
+.tool-pic img {
+  width: 100%;
+  height: auto;
+}
+
+/* pinned: the list is a drum, the pictures a stack */
+html[data-stage] .tools-drum {
+  position: relative;
+  height: 100%;
+  perspective: 1100px;
+  mask-image: linear-gradient(transparent, #000 24% 76%, transparent);
+}
+html[data-stage] .tool-row {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  padding: 7px 0 11px;
+  transform-origin: 50% 50%;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+html[data-stage] .tool-pic {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+}
+.tools-count {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  font-size: 14px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+.tools-n {
+  color: var(--ink);
+}
+
+/* plain: an ordinary list, no pictures needed to follow it */
+html:not([data-stage]) .tools-body {
+  display: block;
+  padding: 24px 0 40px;
+}
+html:not([data-stage]) .tool-row {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+html:not([data-stage]) .tool-name {
+  white-space: normal;
+}
+html:not([data-stage]) :is(.tools-frame, .tools-count) {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .tools-head {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .tools-title {
+    font-size: clamp(38px, 11vw, 64px);
+  }
+  html[data-stage] .tools-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 14px;
+    padding-top: 8px;
+  }
+  .tools-frame {
+    max-height: none;
+  }
+  .tool-name {
+    font-size: clamp(27px, 8.400vw, 44px);
+  }
+  .tools-count {
+    bottom: auto;
+    top: 14px;
+  }
+}

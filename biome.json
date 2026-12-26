@@ -6,7 +6,19 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "server/**", "scripts/**", "supabase/*.mjs", "*.ts", "*.json", "!**/*.css", "!src/features/chat/emoji-data.ts"]
+    "includes": [
+      "src/**",
+      "server/**",
+      "scripts/**",
+      "site/**/*.ts",
+      "site/**/*.tsx",
+      "site/**/*.js",
+      "supabase/*.mjs",
+      "*.ts",
+      "*.json",
+      "!**/*.css",
+      "!src/features/chat/emoji-data.ts"
+    ]
   },
   "formatter": {
     "enabled": true,
