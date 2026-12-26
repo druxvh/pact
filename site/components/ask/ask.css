@@ -1,0 +1,142 @@
+.ask {
+  position: relative;
+  min-height: inherit;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+.ask-board {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ask-plain {
+  display: none;
+}
+.ask[data-plain] .ask-plain {
+  display: block;
+  position: absolute;
+  left: var(--gut);
+  right: var(--gut);
+  top: 4svh;
+  font: 700 clamp(28px, 5vw, 76px) / 1.1 var(--f-doto), var(--sans);
+}
+.ask[data-plain] .ask-plain b {
+  display: block;
+  font-size: 2.6em;
+  line-height: 1;
+}
+.ask-copy {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: clamp(28px, 5vw, 90px);
+  align-items: end;
+  padding: 34px var(--gut) clamp(28px, 5.500svh, 56px);
+  background: linear-gradient(to top, var(--panel) 72%, transparent);
+}
+.ask h2 {
+  font-family: var(--f-doto), var(--sans);
+  font-weight: 900;
+  font-variation-settings: "ROND" 100;
+  font-size: clamp(40px, 4.5vw, 84px);
+  line-height: 0.94;
+  letter-spacing: -0.045em;
+}
+.ask-words p {
+  margin-top: 18px;
+  max-width: 34em;
+  color: var(--soft);
+}
+.ask-label {
+  display: block;
+  margin-bottom: 10px;
+  font-weight: 600;
+}
+.ask-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 62px;
+  padding: 0 18px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--panel) 82%, #000);
+}
+.ask-box svg {
+  flex: none;
+  width: 21px;
+  height: 21px;
+}
+.ask-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 20px;
+  letter-spacing: -0.01em;
+}
+.ask-box input::placeholder {
+  color: var(--soft);
+  opacity: 0.75;
+}
+.ask-box:focus-within {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+.ask-box output b {
+  font-size: 20px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+.ask-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ask-chips button {
+  height: 34px;
+  padding: 0 13px;
+  font-size: 14px;
+  font-weight: 560;
+  border: 1.500px solid var(--line);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--panel) 88%, #000);
+  transition:
+    background-color 0.18s,
+    color 0.18s;
+}
+.ask-chips button:hover {
+  background: var(--ink);
+  color: var(--panel);
+}
+
+/* the plain page can be shorter than the board needs */
+html:not([data-stage]) .ask {
+  min-height: max(calc(100svh - var(--strip)), 640px);
+}
+
+@media (max-width: 899px) {
+  .ask-copy {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 22px;
+    padding-bottom: 24px;
+  }
+  .ask h2 {
+    font-size: clamp(30px, 8.700vw, 64px);
+  }
+  .ask-words p {
+    margin-top: 12px;
+  }
+  .ask-box {
+    height: 54px;
+  }
+  .ask-chips li:nth-child(n + 4) {
+    display: none;
+  }
+}

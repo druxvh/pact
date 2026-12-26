@@ -1,0 +1,834 @@
+/* pact's landing page. Tokens first, then the shell (strip, ears, panels), then the few shared pieces. Each tab keeps its own look in its own file. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  --strip: 52px;
+  --ears-l: 58px;
+  --ears-r: 236px;
+  --gut: clamp(20px, 4.6vw, 76px);
+  --orange: #ff6b12;
+  --sans: var(--f-mona), ui-sans-serif, system-ui, sans-serif;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --snap: cubic-bezier(0.7, 0, 0.12, 1);
+  font-family: var(--sans);
+  font-size: 17px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  scrollbar-gutter: stable;
+  /* whatever the browser scrolls to must not end up under the strip */
+  scroll-padding-top: calc(var(--strip) + 18px);
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  --frame: #dedad6;
+  --frame-ink: #1a1614;
+  --frame-soft: #625a54;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --frame: #242120;
+  --frame-ink: #f6f3f0;
+  --frame-soft: #a39b94;
+}
+body {
+  margin: 0;
+  background: var(--frame);
+  color: var(--frame-ink);
+  overflow-x: clip;
+}
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  font-weight: inherit;
+}
+p {
+  text-wrap: pretty;
+}
+ul,
+ol {
+  list-style: none;
+}
+a {
+  color: inherit;
+}
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+img,
+svg,
+canvas,
+video {
+  display: block;
+  max-width: 100%;
+}
+:focus-visible {
+  outline: 2.5px solid var(--focus, var(--accent, var(--orange)));
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+::selection {
+  background: var(--accent, var(--orange));
+  color: var(--accent-ink, #170903);
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+html[data-theme="light"] .only-dark,
+html[data-theme="dark"] .only-light {
+  display: none;
+}
+
+/* ── the colours of each tab: `--panel` is the sheet, `--ear` its tab and top edge ── */
+
+[data-tone="top"] {
+  --panel: #fbfaf9;
+  --ink: #15110f;
+  --soft: #5f5750;
+  --line: rgb(21 17 15 / 0.14);
+  --accent: #ff6b12;
+  --accent-ink: #1b0a01;
+  --ear: var(--panel);
+  --ear-ink: var(--ink);
+}
+[data-theme="dark"] [data-tone="top"] {
+  --panel: #000;
+  --ink: #fbfaf9;
+  --soft: #aaa29b;
+  --line: rgb(255 255 255 / 0.16);
+}
+[data-tone="ask"] {
+  --panel: #d71921;
+  --ink: #fff;
+  --soft: #fff0f0;
+  --line: rgb(255 255 255 / 0.4);
+  --accent: #fff;
+  --accent-ink: #8d0a10;
+  --ear: #d71921;
+  --ear-ink: #fff;
+}
+[data-theme="dark"] [data-tone="ask"] {
+  --panel: #0a0202;
+  --ink: #fff;
+  --soft: #c9a9a9;
+  --line: rgb(255 80 80 / 0.3);
+  --accent: #e31d27;
+  --accent-ink: #fff;
+}
+[data-tone="focus"] {
+  --panel: #f5c400;
+  --ink: #0b0b0b;
+  --soft: #3d3200;
+  --line: #0b0b0b;
+  --accent: #0b0b0b;
+  --accent-ink: #f5c400;
+  --ear: #f5c400;
+  --ear-ink: #0b0b0b;
+}
+[data-theme="dark"] [data-tone="focus"] {
+  --panel: #0b0b0b;
+  --ink: #efece2;
+  --soft: #b4b0a3;
+  --line: #efece2;
+  --accent: #f5c400;
+  --accent-ink: #0b0b0b;
+}
+[data-tone="tools"] {
+  --panel: #fff;
+  --ink: #000;
+  --soft: #595959;
+  --line: rgb(0 0 0 / 0.18);
+  --accent: #000;
+  --accent-ink: #fff;
+  --ear: #fff;
+  --ear-ink: #000;
+}
+[data-theme="dark"] [data-tone="tools"] {
+  --panel: #000;
+  --ink: #fff;
+  --soft: #a3a3a3;
+  --line: rgb(255 255 255 / 0.22);
+  --accent: #fff;
+  --accent-ink: #000;
+}
+[data-tone="people"] {
+  --panel: #ffe3ee;
+  --ink: #43203a;
+  --soft: #74465f;
+  --line: rgb(150 60 105 / 0.24);
+  --accent: #ec6f9f;
+  --accent-ink: #34102a;
+  --ear: #f492b8;
+  --ear-ink: #3a1230;
+}
+[data-theme="dark"] [data-tone="people"] {
+  --panel: #2a1a2c;
+  --ink: #fdeef5;
+  --soft: #e2c9d8;
+  --line: rgb(255 190 225 / 0.24);
+  --ear: #ec6f9f;
+}
+[data-tone="watch"] {
+  --panel: #f3d9d2;
+  --ink: #3d3558;
+  --soft: #5a5277;
+  --line: rgb(90 70 120 / 0.26);
+  --accent: #c43f6c;
+  --accent-ink: #fff;
+  --ear: #8664a4;
+  --ear-ink: #fff;
+}
+[data-theme="dark"] [data-tone="watch"] {
+  --panel: #191724;
+  --ink: #ece8f8;
+  --soft: #c0bbd9;
+  --line: rgb(214 184 232 / 0.26);
+  --accent: #eb6f92;
+  --accent-ink: #23101c;
+  --ear: #7b5ea7;
+}
+[data-tone="style"] {
+  --panel: #e3e0fa;
+  --ink: #0d0d3a;
+  --soft: #40406f;
+  --line: rgb(26 26 140 / 0.3);
+  --accent: #3a3aff;
+  --accent-ink: #fff;
+  --ear: #3a3aff;
+  --ear-ink: #fff;
+}
+[data-theme="dark"] [data-tone="style"] {
+  --panel: #0d0d24;
+  --ink: #f2f2fa;
+  --soft: #b0b0d8;
+  --line: rgb(133 133 249 / 0.38);
+  --accent: #6d6dff;
+  --accent-ink: #05051c;
+}
+[data-tone="install"] {
+  --panel: #ffe8d8;
+  --ink: #1f0d03;
+  --soft: #6b3f23;
+  --line: rgb(110 45 5 / 0.26);
+  --accent: #ff6b12;
+  --accent-ink: #1b0a01;
+  --ear: #ff6b12;
+  --ear-ink: #1b0a01;
+}
+[data-theme="dark"] [data-tone="install"] {
+  --panel: #180c05;
+  --ink: #fff1e8;
+  --soft: #d9b7a1;
+  --line: rgb(255 170 115 / 0.26);
+}
+
+/* focus rings: pact's orange and pink are too pale to be seen on the light tabs */
+[data-theme="light"] :is(.strip, [data-tone="top"], [data-tone="install"]) {
+  --focus: #b04300;
+}
+[data-theme="light"] [data-tone="people"] {
+  --focus: #b8386f;
+}
+
+/* ── the strip ── */
+
+.strip {
+  position: fixed;
+  z-index: 100;
+  inset: 0 0 auto;
+  height: var(--strip);
+  background: var(--frame);
+  color: var(--frame-ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 14px;
+}
+/* the two corners under the strip, so a docked panel looks like a sheet in a window */
+.strip::before,
+.strip::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  background: radial-gradient(circle at var(--cx) 100%, transparent 11.5px, var(--frame) 12px);
+}
+.strip::before {
+  left: 0;
+  --cx: 100%;
+}
+.strip::after {
+  right: 0;
+  --cx: 0%;
+}
+.skip {
+  position: absolute;
+  z-index: 2;
+  left: 10px;
+  top: 7px;
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 650;
+  color: #1b0a01;
+  background: var(--orange);
+}
+.skip:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.strip-logo {
+  display: block;
+  width: 30px;
+  height: 30px;
+  transition: transform 0.5s var(--out);
+}
+.strip-logo svg {
+  width: 100%;
+  height: 100%;
+}
+.strip-logo:hover {
+  transform: rotate(-8deg) scale(1.08);
+}
+.strip-end {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ears {
+  --slot: min(150px, calc((100vw - var(--ears-l) - var(--ears-r) - 40px) / 8));
+  position: absolute;
+  bottom: 0;
+  left: var(--ears-l);
+  height: 40px;
+}
+.ear {
+  position: absolute;
+  bottom: 0;
+  left: calc(var(--slot) * var(--i));
+  width: calc(var(--slot) - 3px);
+  height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 2px;
+  font-size: 13px;
+  font-weight: 560;
+  letter-spacing: -0.005em;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--ear-ink);
+  background: var(--ear);
+  border-radius: 11px 11px 0 0;
+  transform: translateY(calc(var(--ride, 0px) + var(--duck, 6px)));
+  /* a tab in the background sits a little lower: what would hang below the strip is cut off */
+  clip-path: inset(-8px -14px var(--duck, 6px));
+  transition: --duck 0.45s var(--out);
+}
+@property --duck {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 6px;
+}
+.ear[data-active],
+.ear[data-riding] {
+  --duck: 0px;
+}
+.ear:hover {
+  --duck: 2px;
+}
+.ear[data-active]:hover {
+  --duck: 0px;
+}
+/* its feet, and a skirt that reaches a little into the panel so the two never part while they move */
+.ear::before,
+.ear::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+  background: radial-gradient(circle at var(--cx) 0, transparent 9.5px, var(--ear) 10px);
+}
+.ear::before {
+  right: 100%;
+  --cx: 0%;
+}
+.ear::after {
+  left: 100%;
+  --cx: 100%;
+}
+.ear[data-riding] {
+  box-shadow: 0 3px 0 var(--ear);
+}
+.ear .glyph {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.ear-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ear-plus {
+  position: absolute;
+  left: 0;
+  bottom: 4px;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--frame-soft);
+  transform: translateX(calc(var(--slot) * var(--i) + 6px));
+  transition:
+    transform 0.5s var(--out),
+    background-color 0.2s,
+    color 0.2s,
+    opacity 0.3s;
+}
+.ear-plus svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.5s var(--out);
+}
+.ear-plus:hover {
+  color: var(--frame-ink);
+  background: color-mix(in oklab, var(--frame-ink) 12%, transparent);
+}
+.ear-plus:hover svg {
+  transform: rotate(90deg);
+}
+.ear-plus[data-end] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theme-toggle {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--frame-ink);
+  transition: background-color 0.2s;
+}
+.theme-toggle:hover {
+  background: color-mix(in oklab, var(--frame-ink) 12%, transparent);
+}
+.theme-toggle svg {
+  width: 21px;
+  height: 21px;
+  overflow: visible;
+}
+.theme-toggle .bite,
+.theme-toggle .disc,
+.theme-toggle .rays {
+  transform-origin: 12px 12px;
+  transition: transform 0.7s var(--out);
+}
+[data-theme="light"] .theme-toggle .bite {
+  transform: translate(14px, -12px);
+}
+[data-theme="dark"] .theme-toggle .disc {
+  transform: scale(1.7) rotate(-12deg);
+}
+[data-theme="dark"] .theme-toggle .rays {
+  transform: rotate(60deg) scale(0);
+}
+
+/* ── panels ──
+   Plain page: panels follow each other. Staged page (html[data-stage]): each one sticks under the strip for `--len` screens, then the next slides over it. */
+
+main {
+  padding-top: var(--strip);
+}
+.tab {
+  position: relative;
+  color: var(--ink);
+  isolation: isolate;
+}
+.tab-pin {
+  position: relative;
+  min-height: calc(100svh - var(--strip));
+  background: var(--panel);
+  overflow: clip;
+}
+/* the sheet's top edge, in the colour of its tab */
+.tab-pin::after {
+  content: "";
+  position: absolute;
+  z-index: 50;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--ear);
+  pointer-events: none;
+}
+html[data-stage] .tab {
+  height: calc((var(--len) + 2) * 100svh);
+  margin-top: -100svh;
+  z-index: calc(var(--i) + 1);
+}
+html[data-stage] .tab:first-child {
+  margin-top: 0;
+}
+html[data-stage] .tab-pin {
+  position: sticky;
+  top: var(--strip);
+  height: calc(100svh - var(--strip));
+}
+html[data-stage] .tab[data-last] {
+  height: auto;
+}
+html[data-stage] .tab[data-last] .tab-pin {
+  position: relative;
+  top: 0;
+  height: auto;
+}
+/* a phone's toolbar can uncover a little more than 100svh: let the sheet run on below its content */
+html[data-stage] .tab:not([data-last]) .tab-pin {
+  overflow-clip-margin: 0px;
+}
+/* a covered tab only stops moving: hiding it would take it away from screen readers and the Tab key, too */
+html[data-stage] .tab[data-state="covered"] :is(*, *::before, *::after) {
+  animation-play-state: paused;
+}
+.tab:focus {
+  outline: none;
+}
+
+/* ── the install button: turns over in slices, like the wall ── */
+
+.install {
+  --h: 58px;
+  --fs: 17px;
+  --pad: 26px;
+  position: relative;
+  display: inline-block;
+  height: var(--h);
+  font-size: var(--fs);
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--accent-ink);
+  perspective: 900px;
+  border-radius: 14px;
+}
+.install[data-size="small"] {
+  --h: 36px;
+  --fs: 13.5px;
+  --pad: 13px;
+  --accent: var(--orange);
+  --accent-ink: #1b0a01;
+  border-radius: 10px;
+}
+.install-text {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6em;
+  height: var(--h);
+  padding: 0 var(--pad);
+}
+.install-size {
+  visibility: hidden;
+  display: block;
+}
+.install .browser-icon {
+  width: 1.22em;
+  height: 1.22em;
+}
+/* one solid face under the slices while they lie still, so no seam can show */
+.install::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: opacity 0s 0.86s;
+}
+.install-rest {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  transition: opacity 0s 0.86s;
+}
+@media (hover: hover) {
+  html:not([data-motion="off"]) .install:hover::before,
+  html:not([data-motion="off"]) .install:hover .install-rest {
+    opacity: 0;
+    transition-delay: 0s;
+  }
+  html:not([data-motion="off"]) .install:hover .flaps {
+    visibility: visible;
+    transition-delay: 0s;
+  }
+}
+.flaps {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(9, 1fr);
+  container-type: inline-size;
+  transform-style: preserve-3d;
+  visibility: hidden;
+  transition: visibility 0s 0.86s;
+}
+.flap {
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.62s var(--snap) calc(var(--s) * 26ms);
+}
+.flap-face {
+  position: absolute;
+  inset: 0 -0.4px;
+  overflow: hidden;
+  background: var(--accent);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  transform: translateZ(calc(var(--h) * 0.18));
+}
+.flap-back {
+  background: var(--install-back, var(--ink, var(--frame-ink)));
+  color: var(--install-back-ink, var(--panel, var(--frame)));
+  transform: rotateX(-180deg) translateZ(calc(var(--h) * 0.18));
+}
+.flap-face .install-text {
+  position: absolute;
+  top: 0;
+  left: calc(var(--s) * -100cqw / 9 + 0.4px);
+  width: 100cqw;
+  padding: 0;
+}
+.flap:first-child .flap-face {
+  border-radius: 14px 0 0 14px;
+  left: 0;
+}
+.flap:first-child .install-text {
+  left: 0;
+}
+.flap:last-child .flap-face {
+  border-radius: 0 14px 14px 0;
+  right: 0;
+}
+.install[data-size="small"] .flap:first-child .flap-face {
+  border-radius: 10px 0 0 10px;
+}
+.install[data-size="small"] .flap:last-child .flap-face {
+  border-radius: 0 10px 10px 0;
+}
+@media (hover: hover) {
+  html:not([data-motion="off"]) .install:hover .flap {
+    transform: rotateX(180deg);
+  }
+}
+.install:active {
+  transform: scale(0.98);
+}
+
+/* words that come up out of a mask need room under them for g, p and y */
+.sw-mask {
+  padding-bottom: 0.22em;
+  margin-bottom: -0.22em;
+}
+
+/* ── clips ── */
+
+.clip {
+  position: relative;
+  overflow: hidden;
+}
+.clip video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+.clip-toggle {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: #fff;
+  background: rgb(0 0 0 / 0.55);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.clip-toggle svg {
+  width: 15px;
+  height: 15px;
+}
+.clip:hover .clip-toggle,
+.clip-toggle:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .clip-toggle {
+    opacity: 0.8;
+  }
+}
+
+/* ── the theme opens as a circle from its button ── */
+
+html.theming::view-transition-old(root),
+html.theming::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html.theming::view-transition-new(root) {
+  animation: open-theme 0.95s var(--snap);
+}
+@keyframes open-theme {
+  from {
+    clip-path: circle(0 at var(--vx) var(--vy));
+  }
+  to {
+    clip-path: circle(150vmax at var(--vx) var(--vy));
+  }
+}
+
+@media (max-width: 1239px) {
+  .ear {
+    gap: 6px;
+    padding: 0 8px 2px;
+    font-size: 12px;
+  }
+  .ear .glyph {
+    width: 13px;
+    height: 13px;
+  }
+}
+@media (max-width: 959px) {
+  html {
+    --ears-r: 222px;
+  }
+  .ear {
+    justify-content: center;
+    padding: 0 6px 2px;
+  }
+  .ear-label {
+    display: none;
+  }
+}
+@media (max-width: 639px) {
+  html {
+    --strip: 48px;
+    --ears-l: 44px;
+    --ears-r: 148px;
+    font-size: 16px;
+  }
+  .strip {
+    padding: 0 8px 0 10px;
+  }
+  .strip-logo {
+    width: 26px;
+    height: 26px;
+  }
+  .ears {
+    --slot: calc((100vw - var(--ears-l) - var(--ears-r)) / 8);
+    height: 34px;
+  }
+  .ear {
+    height: 34px;
+    width: calc(var(--slot) - 1px);
+    padding: 0 0 2px;
+    border-radius: 7px 7px 0 0;
+  }
+  .ear::before,
+  .ear::after,
+  .ear-plus {
+    display: none;
+  }
+  .ear .glyph {
+    width: 11px;
+    height: 11px;
+  }
+  .strip-end {
+    gap: 2px;
+  }
+  .strip-end .install[data-size="small"] {
+    --h: 32px;
+    --fs: 12px;
+    --pad: 8px;
+  }
+  .strip-end .install .browser-icon {
+    display: none;
+  }
+}
+
+/* ── the 404 ── */
+
+.lost {
+  min-height: 100svh;
+  padding: 0 var(--gut);
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 22px;
+}
+.lost svg {
+  width: 56px;
+  height: 56px;
+}
+.lost h1 {
+  max-width: 10em;
+  font-size: clamp(48px, 9vw, 150px);
+  font-weight: 800;
+  font-stretch: 110%;
+  line-height: 0.92;
+  letter-spacing: -0.052em;
+}
+.lost h1 i {
+  font-style: normal;
+  font-weight: 200;
+}
+.lost a {
+  padding: 15px 26px;
+  border-radius: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  color: #1b0a01;
+  background: var(--orange);
+}

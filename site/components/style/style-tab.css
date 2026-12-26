@@ -1,0 +1,293 @@
+.style {
+  position: relative;
+  min-height: inherit;
+  height: 100%;
+  overflow: clip;
+}
+.style h2,
+.style h3 {
+  font-family: var(--f-oswald), var(--sans);
+  text-transform: uppercase;
+}
+.style-intro {
+  position: absolute;
+  z-index: 1;
+  left: var(--gut);
+  bottom: clamp(36px, 9svh, 100px);
+  width: min(56vw, 900px);
+}
+.style-title {
+  font-size: clamp(60px, min(10.500vw, 21svh), 210px);
+  font-weight: 250;
+  line-height: 1;
+  letter-spacing: -0.035em;
+}
+.style-lead {
+  margin-top: 22px;
+  max-width: 31em;
+  font-size: 18px;
+  font-weight: 460;
+}
+
+.rail {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  pointer-events: none;
+}
+.rail-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 9svh;
+  height: 6px;
+  background: var(--ink);
+  transform-origin: 100% 50%;
+}
+.rail-track {
+  position: absolute;
+  top: calc(9svh - 9px);
+  left: 0;
+  display: flex;
+  gap: clamp(20px, 3.500vw, 64px);
+  width: max-content;
+  will-change: transform;
+}
+.garment {
+  flex: none;
+  width: min(52vw, 96svh);
+  transform-origin: 50% 9px;
+  will-change: transform;
+  pointer-events: auto;
+}
+.hanger {
+  width: 190px;
+  margin: 0 auto -5px;
+  color: var(--ink);
+}
+.garment figure {
+  position: relative;
+  padding: 10px;
+  background: var(--card);
+  --card: #fff;
+  --card-ink: #0d0d24;
+  box-shadow: 0 34px 70px -28px rgb(10 8 60 / 0.7);
+}
+[data-theme="dark"] .garment figure {
+  --card: #16163a;
+  --card-ink: #f2f2fa;
+  box-shadow: 0 40px 80px -24px #000;
+}
+.garment img {
+  width: 100%;
+  height: auto;
+}
+/* the sewn-in label */
+.garment figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+  padding: 15px 8px 8px;
+  color: var(--card-ink);
+}
+.garment figcaption b {
+  flex: none;
+  font-size: clamp(26px, 2.700vw, 46px);
+  line-height: 1;
+  font-weight: 700;
+  color: color-mix(in oklab, var(--c) 82%, var(--card-ink));
+}
+.garment figcaption span {
+  font-size: 16px;
+  font-weight: 480;
+}
+.garment[data-style="dusk"] b {
+  font-family: var(--f-fraunces), serif;
+  font-variation-settings: "SOFT" 100;
+  letter-spacing: -0.03em;
+}
+.garment[data-style="grind"] b {
+  font-family: var(--f-stencil), var(--sans);
+  font-weight: 900;
+  text-transform: uppercase;
+}
+.garment[data-style="petal"] b {
+  font-family: var(--f-nunito), var(--sans);
+  font-weight: 900;
+  letter-spacing: -0.03em;
+}
+.garment[data-style="ultramarine"] b {
+  font-family: var(--f-oswald), var(--sans);
+  font-weight: 300;
+  text-transform: uppercase;
+}
+.garment[data-style="dotmatrix"] b {
+  font-family: var(--f-doto), var(--sans);
+  font-weight: 900;
+  font-variation-settings: "ROND" 100;
+}
+.garment[data-style="stark"] b {
+  font-weight: 200;
+  letter-spacing: -0.05em;
+  color: var(--card-ink);
+}
+
+.style-fire {
+  position: absolute;
+  z-index: 3;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: clamp(60px, 13svh, 130px);
+  padding: 0 var(--gut);
+  text-align: center;
+}
+.style-veil {
+  pointer-events: none !important;
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--panel) 80%, transparent) 30%, transparent);
+}
+html[data-stage] .style-fire {
+  pointer-events: none;
+}
+.style-fire h3 {
+  font-size: clamp(38px, min(6.300vw, 13svh), 124px);
+  font-weight: 280;
+  line-height: 1.06;
+  letter-spacing: -0.03em;
+  max-width: 12.5em;
+}
+.firebar {
+  display: grid;
+  justify-items: center;
+  gap: 34px;
+  width: 100%;
+}
+.firebar-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: min(660px, 100%);
+  height: 74px;
+  padding: 0 24px;
+  border-radius: 14px;
+  color: #f2f2fa;
+  background: #0b0b20;
+  border: 1px solid rgb(255 255 255 / 0.2);
+}
+[data-theme="light"] .firebar-box {
+  color: #0d0d24;
+  background: #fff;
+  border-color: rgb(13 13 36 / 0.22);
+}
+.firebar-box canvas {
+  max-width: none;
+}
+.firebar-box svg {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  opacity: 0.75;
+}
+.firebar-box input {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: 21px;
+}
+.firebar-box input::placeholder {
+  color: currentColor;
+  opacity: 0.6;
+}
+.firebar-pick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.firebar-pick button {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 560;
+  border: 1.5px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.firebar-pick button:hover {
+  border-color: var(--ink);
+}
+.firebar-pick button[aria-checked="true"] {
+  color: var(--accent-ink);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+html:not([data-stage]) .style {
+  display: grid;
+  gap: 48px;
+  padding: 56px 0 72px;
+}
+html:not([data-stage]) .style > :is(.style-intro, .rail, .style-fire) {
+  position: relative;
+  inset: auto;
+  width: auto;
+}
+html:not([data-stage]) .style-intro {
+  padding: 0 var(--gut);
+}
+html:not([data-stage]) .rail {
+  overflow-x: auto;
+  pointer-events: auto;
+}
+html:not([data-stage]) .rail-track {
+  position: static;
+  padding: 12px var(--gut) 40px;
+}
+html:not([data-stage]) .rail-bar {
+  display: none;
+}
+
+@media (max-width: 899px) {
+  .style-intro {
+    width: auto;
+    right: var(--gut);
+  }
+  .style-title {
+    font-size: clamp(56px, 19vw, 130px);
+  }
+  .garment {
+    width: 80vw;
+  }
+  .hanger {
+    width: 130px;
+  }
+  .rail-bar,
+  html[data-stage] .rail-track {
+    top: 22svh;
+  }
+  html[data-stage] .rail-track {
+    margin-top: -6px;
+  }
+  .garment figcaption {
+    display: grid;
+    gap: 6px;
+  }
+  .firebar-box {
+    height: 60px;
+    padding: 0 18px;
+  }
+  .firebar-box input {
+    font-size: 17px;
+  }
+}

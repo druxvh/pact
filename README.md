@@ -250,6 +250,7 @@ src/
   lib/            small, tested helpers: hotkeys, fuzzy search, url, motion presets, extension facade, appearance/ (accent, fonts, wallpaper, favicon), omnibox/ (answer engine, bangs, ranking), backup/ (snapshots, import preview), supabase/ (client, auth, profile, avatar)
   styles/         Tailwind v4 theme (OKLCH tokens, light/dark) in globals.css
   dev/            design-system gallery and the harnesses used while developing — never shipped (local development tools; not all of them are committed)
+site/             the landing page (Next.js, its own package.json and README); scripts/site/facts.test.ts keeps its claims in step with the extension
 supabase/         migrations, Edge Functions (link-preview, gif-search, feeds) and the PGlite rule tests (tests/)
 PRIVACY.md        the privacy policy (also bundled as an offline page)
 TERMS.md          the terms of service (bundled as terms.html)
