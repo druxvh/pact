@@ -48,8 +48,9 @@ policy and the store's payment fields must change first (`docs/COMPLIANCE.md` �
 > Search with your browser's default search engine, jump to your most-visited sites, jot a note, keep a task board, start a focus
 > timer and use small tools that run entirely on your device — all on the page you already open a hundred times a day.
 >
-> **Works without an account.** As a guest, your notes, tasks and settings stay on your device. Sign in with GitHub or Google only if
-> you want your notes on every device or want the social parts.
+> **Search and tools work without an account.** As a guest you get search, your shortcuts, the built-in tools and the camera, and
+> nothing you make leaves your device. Sign in with GitHub or Google for notes, tasks, the focus timer, styles and settings, and
+> the social parts.
 >
 > **On your new tab**
 > - A search box that is also a calculator and unit converter, with shortcuts for sites you use (`!yt lofi`).
@@ -185,21 +186,23 @@ Test accounts (dedicated to review; please do not delete the accounts or change 
   Google:  TODO(owner): email / password
   Second account for the invite test: the other provider above.
 
-Guest (no account) — Home, search, Notes, Kanban, Focus, Tools, Settings, Camera, styles and wallpapers all work offline:
-  1. Open a new tab. Press ⌘K / Ctrl+K and type "15% of 240" — a calculator answer appears. Settings → Appearance → Style: pick another style.
-  2. Notes: add a note. Focus: start a 1-minute timer.
+Guest (no account) — Home, search, Tools and Camera, which all work offline:
+  1. Open a new tab. Press ⌘K / Ctrl+K and type "15% of 240" — a calculator answer appears.
+  2. Type "qr" to open the QR code tool, and "cam" to open the camera.
+  Notes, Kanban, Focus and Settings ask you to sign in.
 
 Sign in (the sign-in screen offers GitHub and Google):
   3. Approve the provider page. The extension's redirect is https://kkjbfallganmejcadkcdhppaokcnkefp.chromiumapp.org/  (TODO(owner): replace
      with the store-assigned ID if it differs — `bun run redirect-urls` prints every address, and each one must be in Supabase's redirect allow-list). On first sign-in pact shows a welcome form: choose a name and @username.
-  4. Chat → Communities → the + button ("Join or create a community") → Create a community; copy the invite; sign in with the second account in another browser profile and join.
+  4. Notes: add a note. Focus: start a 1-minute timer. Settings → Appearance → Style: pick another style.
+  5. Chat → Communities → the + button ("Join or create a community") → Create a community; copy the invite; sign in with the second account in another browser profile and join.
      Post a message, a reaction and a GIF (the GIF picker needs the server function; it shows "GIF search isn't set up yet" if the key is missing).
      Use the Report button on a message; the reported person is never told who reported.
-  5. Home → the handle at the bottom ("Activity"): post a 24-hour note; heart and comment from the second account.
+  6. Home → the handle at the bottom ("Activity"): post a 24-hour note; heart and comment from the second account.
 
 Optional features:
-  6. VibeParty: open any normal YouTube watch page; click the pact toolbar button → "Watch together". In the second profile paste the invite.
-  7. Now playing: Settings → Profile → "Detect music in this browser" → allow. Play a track on soundcloud.com or music.youtube.com (works
+  7. VibeParty: open any normal YouTube watch page; click the pact toolbar button → "Watch together". In the second profile paste the invite.
+  8. Now playing: Settings → Profile → "Detect music in this browser" → allow. Play a track on soundcloud.com or music.youtube.com (works
      without logging in). The song appears on Home. "Share with" defaults to Nobody.
 
 Notes:
@@ -228,11 +231,11 @@ text of `PRIVACY.md` into the policy field (AMO asks for the text in the listing
 (an email-like string; it cannot change after the first signed version).
 
 **Data collection** (`data_collection_permissions`, built into Firefox 140 desktop / 142 Android; required for all new add-ons since
-2025-11-03 per Mozilla's page). pact is fully usable as a guest, so nothing is *required*:
+2025-11-03 per Mozilla's page). the guest features (search, shortcuts, tools, camera) send nothing, so nothing is *required*:
 
 | Setting | Value | Why |
 | --- | --- | --- |
-| `required` | `["none"]` | A guest can use everything local; nothing leaves the browser without a choice. |
+| `required` | `["none"]` | The guest features run on the device; nothing leaves the browser without a choice. |
 | `optional` | `personallyIdentifyingInfo`, `authenticationInfo`, `personalCommunications` | Signing in; notes and messages the account stores. |
 | `optional` | `browsingActivity`, `websiteContent`, `websiteActivity` | Watch parties (the YouTube video's id, title and playback state) and Now playing (the track the music tab reports). |
 | `optional` | `technicalAndInteraction` | The anonymous usage counter and error classes. Mozilla only allows this category as optional. |
@@ -328,7 +331,7 @@ screenshots of other companies' sites or logos on a tile.
 **Do say**
 
 - Free, no ads, no third-party trackers; counts its own usage anonymously and lets you switch it off.
-- Works as a guest; sign in only for sync and social features.
+- Search, shortcuts, tools and the camera work as a guest; everything else needs a free account.
 - 13 and over. Delete your account from inside pact. Export a backup.
 - "Watch YouTube together" and "show the song playing" are optional and the music one is off until you turn it on.
 - What you can verify in the code and the policy; nothing else.
