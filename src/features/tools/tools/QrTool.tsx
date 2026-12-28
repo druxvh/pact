@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Button, GroupLabel, Input, Segmented, Select, Slider, Switch, Textarea } from '@/components/ui';
 import { contrastRatio, parseColor } from '@/features/tools/lib/color';
 import { type Ecc, type ModuleStyle, qrAlt, qrMatrix, qrPng, qrSvg, readableInk, wifiPayload } from '@/features/tools/lib/qr';
+import { dirBeforePaste, textDir } from '@/features/tools/lib/text';
 import { MAX_QR_BYTES } from '@/features/tools/limits';
 import { Field } from '@/features/tools/ui';
 import { spring } from '@/lib/motion';
@@ -103,7 +104,8 @@ export function QrTool() {
               onChange={(e) => setText(e.target.value)}
               rows={4}
               autoFocus
-              dir="auto"
+              dir={textDir(text)}
+              onPaste={dirBeforePaste}
               placeholder="https://… or any text"
               aria-label="QR content"
               aria-invalid={error ? true : undefined}

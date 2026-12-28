@@ -1,26 +1,28 @@
 import { Headphones, Pause, Play } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { useWidgetPlace } from '@/features/home/canvas/frame';
 import { OpenLink, WidgetCard, WidgetEmpty } from '@/features/home/widgets/WidgetCard';
 import { cn } from '@/lib/cn';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
 import { useLocalNow } from './localNow';
 import { MarqueeText } from './MarqueeText';
+import { NowPlayingCanvas } from './NowPlayingCanvas';
 import { PlayingIcon } from './PlayingIcon';
 import { useNowPlayingPrefs } from './prefs';
-import { SOURCE_IDS, sourceLabel } from './sources';
+import { sourceLabel } from './sources';
 import { TrackArt } from './TrackArt';
-
-const VISIBILITY_LABEL = { off: 'Nobody', communities: 'my communities', everyone: 'everyone' } as const;
-const NAMES = SOURCE_IDS.map(sourceLabel);
-/** "Spotify, YouTube Music, … or Tidal" */
-const PLAYERS = `${NAMES.slice(0, -1).join(', ')} or ${NAMES.at(-1)}`;
+import { PLAYERS, VISIBILITY_LABEL } from './words';
 
 /**
  * Home widget: what YOU are listening to, from a music tab open in this browser. On this device it works for guests too; sharing it
  * needs an account. Off by default — the empty state explains what is read and has the switch.
  */
 export function NowPlayingWidget() {
+  return useWidgetPlace().canvas ? <NowPlayingCanvas /> : <NowPlayingSimple />;
+}
+
+function NowPlayingSimple() {
   const detect = useNowPlayingPrefs((s) => s.detect);
   const share = useNowPlayingPrefs((s) => s.share);
   const paused = useNowPlayingPrefs((s) => s.paused);

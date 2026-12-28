@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, Download, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button, IconButton, Input, Segmented, Switch } from '@/components/ui';
-import { type FRect, fractionAspect, heightForWidth } from '@/features/tools/lib/pdf/geometry';
+import { type FRect, fitAspect, fractionAspect, heightForWidth } from '@/features/tools/lib/pdf/geometry';
 import { FileDrop, Problems } from '@/features/tools/pdf/FileDrop';
 import { baseName, type LoadedPdf, nextId, pdfBlob, readPdfs } from '@/features/tools/pdf/files';
 import { JobProgress } from '@/features/tools/pdf/JobProgress';
@@ -114,7 +114,7 @@ function SignatureMaker({ onReady }: { onReady: (s: Signature) => void }) {
     ctx.textBaseline = 'middle';
     let size = 150;
     ctx.font = `${f.style} ${size}px ${f.font}`;
-    while (ctx.measureText(t).width > 1040 && size > 30) {
+    while (ctx.measureText(t).width > 1040 && size > 12) {
       size -= 6;
       ctx.font = `${f.style} ${size}px ${f.font}`;
     }
@@ -125,6 +125,7 @@ function SignatureMaker({ onReady }: { onReady: (s: Signature) => void }) {
 
   const submitUploaded = async (file: File | undefined) => {
     if (!file) return;
+    setError(null);
     try {
       const sig = await signatureFromImage(file, nextId('sig'));
       if (sig) onReady(sig);
@@ -243,12 +244,14 @@ export default function PdfSignTool() {
   const [sig, setSig] = useState<Signature | null>(null);
   const [placements, setPlacements] = useState<Placement[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
-  const [everyPage, setEveryPage] = useState(false);
+  /** The page whose signatures go on every page. Kept, because turning the page must not change which signatures that means. */
+  const [everyFrom, setEveryFrom] = useState<number | null>(null);
   const job = usePdfJob();
   const doc = useDocs(file ? [file] : []).get(file?.id ?? '');
   // Every signature the person makes gets an object URL for its preview. Revoke the ones nothing shows any more (a
   // replaced signature, a removed placement) and all of them when the tool closes.
   const urls = useRef<string[]>([]);
+  const alive = useRef(true);
   useEffect(() => {
     const inUse = new Set([sig?.url, ...placements.map((p) => p.sig.url)]);
     urls.current = urls.current.filter((u) => {
@@ -258,7 +261,9 @@ export default function PdfSignTool() {
     });
   }, [sig, placements]);
   useEffect(() => {
+    alive.current = true;
     return () => {
+      alive.current = false;
       for (const u of urls.current) URL.revokeObjectURL(u);
       urls.current = [];
     };
@@ -271,10 +276,12 @@ export default function PdfSignTool() {
       setFile(ok[0]);
       setPage(0);
       setPlacements([]);
+      setEveryFrom(null);
     }
   };
 
   const made = (s: Signature) => {
+    if (!alive.current) return URL.revokeObjectURL(s.url); // the tool was closed while the picture was being read
     urls.current.push(s.url);
     setSig(s);
     place(s);
@@ -292,13 +299,12 @@ export default function PdfSignTool() {
   };
 
   const update = (id: string, rect: FRect) => setPlacements((c) => c.map((p) => (p.id === id ? { ...p, rect } : p)));
-  const here = placements.filter((p) => p.page === page);
+  const onPage = (i: number) => placements.filter((p) => p.page === i || p.page === everyFrom);
+  const here = onPage(page);
 
   const download = async () => {
     if (!file) return;
-    const list = everyPage
-      ? Array.from({ length: file.pages }, (_, i) => placements.filter((p) => p.page === page).map((p) => ({ page: i, rect: p.rect, png: p.sig.png }))).flat()
-      : placements.map((p) => ({ page: p.page, rect: p.rect, png: p.sig.png }));
+    const list = Array.from({ length: file.pages }, (_, i) => onPage(i).map((p) => ({ page: i, rect: p.rect, png: p.sig.png }))).flat();
     await job.run(async (api) => {
       const { files: out } = await api.run({ op: 'sign', bytes: file.bytes, placements: list });
       const signed = out[0];
@@ -342,7 +348,7 @@ export default function PdfSignTool() {
                 {here.map((p) => (
                   <RectBox
                     key={p.id}
-                    rect={p.rect}
+                    rect={p.page === page ? p.rect : fitAspect(p.rect, fractionAspect(p.sig.ratio, ratio))}
                     onChange={(r) => update(p.id, r)}
                     label={`Signature on page ${page + 1}`}
                     lockAspect={fractionAspect(p.sig.ratio, ratio)}
@@ -388,9 +394,14 @@ export default function PdfSignTool() {
             )}
             <div className="flex items-center justify-between gap-3 rounded-lg border p-2.5">
               <label htmlFor="sign-all" className="text-[13px]">
-                Put this page’s signatures on every page
+                Put {everyFrom === null || everyFrom === page ? 'this page' : `page ${everyFrom + 1}`}’s signatures on every page
               </label>
-              <Switch id="sign-all" checked={everyPage} onCheckedChange={setEveryPage} aria-label="Put this page’s signatures on every page" />
+              <Switch
+                id="sign-all"
+                checked={everyFrom !== null}
+                onCheckedChange={(on) => setEveryFrom(on ? page : null)}
+                aria-label={`Put ${everyFrom === null || everyFrom === page ? 'this page' : `page ${everyFrom + 1}`}’s signatures on every page`}
+              />
             </div>
             {job.busy ? (
               <JobProgress stacked progress={job.progress} onCancel={job.cancel} />

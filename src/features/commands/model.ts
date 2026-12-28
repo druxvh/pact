@@ -124,7 +124,7 @@ export function freeAlias(base: string, items: readonly CustomCommand[]): string
 
 /** alias → the result ids it names, for the engine (`EngineOptions.aliases`). */
 export function aliasIndex(items: readonly CustomCommand[]): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
+  const out: Record<string, string[]> = Object.create(null); // (no prototype: `constructor` is a valid alias)
   for (const c of items) {
     if (c.kind !== 'alias' || !c.alias) continue;
     const list = out[c.alias] ?? [];

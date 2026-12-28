@@ -51,7 +51,7 @@ function encode(s: string): string {
     return encodeURIComponent(s);
   } catch {
     // a lone surrogate (half an emoji) can't be encoded: drop the stray halves
-    return encodeURIComponent(s.replace(/[\ud800-\udfff]/g, ''));
+    return encodeURIComponent(s.replace(/[\ud800-\udfff]/gu, ''));
   }
 }
 

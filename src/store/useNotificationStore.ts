@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 import type { Section } from '@/store/useNavStore';
 
 export type NotificationKind = 'friend' | 'chat' | 'system' | 'space' | 'timer';
@@ -37,6 +38,22 @@ type State = {
 };
 
 const MAX = 50;
+const KINDS: readonly unknown[] = ['friend', 'chat', 'system', 'space', 'timer'];
+
+/** Only entries the bell can draw: what storage holds may be from another version, or damaged. */
+function cleanList(raw: unknown): Notification[] {
+  return (Array.isArray(raw) ? raw : [])
+    .filter(
+      (n): n is Notification => !!n && ['id', 'title', 'body', 'createdAt'].every((k) => typeof n[k] === 'string') && Number.isFinite(Date.parse(n.createdAt)),
+    )
+    .map((n) => ({
+      ...n,
+      read: n.read === true,
+      kind: KINDS.includes(n.kind) ? n.kind : 'system',
+      link: typeof n.link?.section === 'string' ? n.link : undefined,
+    }))
+    .slice(0, MAX);
+}
 
 export const useNotificationStore = create<State>()(
   persist(
@@ -64,7 +81,12 @@ export const useNotificationStore = create<State>()(
       dismiss: (id) => set((s) => ({ notifications: s.notifications.filter((x) => x.id !== id) })),
       clearAll: () => set({ notifications: [] }),
     }),
-    { name: 'pact-notifications', version: 2 },
+    {
+      name: 'pact-notifications',
+      version: 2,
+      storage: safeJSONStorage(),
+      merge: (p, current) => ({ ...current, notifications: cleanList((p as Partial<State> | null)?.notifications) }),
+    },
   ),
 );
 

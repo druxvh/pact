@@ -52,6 +52,7 @@ export function fontCss(font: FontDef): Promise<string> {
       return fontFaceCss(font, urls);
     })();
     cssCache.set(font.id, p);
+    p.catch(() => cssCache.delete(font.id)); // the next one to ask tries again
   }
   return p;
 }

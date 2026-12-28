@@ -65,6 +65,8 @@ export function createBlocksStore(getApi: () => BlocksApi | null, deps: { now?: 
     const chains = new Map<string, Promise<unknown>>();
     /** Bumped by every change to a person: a failure only rolls back if nobody changed them again since. */
     const versions = new Map<string, number>();
+    /** People whose change was confirmed since the list was last asked for: that answer may predate it. */
+    const settledSince = new Set<string>();
 
     const putEntries = (entries: Record<string, RelationshipEntry>, extra: Partial<BlocksState> = {}) => set({ entries, hidden: setOf(entries), ...extra });
 
@@ -95,10 +97,12 @@ export function createBlocksStore(getApi: () => BlocksApi | null, deps: { now?: 
       versions.set(userId, version);
       show(userId, next); // optimistic
       try {
-        await queue(userId, () => send(api));
+        // (still waiting its turn when the account changed: it would land on the next account's list)
+        await queue(userId, async () => (era === epoch ? send(api) : undefined));
         if (era !== epoch) return;
         if (next) confirmed.set(userId, next);
         else confirmed.delete(userId);
+        settledSince.add(userId);
         set((s) => ({ settled: s.settled + 1 }));
       } catch (err) {
         // what the server last confirmed — unless the person was changed again meanwhile: that newer change decides the final state
@@ -124,12 +128,18 @@ export function createBlocksStore(getApi: () => BlocksApi | null, deps: { now?: 
         if (loading) return loading;
         const era = epoch;
         lastTry = now();
+        settledSince.clear();
         if (get().status !== 'ready') set({ status: 'loading' });
         const run = (async () => {
           try {
             const list = await api.list();
             if (era !== epoch) return;
             const fresh = new Map(list.map((e) => [e.userId, e]));
+            for (const id of settledSince) {
+              const known = confirmed.get(id);
+              if (known) fresh.set(id, known);
+              else fresh.delete(id);
+            }
             confirmed = fresh;
             // a person being changed right now keeps what the person just did: the answer may predate it
             const next: Record<string, RelationshipEntry> = {};
@@ -175,6 +185,7 @@ export function createBlocksStore(getApi: () => BlocksApi | null, deps: { now?: 
         confirmed = new Map();
         chains.clear();
         versions.clear();
+        settledSince.clear();
         set({ entries: {}, hidden: NONE, status: 'idle', settled: 0 });
       },
     };

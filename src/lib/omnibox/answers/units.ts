@@ -132,13 +132,14 @@ function lookup(name: string): Ref[] {
 /** The number is taken loosely here (digits, points and commas, an exponent) and read properly by `parseNumber`: `1,000`, `1.234,5`, `3,5`, `2e3`. */
 const PARSE = /^\s*([-+\u2212]?(?:\d[\d.,]*|[.,]\d+)(?:e[-+]?\d+)?)\s*([^\d\s].*?)\s+(?:in|to|into|as|->|→|=)\s+(.+?)\s*$/i;
 
-/** Significant digits, no float dust, grouped: 6.2137119 → "6.213712", 22.2222222 → "22.22222". */
+/** Seven significant digits (more when the whole part is longer: 1 GiB is 1,073,741,824 B), no float dust, grouped: 6.2137119 → "6.213712". */
 export function formatQuantity(n: number): string {
   if (!Number.isFinite(n)) return '—';
   if (n === 0) return '0';
   const abs = Math.abs(n);
   if (abs >= 1e12 || abs < 1e-6) return Number(n.toPrecision(6)).toExponential().replace('e+', 'e');
-  return Number(n.toPrecision(7)).toLocaleString('en-US', { maximumFractionDigits: 8 });
+  const digits = Math.max(7, Math.floor(Math.log10(abs)) + 1);
+  return Number(n.toPrecision(digits)).toLocaleString('en-US', { maximumFractionDigits: 12 });
 }
 
 /** `10 km in mi`, `72 f to c`, `3 cups in ml`, `1,000 ft to m`. */

@@ -50,8 +50,8 @@ export default function ImagesToPdfTool() {
         continue;
       }
       try {
-        held += f.size;
         added.push({ ...(await prepareImage(f)), id: nextId('img'), turn: 0 });
+        held += f.size;
       } catch (err) {
         bad.push(`${f.name}: ${err instanceof Error ? err.message : 'couldn’t be used.'}`);
       }

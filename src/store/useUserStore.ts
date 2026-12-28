@@ -62,6 +62,11 @@ type UserState = {
   friendIds: string[];
   friendRequests: FriendRequest[];
   onboarded: boolean;
+  /**
+   * Profile edits that have not reached `account` yet: `base` is the profile as the server had it before them (see lib/supabase/profile). Kept
+   * with the profile, because the page may be closed before they are sent.
+   */
+  unsent: { account: string; base: Record<string, unknown> } | null;
   updateProfile: (patch: Partial<Person>) => void;
   completeOnboarding: (patch: Partial<Person>) => void;
   sendFriendRequest: (username: string) => FriendResult;
@@ -79,6 +84,7 @@ export const useUserStore = create<UserState>()(
       friendIds: [],
       friendRequests: [],
       onboarded: false,
+      unsent: null,
 
       updateProfile: (patch) => set((s) => ({ currentUser: { ...s.currentUser, ...patch, id: ME_ID } })),
 

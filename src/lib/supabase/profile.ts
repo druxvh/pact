@@ -7,6 +7,7 @@
 import { create } from 'zustand';
 import { createCoalescer } from '@/lib/coalesce';
 import { connectivity, isOffline } from '@/lib/offline';
+import { failureKind } from '@/lib/retry';
 import { type SocialLink, sanitizeLinks } from '@/lib/socialLinks';
 import { AVATAR_BUCKET, avatarUrl } from '@/lib/supabase/avatar';
 import { supabase } from '@/lib/supabase/client';
@@ -86,8 +87,8 @@ const pullAgain = waiter(() => {
 }, RETRY_PAUSES);
 const pushAgain = waiter(() => schedulePush(0), RETRY_PAUSES);
 
-const snapshot = (): ProfileRow => {
-  const { currentUser: u, onboarded } = useUserStore.getState();
+const snapshot = (state: Pick<ReturnType<typeof useUserStore.getState>, 'currentUser' | 'onboarded'> = useUserStore.getState()): ProfileRow => {
+  const { currentUser: u, onboarded } = state;
   return {
     username: u.username,
     display_name: u.displayName === 'You' ? '' : u.displayName,
@@ -101,6 +102,31 @@ const snapshot = (): ProfileRow => {
 
 const same = (a: ProfileRow | null, b: ProfileRow) =>
   a !== null && (Object.keys(b) as Array<keyof ProfileRow>).every((k) => (k === 'links' ? JSON.stringify(a.links) === JSON.stringify(b.links) : a[k] === b[k]));
+
+/** Remember (on this device) that there are edits the account doesn't have yet, or that there are none any more. */
+function setUnsent(unsent: ReturnType<typeof useUserStore.getState>['unsent']) {
+  if (useUserStore.getState().unsent === unsent) return;
+  const was = applying;
+  applying = true;
+  try {
+    useUserStore.setState({ unsent });
+  } finally {
+    applying = was;
+  }
+}
+
+/** The server's profile with the edits made here since `base` put back on top: a page that was closed before they were sent must not lose them. */
+function withUnsent(row: ProfileRow, base: Record<string, unknown>, local: ProfileRow): ProfileRow {
+  const edited = (k: keyof ProfileRow) => JSON.stringify(local[k]) !== JSON.stringify(base[k]);
+  const out = { ...row };
+  if (edited('display_name')) out.display_name = local.display_name;
+  if (edited('designation')) out.designation = local.designation;
+  if (edited('bio')) out.bio = local.bio;
+  if (linksSupported && edited('links')) out.links = local.links;
+  // the welcome form: the username is chosen there, once
+  if (!row.onboarded && local.onboarded) Object.assign(out, { onboarded: true, username: local.username });
+  return out;
+}
 
 function applyRemote(row: ProfileRow, providerName: string | null, email: string | null) {
   applying = true;
@@ -170,45 +196,79 @@ async function pull(userId: string): Promise<void> {
   const priv = await supabase.from('profile_private').select('contact_email').eq('id', userId).maybeSingle<{ contact_email: string | null }>();
   const email = priv.data?.contact_email || useAuthStore.getState().user?.email || null;
   const row: ProfileRow = { ...data, avatar_path: data.avatar_path ?? null, links: sanitizeLinks(data.links) };
-  applyRemote(row, providerName, email);
+  const { unsent } = useUserStore.getState();
+  applyRemote(unsent?.account === userId ? withUnsent(row, unsent.base, snapshot()) : row, providerName, email);
+  last = row;
   // A brand-new profile with a provider name: persist the suggested display name too.
   if (!same(row, snapshot())) schedulePush(0);
+  else setUnsent(null);
   useProfileSync.setState({ ready: true });
 }
 
+/** One write at a time: two on the way at once could land in the wrong order and leave the older text on the account. */
+let pushing = false;
+let again = false;
 async function push(): Promise<void> {
+  if (pushing) {
+    again = true;
+    return;
+  }
+  pushing = true;
+  try {
+    await send();
+  } finally {
+    pushing = false;
+    if (again) {
+      again = false;
+      schedulePush(0);
+    }
+  }
+}
+
+async function send(): Promise<void> {
   const user = useAuthStore.getState().user;
   if (!supabase || !user) return;
   const row = snapshot();
-  if (same(last, row)) return;
+  if (same(last, row)) {
+    setUnsent(null);
+    return;
+  }
   // Once the welcome form has been completed the username is fixed on the server; never send it again.
-  const { username, links, ...rest } = row;
+  // Only what was changed here goes out: another device may have a newer name or picture than this one has seen (sending the whole row put
+  // the old picture's path back, after its file had been deleted).
+  const { unsent } = useUserStore.getState();
+  const known: Record<string, unknown> | null = last ?? (unsent?.account === user.id ? unsent.base : null);
+  const changed = (Object.keys(row) as Array<keyof ProfileRow>).filter(
+    (k) => !(k === 'username' && last?.onboarded) && (!known || JSON.stringify(row[k]) !== JSON.stringify(known[k])),
+  );
   const payload = (withLinks: boolean) => ({
-    ...rest,
-    ...(last?.onboarded ? null : { username }),
-    ...(withLinks ? { links } : null),
+    ...Object.fromEntries(changed.filter((k) => withLinks || k !== 'links').map((k) => [k, row[k]])),
     updated_at: new Date().toISOString(),
   });
-  let { error } = await supabase.from('profiles').update(payload(linksSupported)).eq('id', user.id);
+  let { error, status } = await supabase.from('profiles').update(payload(linksSupported)).eq('id', user.id);
   if (isMissingColumn(error) && linksSupported) {
     linksSupported = false;
-    ({ error } = await supabase.from('profiles').update(payload(false)).eq('id', user.id));
+    ({ error, status } = await supabase.from('profiles').update(payload(false)).eq('id', user.id));
   }
+  if (useAuthStore.getState().user?.id !== user.id) return; // signed out meanwhile: nothing here is about the current account
   if (!error) {
     last = row;
+    if (same(row, snapshot())) setUnsent(null); // (else: edited again meanwhile, and that goes out next)
     pushAgain.reset();
     return;
   }
-  // No connection: the edit stays on this device (the screen keeps it) and goes up when the connection is back — no alarm, no revert.
-  if (isOffline() || isNetworkFailureMessage(error.message)) {
+  // No connection, or a server that is having a bad moment (5xx, 429): the edit stays on this device (the screen keeps it) and goes up when the connection is back — no alarm, no revert.
+  if (isOffline() || isNetworkFailureMessage(error.message) || failureKind({ ...error, status }) === 'network') {
     pushAgain.arm();
     return;
   }
   if (error.code === '23505') notify.error('That username is taken', 'Pick another one.');
+  else if (/username_reserved/.test(error.message)) notify.error('That username is reserved', 'Pick another one.');
   else if (/username_locked/.test(error.message)) notify.error('Your username is fixed', 'It can’t be changed once it has been set.');
   else if (/invalid_links/.test(error.message)) notify.error('Those links couldn’t be saved', 'Use up to five links to the platform’s own site (https).');
   else if (error.code === '23514') notify.error('That profile couldn’t be saved', 'Check the lengths and characters.');
   else notify.error('Couldn’t save your profile', 'We’ll try again on your next change.');
+  setUnsent(null);
   await pull(user.id); // put the screen back to what's actually stored
 }
 
@@ -274,6 +334,7 @@ export function startProfileSync(): void {
     pushSoon.cancel();
     pullAgain.cancel();
     pushAgain.cancel();
+    again = false;
     last = null;
     useProfileSync.setState({ ready: false });
     if (id) void pull(id);
@@ -282,8 +343,10 @@ export function startProfileSync(): void {
   onUser(useAuthStore.getState().user?.id ?? null);
 
   useUserStore.subscribe((s, prev) => {
-    if (applying || !current || !useProfileSync.getState().ready) return;
+    if (applying || !current) return;
     if (s.currentUser === prev.currentUser && s.onboarded === prev.onboarded) return;
+    if (s.unsent?.account !== current && !same(snapshot(prev), snapshot(s))) setUnsent({ account: current, base: last ?? snapshot(prev) });
+    if (!useProfileSync.getState().ready) return;
     schedulePush();
   });
 }

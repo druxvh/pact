@@ -132,9 +132,10 @@ export function createBreaker(deps: BreakerDeps): Breaker {
       const out: Record<string, MissingEntry> = {};
       const parsed = raw && raw.length < 100_000 ? (JSON.parse(raw) as unknown) : null;
       if (parsed && typeof parsed === 'object') {
+        // (never believed longer than it could have been set for: a clock that was ahead when it was written would hold it for months)
         for (const [k, v] of Object.entries(parsed as Record<string, unknown>).slice(0, MAX_STORED)) {
           const e = v as Partial<MissingEntry> | null;
-          if (e && typeof e.until === 'number' && typeof e.status === 'number' && e.until > now())
+          if (e && typeof e.until === 'number' && typeof e.status === 'number' && e.until > now() && e.until - now() <= MISSING_MS * 1.2)
             out[k] = { until: e.until, status: e.status, body: cleanBody(e.body) };
         }
       }

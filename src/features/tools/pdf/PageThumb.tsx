@@ -20,6 +20,7 @@ export function PageThumb({ doc, index, width = 140, turn = 0, className }: { do
   }, []);
 
   useEffect(() => {
+    if (!visible) return; // asked for by every page of a long file at once, the sizes kept the pages on screen waiting
     let cancelled = false;
     pageSize(doc, index)
       .then((s) => !cancelled && setRatio(s.height / s.width))
@@ -27,7 +28,7 @@ export function PageThumb({ doc, index, width = 140, turn = 0, className }: { do
     return () => {
       cancelled = true;
     };
-  }, [doc, index]);
+  }, [visible, doc, index]);
 
   useEffect(() => {
     const el = canvas.current;

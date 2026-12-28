@@ -11,7 +11,7 @@
 // DNS: if the runtime cannot look names up at all, only https addresses are fetched (otherwise every link would be refused). Known limit: DNS is resolved once to check it and again by fetch(); a hostile DNS server could answer differently the
 // second time (rebinding). Supabase Edge Functions run in an isolated network, which is the backstop.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { addressesArePublic, checkUrl, dnsLookupUnavailable, normalizeUrl, overLimit, parsePage } from './lib.ts';
+import { addressesArePublic, checkUrl, decodePage, dnsLookupUnavailable, normalizeUrl, overLimit, parsePage, readLimited } from './lib.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -86,42 +86,18 @@ async function safeFetch(start: string, accept: string): Promise<Response | null
     if (!res) return null;
     if (res.status >= 300 && res.status < 400) {
       const loc = res.headers.get('location');
-      await res.body?.cancel();
+      await res.body?.cancel().catch(() => {});
       if (!loc) return null;
-      url = new URL(loc, check.url).toString();
+      try {
+        url = new URL(loc, check.url).toString();
+      } catch {
+        return null; // a redirect to nowhere
+      }
       continue;
     }
     return res.ok ? res : null;
   }
   return null;
-}
-
-async function readLimited(res: Response, limit: number): Promise<Uint8Array | null> {
-  const reader = res.body?.getReader();
-  if (!reader) return null;
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > limit) {
-      await reader.cancel();
-      return limit === HTML_LIMIT ? concat(chunks, total - value.length) : null; // HTML: keep what we have (the <head> is early)
-    }
-    chunks.push(value);
-  }
-  return concat(chunks, total);
-}
-function concat(chunks: Uint8Array[], total: number): Uint8Array {
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c.subarray(0, Math.min(c.length, total - off)), off);
-    off += c.length;
-    if (off >= total) break;
-  }
-  return out;
 }
 
 /**
@@ -138,7 +114,7 @@ async function storeImage(imageUrl: string, key: string): Promise<string | null>
     await res.body?.cancel();
     return null;
   }
-  const bytes = await readLimited(res, IMAGE_LIMIT);
+  const bytes = await readLimited(res, IMAGE_LIMIT, false);
   if (!bytes) return null;
   const path = `${key}-${(await sha256Bytes(bytes)).slice(0, 12)}.${ext}`;
   const { error } = await admin.storage.from('link-previews').upload(path, bytes, { contentType: type, upsert: true, cacheControl: '31536000' });
@@ -193,9 +169,9 @@ Deno.serve(async (req) => {
 
   let info: { title: string | null; description: string | null; site: string | null; image: string | null };
   if (type.startsWith('text/html') || type === 'application/xhtml+xml') {
-    const bytes = await readLimited(res, HTML_LIMIT);
+    const bytes = await readLimited(res, HTML_LIMIT, true);
     if (!bytes) return json({ ok: false, reason: 'unreadable' });
-    info = parsePage(new TextDecoder('utf-8', { fatal: false }).decode(bytes), res.url || target);
+    info = parsePage(decodePage(bytes, res.headers.get('content-type')), res.url || target);
   } else if (IMAGE_TYPES[type]) {
     await res.body?.cancel();
     info = { title: null, description: null, site: new URL(target).hostname.replace(/^www\./, ''), image: target }; // a direct link to a picture

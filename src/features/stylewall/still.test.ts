@@ -102,4 +102,23 @@ describe('renderStill', () => {
     clearStills();
     expect(await renderStill({ scene: 'nope', w: 100, h: 100, dark: true })).toBeNull();
   });
+
+  it('asks again for a picture that did not load, instead of remembering the failure', async () => {
+    const { renderStill, clearStills } = await import('./still');
+    clearStills();
+    const first = renderStill({ scene: 'nope', w: 100, h: 100, dark: true });
+    expect(await first).toBeNull();
+    expect(renderStill({ scene: 'nope', w: 100, h: 100, dark: true })).not.toBe(first);
+  });
+
+  it('does not keep a picture for every colour a colour wheel passed over', async () => {
+    const { renderStill, clearStills } = await import('./still');
+    clearStills();
+    const at = (n: number) => renderStill({ scene: 'clock', w: 100, h: 100, dark: true, accent: `#0000${n.toString(16).padStart(2, '0')}` });
+    const oldest = at(0);
+    for (let n = 1; n < 100; n++) at(n);
+    const newest = at(99);
+    expect(at(99)).toBe(newest);
+    expect(at(0)).not.toBe(oldest);
+  });
 });

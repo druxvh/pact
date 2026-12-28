@@ -7,7 +7,8 @@
  *   .hover-layer[data-grow]  a layer that opens out of its anchor's own rectangle instead (the note chip becoming the note)
  *   .hover-motion            Base UI popups (Tooltip) — the same motion as transitions on data-starting-style / data-ending-style
  *
- * No animation at all, not a shorter one, when Settings → Animations is Reduced (`data-motion="reduced"`) or the OS asks for it.
+ * No animation at all, not a shorter one, when Settings → Animations is Reduced (`data-motion="reduced"`) or the OS asks for it
+ * (and Settings doesn't say Full).
  */
 :root {
   --hm-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -144,11 +145,11 @@ html[data-motion='reduced'] .hover-layer[data-grow] > * {
   animation: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.hover-layer, .hover-motion) {
+  html:not([data-motion='full']) :is(.hover-layer, .hover-motion) {
     animation: none !important;
     transition: none !important;
   }
-  .hover-layer[data-grow] > * {
+  html:not([data-motion='full']) .hover-layer[data-grow] > * {
     animation: none !important;
   }
 }

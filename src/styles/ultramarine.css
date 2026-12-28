@@ -506,6 +506,7 @@ html[data-style='ultramarine'] [role='switch'] > span {
   box-shadow: none;
 }
 html[data-style='ultramarine'] [role='switch'][data-checked] > span {
+  translate: 14px 0; /* the frame takes a pixel from each side of the channel */
   background: var(--brand-foreground);
 }
 
@@ -688,7 +689,7 @@ html[data-style='ultramarine'] [data-page-header] > div:first-child > div[class*
 
 /* ───── Cards: hairline frames, no lift, no spotlight ───── */
 html[data-style='ultramarine'] section[class*='bg-card'][class*='cursor-pointer']:hover {
-  transform: none;
+  translate: none;
   border-color: var(--brand-text);
 }
 html[data-style='ultramarine'] .spotlight::before {
@@ -767,7 +768,7 @@ html[data-style='ultramarine'] ul[aria-label='Shortcuts'] a > span:first-child {
   border-radius: 0;
   outline: 1px solid var(--um-rule);
   outline-offset: 3px;
-  transform: none;
+  translate: none;
 }
 html[data-style='ultramarine'] ul[aria-label='Shortcuts'] a:hover > span:first-child {
   outline-color: var(--brand-text);

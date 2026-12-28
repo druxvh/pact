@@ -127,7 +127,8 @@ export function useCapture(params: Params) {
         notify.info('Recording without sound', 'The microphone isn’t available, so this clip will have no audio.');
       }
     }
-    if (!alive.current || !latest.current.live) {
+    // (the microphone prompt can stay up for a while: closed, unplugged or switched to photos meanwhile = don't start)
+    if (!alive.current || !latest.current.live || modeRef.current !== 'video') {
       stopStream(audio);
       starting.current = false;
       return;

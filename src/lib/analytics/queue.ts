@@ -251,6 +251,7 @@ export function createAnalytics(deps: EngineDeps): Analytics {
         if (items.length === 0) break;
         const gone = new Set(taken);
         queue = queue.filter((e) => !gone.has(e));
+        if (closing) handOver(); // now, not after the answer: a page that is going away never gets that far
         let result: SendResult;
         try {
           result = await deps.send(items);

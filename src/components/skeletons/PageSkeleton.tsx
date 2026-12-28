@@ -6,6 +6,8 @@ import type { ReactNode } from 'react';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { activityFeedVisible } from '@/features/activity/feedPref';
 import { AdminSkeleton } from '@/features/admin/AdminSkeleton';
+import { COLS, classFor, placesFor, rowHeight } from '@/features/home/canvas/model';
+import { useCustomHome, useHomeCanvasStore } from '@/features/home/canvas/store';
 import { useHomeLayoutStore } from '@/features/home/layout';
 import { cn } from '@/lib/cn';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
@@ -67,13 +69,32 @@ const PersonRow = ({ lines = 2, avatar = 'size-10' }: { lines?: number; avatar?:
 
 // ── pages ────────────────────────────────────────────────────────────────────
 
+/** The custom Home: a box where each of the person's items will be. */
+function CanvasSkeleton() {
+  const canvas = useHomeCanvasStore((s) => s.canvas);
+  const cls = classFor(window.innerWidth - (window.innerWidth >= 768 ? 72 : 0));
+  const rh = rowHeight(cls, window.innerHeight - 92);
+  const pct = (n: number) => `${(n / COLS[cls]) * 100}%`;
+  return (
+    <div className="relative mx-2 h-full overflow-hidden">
+      {Object.entries(placesFor(canvas, cls)).map(([id, p]) => (
+        <div key={id} className="absolute p-1.5" style={{ left: pct(p.x), width: pct(p.w), top: p.y * rh, height: p.h * rh }}>
+          <Skeleton className="size-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function HomeSkeleton() {
+  const custom = useCustomHome();
   // Same column as `HomeView` with the default layout: clock, search, shortcuts and four widgets, centred in the page.
   // With Activity on, Home leaves the bottom 36px (`h-9`, the handle's) to its handle: the page ends where the skeleton does.
   const signedIn = useAuthStore(selectSignedIn);
   const pref = useSettingsStore((s) => s.activityFeed);
   const layout = useHomeLayoutStore((s) => s.layout);
   const activity = signedIn && activityFeedVisible(pref, layout);
+  if (custom) return <CanvasSkeleton />;
   return (
     <div className={cn('flex flex-col items-center overflow-hidden px-4', activity ? 'h-[calc(100%-2.25rem)]' : 'h-full')}>
       <div className="my-auto flex w-full max-w-5xl flex-col items-center gap-8 pb-[5vh] pt-6">

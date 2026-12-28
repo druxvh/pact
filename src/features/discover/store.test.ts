@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { restoreSaved } from './actions';
 import { STARTER_SOURCES } from './catalog';
 import { CUSTOM_FEED_CAP, READ_CAP, SAVED_CAP, toEntries } from './logic';
 import { DISCOVER_KEY, useDiscoverStore } from './store';
-import type { Article, Entry } from './types';
+import type { Article, Entry, SavedArticle } from './types';
 
 const article = (id: string): Article => ({
   id,
@@ -203,5 +204,20 @@ describe('discover store', () => {
     await useDiscoverStore.persist.rehydrate();
     expect(useDiscoverStore.getState().followedSources.length).toBeGreaterThan(0);
     warn.mockRestore();
+  });
+});
+
+describe('undo of "Removed from reading list"', () => {
+  it('puts the story back with the time it was saved, and does nothing when it was saved again meanwhile', () => {
+    useDiscoverStore.setState({ saved: [] });
+    const s = () => useDiscoverStore.getState();
+    s().toggleSaved(entry('undo-old'), '2026-01-01T00:00:00.000Z');
+    s().toggleSaved(entry('undo-new'), '2026-02-01T00:00:00.000Z');
+    const item = s().saved.find((x) => x.id === 'undo-old') as SavedArticle;
+    s().toggleSaved(entry('undo-old'));
+    restoreSaved(item);
+    expect(s().saved.find((x) => x.id === 'undo-old')?.savedAt).toBe('2026-01-01T00:00:00.000Z');
+    restoreSaved(item); // pressed late: it is there already, and stays
+    expect(s().saved.filter((x) => x.id === 'undo-old')).toHaveLength(1);
   });
 });

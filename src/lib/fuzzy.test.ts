@@ -94,3 +94,11 @@ describe('toRuns', () => {
     expect(toRuns([])).toEqual([]);
   });
 });
+
+describe('letters whose lower case is longer than they are', () => {
+  it('"istanbul" finds "İstanbul", and the marked letters are the right ones', () => {
+    expect(fuzzyMatch('istanbul', 'İstanbul')).toEqual({ score: 1000, indices: [0, 1, 2, 3, 4, 5, 6, 7] });
+    expect(fuzzyMatch('İst', 'İstanbul').indices).toEqual([0, 1, 2]);
+    expect(fuzzyMatch('trip', 'İzmir trip').indices).toEqual([6, 7, 8, 9]);
+  });
+});

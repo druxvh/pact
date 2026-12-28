@@ -1,6 +1,7 @@
 import { ArrowLeft, Bold, Check, Code, Copy, Heading2, Italic, List, ListChecks, Pin, PinOff, Trash2, UserRound } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Avatar,
   Badge,
@@ -14,10 +15,12 @@ import {
   Skeleton,
 } from '@/components/ui';
 import { continueList, type EditResult, prefixLine, toggleTaskOnLine, wrapSelection } from '@/features/notes/editing';
+import { onBeforeRemoteMerge } from '@/features/notes/pendingEdits';
 import { useNotesStore } from '@/features/notes/store';
 import type { Note } from '@/features/notes/types';
 import { copyText } from '@/lib/clipboard';
 import { relativeTime } from '@/lib/format';
+import { isImeEvent } from '@/lib/hotkeys';
 import { lazyComponent } from '@/lib/lazyComponent';
 import { spring } from '@/lib/motion';
 import { notify } from '@/lib/toast';
@@ -83,6 +86,9 @@ export function NoteEditor({ note, members, onBack }: Props) {
     };
   }, [flush]);
 
+  // …nor may another device's version of this note replace it, or be replaced by it.
+  useEffect(() => onBeforeRemoteMerge(flush), [flush]);
+
   // Pick up edits made to this same note in another tab — only when we have nothing unsaved.
   useEffect(() => {
     if (pending.current) return;
@@ -135,7 +141,7 @@ export function NoteEditor({ note, members, onBack }: Props) {
     } else if (mod && e.key.toLowerCase() === 'i') {
       e.preventDefault();
       format('italic');
-    } else if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing) {
+    } else if (e.key === 'Enter' && !mod && !e.shiftKey && !e.altKey && !isImeEvent(e.nativeEvent)) {
       const ta = e.currentTarget;
       if (ta.selectionStart !== ta.selectionEnd) return;
       const r = continueList(body, ta.selectionStart);
@@ -283,14 +289,15 @@ export function NoteEditor({ note, members, onBack }: Props) {
           }}
           onBlur={flush}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' && !isImeEvent(e.nativeEvent)) {
               e.preventDefault();
-              setMode('write');
+              flushSync(() => setMode('write')); // (from Preview: the field to go to is there only once this has rendered)
               bodyRef.current?.focus();
             }
           }}
           placeholder="Untitled"
           aria-label="Note title"
+          dir="auto"
           className="w-full bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:text-subtle-foreground"
         />
 
@@ -306,6 +313,7 @@ export function NoteEditor({ note, members, onBack }: Props) {
             onKeyDown={onBodyKeyDown}
             placeholder="Start writing… Markdown works: **bold**, - [ ] tasks, ## headings"
             aria-label="Note body"
+            dir="auto"
             spellCheck
             className="mt-3 min-h-[240px] w-full flex-1 resize-none bg-transparent text-[15px] leading-7 outline-none placeholder:text-subtle-foreground"
           />

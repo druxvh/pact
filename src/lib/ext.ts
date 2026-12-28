@@ -64,9 +64,9 @@ export function faviconUrl(pageUrl: string, size = 32): string {
   }
 }
 
-/** Navigate this tab (or open a new one). chrome:// URLs must go through the tabs API. */
+/** Navigate this tab (or open a new one). chrome://, file: and view-source: addresses must go through the tabs API (a page may not navigate itself there). */
 export function openUrl(url: string, opts: { newTab?: boolean } = {}): void {
-  const isInternal = /^(chrome|edge|brave|about|chrome-extension|moz-extension):/.test(url);
+  const isInternal = /^(chrome|edge|brave|about|file|view-source|chrome-extension|moz-extension):/i.test(url);
   if (api?.tabs && (isInternal || opts.newTab)) {
     const p = opts.newTab ? api.tabs.create({ url }) : api.tabs.update({ url });
     void Promise.resolve(p).catch(() => {});

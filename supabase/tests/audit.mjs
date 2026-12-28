@@ -175,5 +175,33 @@ await t('Now playing artwork: YouTube Music’s own image hosts, not any googleu
   eq(await ok('https://googleusercontent.com.evil.example/x.png'), false);
 });
 
+console.log('moderation fixes (20261228000000)');
+await t('a deleted moderator’s id does not stay on the messages they hid; the messages stay hidden', async () => {
+  const [admin, mod, member] = [await mk('fixadmin'), await mk('fixmod'), await mk('fixmember')];
+  const cm = await community(admin, 'Fixes', [mod, member]);
+  await db.query(`update public.community_members set role = 'mod' where user_id = '${mod}'`);
+  const m = await say(member, cm, 'rude');
+  await as(db, mod, `update public.messages set hidden_at = now() where id = '${m}'`);
+  eq((await rows(`select hidden_by from public.messages where id = '${m}'`))[0].hidden_by, mod);
+  await as(db, mod, `select public.delete_my_account('fixmod')`);
+  eq((await rows(`select hidden_by, hidden_at is not null as hidden, body from public.messages where id = '${m}'`))[0], { hidden_by: null, hidden: true, body: '' });
+});
+await t('"remove links" works on a message full of short links (and restoring it from hidden too)', async () => {
+  const [admin, member] = [await mk('linkadmin'), await mk('linkmember')];
+  const cm = await community(admin, 'Links', [member]);
+  const m = await say(member, cm, 'www.a '.repeat(600).trim());
+  await as(db, admin, `update public.messages set links_removed_at = now() where id = '${m}'`);
+  const body = async () => (await rows(`select body from public.messages where id = '${m}'`))[0].body;
+  eq([(await body()).length, /www\./.test(await body())], [4000, false]);
+  await as(db, admin, `update public.messages set hidden_at = now() where id = '${m}'`);
+  await as(db, admin, `update public.messages set hidden_at = null where id = '${m}'`);
+  eq([(await body()).length, /www\./.test(await body())], [4000, false]);
+});
+await t('a reserved username is not "available"', async () => {
+  const u = await mk('chooser');
+  const free = async (name) => (await as(db, u, `select public.username_available(${q(name)}) a`))[0].a;
+  eq([await free('admin'), await free('pact_support'), await free('someone_new'), await free('chooser')], [false, false, true, true]);
+});
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

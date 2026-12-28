@@ -8,7 +8,7 @@
  * dropped rather than shown. Only ever rendered as text.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { timestamp } from '@/features/activity/supabaseRows';
+import { isTransient, timestamp } from '@/features/activity/supabaseRows';
 import { isUserId } from '@/features/nowplaying/api';
 import { cleanText } from '@/features/nowplaying/track';
 import { supabase } from '@/lib/supabase/client';
@@ -38,7 +38,7 @@ export function toBlocksError(e: NonNullable<DbError>): BlocksError {
   if (/not_signed_in/.test(message) || code === 'PGRST301' || e.status === 401 || /\bjwt\b/i.test(message)) return new BlocksError('not_signed_in', message);
   if (/invalid_target|invalid_kind/.test(message) || /^(22|23)/.test(code)) return new BlocksError('invalid', message);
   if (code === '42501' || e.status === 403 || /permission denied|row-level security/i.test(message)) return new BlocksError('not_allowed', message);
-  if (/failed to fetch|network|load failed|fetch failed/i.test(message)) return new BlocksError('network', message);
+  if (/failed to fetch|network|load failed|fetch failed/i.test(message) || isTransient(e)) return new BlocksError('network', message);
   return new BlocksError('unavailable', message);
 }
 

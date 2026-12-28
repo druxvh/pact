@@ -40,7 +40,8 @@ Most of pact runs entirely inside your browser. This is stored in your browser's
 
 | What | Details |
 | --- | --- |
-| Home | Your pinned shortcuts, the sites you hid, your recent searches (the last few), your layout, clock and widget choices, how big the clock and the search box are, your main focus for each day, and the text in the Quick note box |
+| Home | Your pinned shortcuts, the sites you hid, your recent searches (the last few), your layout, clock and widget choices, the custom Home you arranged and what its widgets hold (habits, moods, lists, sticky notes, the places, coins or shares you follow; pictures you add to a photo widget are kept in IndexedDB, are never uploaded and are not part of a backup file), how big the clock and the search box are, your main focus for each day, and the text in the Quick note box |
+| API keys for widgets | Only if you attach one. A key is kept in this browser, is sent only to the service it belongs to (§3d), and is never part of a backup, a snapshot or anything sent to us. It is removed when you remove it, when a different account signs in, or when you erase your data |
 | Appearance and settings | Theme, style (and its colour tone), accent colour, fonts, corner roundness, search bar effect, wallpaper (a wallpaper picture or video is kept in IndexedDB on this device and never uploaded; a video is also never part of a backup file), animation and sound preferences |
 | Tasks and timer | Your Kanban boards and tasks, focus timer settings and session history |
 | Chat demo | **Direct messages with the demo friends are a local simulation.** The "friends" are made up and run on your device; nothing you type there is sent to anyone (a GIF you pick there is the one exception to "nothing is sent": the picker asks KLIPY through our server, see §3). Real conversations happen in Communities and in private replies about someone's note or song. (Likes, comments and replies from *Activity* are different: they are real, are sent to the other person's account, and are described in §3.) |
@@ -53,7 +54,7 @@ Uninstalling the extension removes all of this from your browser. You can also e
 
 When you use the search box, your search text is handed to **your browser's default search engine**, which handles it under its own privacy policy. pact keeps only your recent searches, on your device.
 
-**Firefox.** Firefox asks you to allow each kind of data before pact sends it: your account details at sign-in, a watch-together party, Now playing, and the anonymous usage counts. If you decline, that feature stays off and pact keeps working without it.
+**Firefox.** Firefox asks you to allow each kind of data before pact sends it: your account details at sign-in, a watch-together party, Now playing, the place for a weather widget, an API key or a username you give a widget, and the anonymous usage counts. If you decline, that feature stays off and pact keeps working without it.
 
 **Camera.** If you open pact's Camera, your browser asks permission to use your camera (and, only when you record a video with sound switched on, your microphone). The video stays on your device: it is shown in the page, and photos or videos you take are saved in this browser's local storage (IndexedDB; the latest 24, up to 1 GB). pact never uploads, shares or analyses them. The camera and microphone turn off when you close the Camera, switch away from the tab for a while, or close pact. You can delete captures at any time in the Camera, and they are removed if a different account signs in on this device or you use Erase everything. You can withdraw permission in your browser's site settings.
 
@@ -141,6 +142,25 @@ When pact starts, and then **at most every 10 minutes while a pact page is visib
 - **The last answer is kept on your device** (in the browser's local storage as `pact-flags`, and in the extension's storage as `flags:cache` so that the YouTube script and the background worker can read it without a request of their own), for up to a week. It is used straight away at the next start and while you are offline. It is configuration of ours, not data about you, so *Erase everything* leaves it (uninstalling pact removes it).
 - **It only turns features on or off in the interface.** It never downloads or runs code: a switch can only change something that is already inside the extension (§5).
 
+## 3d. Online widgets on a custom Home
+
+If you have an account you can arrange your own Home and add widgets to it. Most work entirely on your device. A few show something from the internet, and **only if you add one** does your browser ask that service, directly and not through us. Each says in its settings which address it asks and what it sends. We never see these requests or their answers.
+
+| Widget | Service it asks | What it sends |
+| --- | --- | --- |
+| Weather, and the place search of Sun & moon | Open-Meteo (`api.open-meteo.com`, `geocoding-api.open-meteo.com`, `air-quality-api.open-meteo.com`), or OpenWeather (`api.openweathermap.org`) with your own key | The place name you type and the coordinates of the place you pick. pact never asks your browser where you are |
+| Currency | Frankfurter (`api.frankfurter.dev`) | The currencies you chose |
+| Crypto | CoinGecko (`api.coingecko.com`) | The coins you follow or search for, and your key if you attached one |
+| Stocks | Finnhub (`finnhub.io`) | The shares you follow or search for, and your key |
+| Hacker News | `hacker-news.firebaseio.com` | Which list you chose |
+| On this day | Wikipedia (`api.wikimedia.org`), and `upload.wikimedia.org` for pictures | Today's date |
+| Rocket launches | The Space Devs (`ll.thespacedevs.com`) | Nothing about you |
+| GitHub | `api.github.com`, and `avatars.githubusercontent.com` for the profile picture | The username you enter, and your token if you attached one |
+| Todoist | `api.todoist.com` | Your token, and the tasks you add or tick off in the widget |
+| Trending films | TMDB (`api.themoviedb.org`), and `image.tmdb.org` for posters | Your key, films or series, day or week |
+
+As with any request, the service sees your IP address and browser type; pact sends no cookies and no Referer header, and handles the answer under the service's own privacy policy. The last answers are kept on your device so a new tab does not ask again each time. Remove the widget and the requests stop.
+
 ## 4. Who else sees some of your data
 
 | Who | When | What they receive |
@@ -153,6 +173,7 @@ When pact starts, and then **at most every 10 minutes while a pact page is visib
 | YouTube (Google) | You use VibeParty, or open the toolbar popup on a YouTube video | The ordinary requests your browser already makes to YouTube, and a request for a video's thumbnail from YouTube's image server |
 | The publishers of the feeds you follow | You use Discover | Our server downloads the feeds, so they see its address, not yours; when you open a story, your browser loads its pictures directly from them (no Referer header), so they see your IP address and that a picture was requested |
 | Your browser's search engine | You search from Home | Your search text |
+| The services of online widgets (weather, currency, crypto, stocks, news, GitHub, Todoist, films, launches) | You add one of those widgets to a custom Home | What the table in §3d says, straight from your browser |
 | The music services (Spotify, YouTube, SoundCloud, Apple, Deezer, Tidal) | You use Now playing and look at someone's "Listening now" row, or at a note or message that carries a song | The ordinary request for a cover image from their own image servers (no Referer header). They are not told you use pact, and receive nothing you wrote |
 | Authorities and others | The law requires it, or someone's safety is at risk | Only what is necessary: for example a report of sexual content involving children, or a valid legal order. We tell the person affected unless the law forbids it |
 | Email delivery service | You request an email sign-in code | Your email address. **TODO(owner): name the provider, if email sign-in is enabled** |
@@ -166,10 +187,10 @@ We never sell, rent or trade your data, and we don't share it for advertising.
 ## 5. What pact does not do
 
 - No third-party analytics, no advertising, no tracking pixels and no crash-reporting service. pact's own anonymous usage counts (§3a) include the class of an error and the script it came from, never the message, and can be switched off.
-- No third-party scripts or fonts: everything is bundled in the extension, so pact loads nothing from the web to draw your tab.
+- No third-party scripts or fonts: everything is bundled in the extension, so pact loads no code from the web to draw your tab (an online widget you add yourself fetches its data, §3d).
 - No reading of your browsing history beyond your browser's own "most visited" list, which is read on your device to draw Home tiles and never uploaded.
 - No content on pages other than youtube.com — and, only if you turn on Now playing and allow it, the six music players listed in §3, where only the track being played is read. No reading of what you type or view elsewhere.
-- No remote code: the extension runs only the code it shipped with. Data comes from the network (your account, the feature switches in §3c), but never instructions or scripts to run.
+- No remote code: the extension runs only the code it shipped with. Data comes from the network (your account, the feature switches in §3c, the widgets in §3d), but never instructions or scripts to run.
 - No selling, renting or trading of data, and no use of it for advertising, credit or lending decisions.
 - No end-to-end encryption: pact does not claim it (§3).
 

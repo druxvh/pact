@@ -2,10 +2,10 @@
  * PDF operations, all on-device (pdf-lib). Pure functions over bytes → bytes so they're easy to test. They run inside a
  * Web Worker (see `pdf/client.ts`); the optional `ctx` is how they report progress and notice a cancel.
  */
-import { degrees, PageSizes, PDFDocument, type PDFImage } from 'pdf-lib';
+import { degrees, PageSizes, PDFDocument, type PDFImage, type PDFPage } from 'pdf-lib';
 import { PageCopier } from './copy';
 import { PdfError } from './errors';
-import { type FRect, fitAspect, fractionAspect, normalizeRotation, placeUpright, type Rotation, visualSize, visualToUser } from './geometry';
+import { type Box, type FRect, fitAspect, fractionAspect, normalizeRotation, placeUpright, type Rotation, visualSize, visualToUser } from './geometry';
 import { checkpoint, type JobContext } from './job';
 import type { ImageInput, ImagesToPdfOptions, PageRef, SignaturePlacement } from './types';
 
@@ -86,6 +86,23 @@ export async function mergePdfs(files: Uint8Array[], ctx?: JobContext): Promise<
   return out.save(SAVE_OPTIONS);
 }
 
+/** The part of the page a viewer shows, as pdf.js works it out for the preview: CropBox within MediaBox, whichever corners the file names first. */
+export function visibleBox(page: PDFPage): Box {
+  const upright = (b: Box): Box => ({
+    x: Math.min(b.x, b.x + b.width),
+    y: Math.min(b.y, b.y + b.height),
+    width: Math.abs(b.width),
+    height: Math.abs(b.height),
+  });
+  const media = upright(page.getMediaBox());
+  const crop = upright(page.getCropBox());
+  const x = Math.max(media.x, crop.x);
+  const y = Math.max(media.y, crop.y);
+  const width = Math.min(media.x + media.width, crop.x + crop.width) - x;
+  const height = Math.min(media.y + media.height, crop.y + crop.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : media;
+}
+
 /** Crop pages to visible rectangles (fractions of the page as displayed). `null` leaves a page alone. */
 export async function cropPdf(bytes: Uint8Array, crops: Array<FRect | null>, ctx?: JobContext): Promise<Uint8Array> {
   await checkpoint(ctx, 0, 1, 'Reading the PDF');
@@ -95,7 +112,7 @@ export async function cropPdf(bytes: Uint8Array, crops: Array<FRect | null>, ctx
     const r = crops[i];
     if (!r) continue;
     if (i % 8 === 0) await checkpoint(ctx, i, pages.length + 1, `Cropping page ${i + 1} of ${pages.length}`);
-    const visible = page.getCropBox();
+    const visible = visibleBox(page);
     const box = visualToUser(visible, normalizeRotation(page.getRotation().angle), r);
     if (box.width < 1 || box.height < 1) throw new PdfError(`The crop on page ${i + 1} is too small.`);
     // Set both: viewers honour CropBox, but some tools (and print paths) use MediaBox.
@@ -151,7 +168,7 @@ export async function signPdf(bytes: Uint8Array, placements: SignaturePlacement[
       cache.set(p.png, img);
     }
     const rotation: Rotation = normalizeRotation(page.getRotation().angle);
-    const box = page.getCropBox();
+    const box = visibleBox(page);
     const vis = visualSize(box, rotation);
     // The rectangle was drawn on a page that may not have this page's proportions ("every page"): keep the picture's own
     // shape instead of stretching it.

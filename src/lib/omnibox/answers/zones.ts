@@ -188,7 +188,7 @@ export function resolveZone(raw: string): { tz: string; label: string } | null {
   if (!tz || !isZone(tz)) return null;
   // "pst", "nyc", "uk" read better upper-cased; everything else is title-cased as typed
   const shout = key in ALIASES && (key.length <= 3 || LONG_ABBREVIATIONS.has(key));
-  const label = shout ? key.toUpperCase() : raw.trim().replace(/\b\w/g, (c) => c.toUpperCase());
+  const label = shout ? key.toUpperCase() : raw.trim().replace(/(?<![\p{L}\p{M}\p{N}_'’])\p{L}/gu, (c) => c.toUpperCase());
   return { tz, label };
 }
 

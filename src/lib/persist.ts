@@ -9,6 +9,7 @@
  * there is no ping-pong between tabs.)
  */
 import { createJSONStorage } from 'zustand/middleware';
+import { useStorageFull } from '@/lib/storageFull';
 
 type Persistable = {
   persist: {
@@ -29,6 +30,8 @@ export function syncAcrossTabs(storageKey: string, store: Persistable): void {
     if (frozen) return; // this tab is about to reload — don't rehydrate from storage that is being rewritten
     if (e.storageArea !== window.localStorage) return;
     // key === null means localStorage.clear() — let the stores fall back to defaults on next load.
+    // The disk refused this page's last write to this store: what is in memory is newer than what the other tab left there.
+    if (useStorageFull.getState().keys.includes(storageKey)) return;
     if (e.key === storageKey) void store.persist.rehydrate();
   });
 }

@@ -30,7 +30,11 @@ function fitWithin(w: number, h: number, maxDim: number): { w: number; h: number
   return { w: Math.max(1, Math.round(w * scale)), h: Math.max(1, Math.round(h * scale)) };
 }
 
+/** The longest side a WebP file can state. Past it Chrome does not fail: it hands back a picture with the rest cut off. */
+const MAX_WEBP_SIDE = 16_383;
+
 async function encode(bitmap: ImageBitmap, w: number, h: number, mime: string, quality: number): Promise<Blob> {
+  if (mime === MIME.webp && Math.max(w, h) > MAX_WEBP_SIDE) throw new Error('Too large for WebP');
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
@@ -75,7 +79,10 @@ export async function compressImage(file: File, opts: CompressOptions): Promise<
       return { blob, width: w, height: h, mime, iterations };
     };
 
-    const results = await Promise.all(mimes.map(attempt));
+    // one of the two may be impossible (a long screenshot is too tall for WebP): the other is still the answer
+    const settled = await Promise.allSettled(mimes.map(attempt));
+    const results = settled.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    if (results.length === 0) throw new Error('Could not encode the image');
     return results.reduce((best, r) => (r.blob.size < best.blob.size ? r : best));
   } finally {
     bitmap.close();

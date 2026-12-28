@@ -33,7 +33,9 @@ function paint(theme: ResolvedTheme) {
  */
 function applyTheme(theme: ResolvedTheme, origin?: Origin) {
   if (typeof document === 'undefined') return;
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Settings → Animations (put on <html> by lib/motion): "Reduced" always, "Full" never, else what the OS asks for
+  const motion = document.documentElement.dataset.motion;
+  const reduce = motion === 'reduced' || (motion !== 'full' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const vt = (document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } }).startViewTransition;
   if (!vt || reduce || document.documentElement.classList.contains('dark') === (theme === 'dark')) {
     paint(theme);

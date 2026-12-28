@@ -1,6 +1,6 @@
 import { ArrowRight, Download, ImagePlus, RefreshCw, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Badge, Button, IconButton, Segmented, Select, Slider, Spinner, Switch } from '@/components/ui';
 import { type CompressResult, compressImage, extensionFor, type OutputFormat } from '@/features/tools/lib/image';
 import { checkImageSize } from '@/features/tools/limits';
@@ -29,6 +29,7 @@ export function ImageTool() {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [result, setResult] = useState<Done | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [over, setOver] = useState(false);
   const [format, setFormat] = useState<OutputFormat>('original');
   const [quality, setQuality] = useState(80);
@@ -36,6 +37,7 @@ export function ImageTool() {
   const [underFive, setUnderFive] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const run = useRef(0);
+  const picked = useRef(0);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -61,6 +63,7 @@ export function ImageTool() {
       notify.error('That image is too large', `Please pick one under ${formatBytes(MAX_INPUT)}.`);
       return;
     }
+    const mine = ++picked.current;
     // the header says how many pixels it holds: refuse a 20,000 × 20,000 picture before the browser tries to decode 1.6 GB of it
     const tooBig = await checkImageSize(file).catch(() => null);
     if (tooBig) {
@@ -70,8 +73,8 @@ export function ImageTool() {
     const url = URL.createObjectURL(file);
     try {
       const dims = await readDims(url);
-      if (!alive.current) {
-        URL.revokeObjectURL(url); // the tool was closed while the picture was being read
+      if (!alive.current || mine !== picked.current) {
+        URL.revokeObjectURL(url); // the tool was closed, or another picture chosen, while this one was being read
         return;
       }
       setLoaded((prev) => {
@@ -84,9 +87,16 @@ export function ImageTool() {
       });
     } catch {
       URL.revokeObjectURL(url);
+      if (!alive.current) return;
       notify.error('Couldn’t read that image', 'It may be corrupted or in an unsupported format.');
     }
   }, []);
+
+  const choose = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ''; // so that the same file can be chosen again
+    void load(file);
+  };
 
   // Paste an image straight from the clipboard.
   useEffect(() => {
@@ -106,6 +116,7 @@ export function ImageTool() {
     }
     const id = ++run.current;
     setBusy(true);
+    setFailed(false);
     const t = window.setTimeout(async () => {
       try {
         const r = await compressImage(loaded.file, {
@@ -121,7 +132,14 @@ export function ImageTool() {
           return { ...r, url };
         });
       } catch {
-        if (id === run.current) notify.error('Compression failed', 'Try a different format.');
+        if (id !== run.current) return;
+        // the last result was made with other settings: it must not stay there to be downloaded as this one
+        setResult((prev) => {
+          if (prev) URL.revokeObjectURL(prev.url);
+          return null;
+        });
+        setFailed(true);
+        notify.error('Compression failed', 'Try a different format.');
       } finally {
         if (id === run.current) setBusy(false);
       }
@@ -175,7 +193,7 @@ export function ImageTool() {
             void load(e.dataTransfer.files[0]);
           }}
           className={cn(
-            'flex min-h-72 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-center transition-[border-color,background-color,transform] duration-200',
+            'flex min-h-72 cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-center transition-[border-color,background-color,transform,translate,scale] duration-200',
             over ? 'scale-[1.01] border-brand bg-brand-soft' : 'hover:border-foreground/30 hover:bg-accent/50',
           )}
         >
@@ -200,14 +218,7 @@ export function ImageTool() {
           >
             Choose file
           </Button>
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="sr-only"
-            onChange={(e) => void load(e.target.files?.[0])}
-            aria-label="Choose an image"
-          />
+          <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={choose} aria-label="Choose an image" />
         </div>
       </div>
     );
@@ -238,7 +249,13 @@ export function ImageTool() {
 
         <figure className={cn('overflow-hidden rounded-lg border bg-card transition-opacity', busy && 'opacity-70')}>
           <div className="grid h-56 place-items-center bg-[repeating-conic-gradient(var(--muted)_0_25%,transparent_0_50%)] bg-[length:16px_16px]">
-            {result ? <img src={result.url} alt="Compressed preview" className="max-h-full max-w-full object-contain" /> : <Spinner className="size-6" />}
+            {result ? (
+              <img src={result.url} alt="Compressed preview" className="max-h-full max-w-full object-contain" />
+            ) : failed ? (
+              <span className="text-[13px] text-muted-foreground">No result</span>
+            ) : (
+              <Spinner className="size-6" />
+            )}
           </div>
           <figcaption className="flex items-center justify-between gap-2 border-t px-3 py-2 text-[13px]">
             <AnimatePresence mode="wait" initial={false}>
@@ -325,14 +342,7 @@ export function ImageTool() {
         >
           <X />
         </IconButton>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          className="sr-only"
-          onChange={(e) => void load(e.target.files?.[0])}
-          aria-label="Choose another image"
-        />
+        <input ref={inputRef} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={choose} aria-label="Choose another image" />
         {result && result.iterations > 1 && (
           <span className="text-xs text-muted-foreground">Tuned over {result.iterations} passes to reach the size target.</span>
         )}

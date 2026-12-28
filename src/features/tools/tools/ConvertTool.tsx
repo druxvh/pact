@@ -65,7 +65,7 @@ export function ConvertTool() {
           className="mx-auto md:mb-0.5"
           onClick={() => {
             setPair(to, from);
-            if (valid) setValue(String(Number(result.toPrecision(10))));
+            if (Number.isFinite(result)) setValue(String(Number(result.toPrecision(10))));
           }}
         >
           <ArrowLeftRight />
@@ -83,7 +83,7 @@ export function ConvertTool() {
               >
                 {valid ? formatUnit(result) : '—'}
               </motion.span>
-              <CopyButton text={valid ? String(Number(result.toPrecision(12))) : ''} label="Copy result" size="icon-xs" />
+              <CopyButton text={Number.isFinite(result) ? String(Number(result.toPrecision(12))) : ''} label="Copy result" size="icon-xs" />
             </div>
           </Field>
           <Field label="To">

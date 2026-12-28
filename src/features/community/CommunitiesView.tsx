@@ -35,7 +35,12 @@ export function CommunitiesView() {
   const offline = useOffline();
 
   const [joinOpen, setJoinOpen] = useState(false);
-  const [initialCode, setInitialCode] = useState<string | undefined>();
+  /** What the join box opens with: an invite link's code, or the form that was asked for. */
+  const [joinWith, setJoinWith] = useState<{ code?: string; mode?: 'join' | 'create' }>({});
+  const openJoin = (mode?: 'join' | 'create') => {
+    setJoinWith({ mode });
+    setJoinOpen(true);
+  };
   const [inviteOpen, setInviteOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [moderation, setModeration] = useState<{ open: boolean; tab: ModerationTab }>({ open: false, tab: 'slowmode' });
@@ -61,14 +66,19 @@ export function CommunitiesView() {
     }
   }, [go]);
   useEffect(() => {
+    let closed = false;
     void useCommunityStore
       .getState()
       .init()
-      .then(() => openLink())
+      // (closed meanwhile: a link is for the view that is open)
+      .then(() => (closed ? undefined : openLink()))
       // the store has already put the message in its `error` state (shown on the page); a rejection here would only
       // surface as an "Uncaught (in promise)" entry in the extension's error list
       .catch(() => {});
-    return () => useCommunityStore.getState().dispose();
+    return () => {
+      closed = true;
+      useCommunityStore.getState().dispose();
+    };
   }, [openLink]);
 
   // (declared after the load effect, so while that is still loading `loading` is already true and it takes care of the link)
@@ -81,7 +91,7 @@ export function CommunitiesView() {
   useEffect(() => {
     const code = inviteCodeFromSub(sub);
     if (!code) return;
-    setInitialCode(code);
+    setJoinWith({ code });
     setJoinOpen(true);
     go('chat', null, { replace: true });
   }, [sub, go]);
@@ -101,9 +111,18 @@ export function CommunitiesView() {
 
   const dialogs = (
     <>
-      <CreateOrJoinDialog open={joinOpen} onOpenChange={setJoinOpen} initialCode={initialCode} />
-      {active && <InviteDialog community={active} open={inviteOpen} onOpenChange={setInviteOpen} />}
-      {active && <SettingsDialog community={active} open={settingsOpen} onOpenChange={setSettingsOpen} />}
+      <CreateOrJoinDialog
+        open={joinOpen}
+        onOpenChange={(open) => {
+          setJoinOpen(open);
+          if (!open) setJoinWith({}); // an invite link fills the box once
+        }}
+        initialCode={joinWith.code}
+        initialMode={joinWith.mode}
+      />
+      {/* (one per community: another one's invites or half-typed channel name must not carry over) */}
+      {active && <InviteDialog key={`invite-${active.id}`} community={active} open={inviteOpen} onOpenChange={setInviteOpen} />}
+      {active && <SettingsDialog key={`settings-${active.id}`} community={active} open={settingsOpen} onOpenChange={setSettingsOpen} />}
       {active && (
         <ModerationDialog
           community={active}
@@ -135,10 +154,10 @@ export function CommunitiesView() {
           action={
             offline ? undefined : (
               <div className="flex flex-wrap justify-center gap-2">
-                <Button variant="primary" onClick={() => setJoinOpen(true)}>
+                <Button variant="primary" onClick={() => openJoin('join')}>
                   Join with an invite
                 </Button>
-                <Button variant="outline" onClick={() => setJoinOpen(true)}>
+                <Button variant="outline" onClick={() => openJoin('create')}>
                   Create a community
                 </Button>
               </div>
@@ -202,7 +221,7 @@ export function CommunitiesView() {
           );
         })}
         <Tooltip content="Join or create a community" side="right">
-          <IconButton label="Join or create a community" size="icon-lg" variant="outline" onClick={() => setJoinOpen(true)}>
+          <IconButton label="Join or create a community" size="icon-lg" variant="outline" onClick={() => openJoin()}>
             <Plus />
           </IconButton>
         </Tooltip>

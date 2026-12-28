@@ -39,6 +39,8 @@ export const STORAGE_KEYS = [
   'pact-party',
   'pact-home',
   'pact-home-layout',
+  'pact-home-canvas',
+  'pact-widget-data',
   'pact-settings',
   'pact-appearance',
   'pact-theme',
@@ -55,16 +57,22 @@ export const STORAGE_KEYS = [
 
 function deliver(conversationId: string, personId: string, body: string) {
   const chat = useChatStore.getState();
+  const conv = chat.conversations.find((c) => c.id === conversationId);
+  if (!conv) return; // deleted while they were typing
   chat.addMessage({ conversationId, senderId: personId, body });
-  const watching = chat.activeId === conversationId && useNavStore.getState().section === 'chat' && document.visibilityState === 'visible';
+  // (the Chat page has two tabs, and remembers which one it shows)
+  const watching =
+    localStorage.getItem('pact-chat-tab') === 'dms' &&
+    chat.activeId === conversationId &&
+    useNavStore.getState().section === 'chat' &&
+    document.visibilityState === 'visible';
   if (watching) {
     chat.markRead(conversationId);
     return;
   }
   const p = findPerson(personId);
-  const conv = chat.conversations.find((c) => c.id === conversationId);
   useNotificationStore.getState().add({
-    title: conv?.kind === 'group' ? `${p?.displayName ?? 'Someone'} in ${conv.name}` : (p?.displayName ?? 'New message'),
+    title: conv.kind === 'group' ? `${p?.displayName ?? 'Someone'} in ${conv.name}` : (p?.displayName ?? 'New message'),
     body: snippet(body),
     kind: 'chat',
     link: { section: 'chat', sub: conversationId },
@@ -349,6 +357,8 @@ export const ERASE_EXTRA_KEYS = [
   'pact-community-last',
   'pact-chat-tab',
   'pact-party-client',
+  'pact-widget-keys',
+  'pact-widget-cache',
 ] as const;
 
 /** Wipe all pact data on this device (the caller reloads afterwards). */

@@ -37,9 +37,10 @@ type FeedState = {
   reset: () => void;
 };
 
-/** Never fetched, or old — or a failed one, once a minute has passed (a feed that failed only because there was no connection is not "dead": it is asked again as soon as it is allowed). */
+/** Never fetched, or old — or a failed one, once a minute has passed (a feed that failed only because there was no connection is not "dead": it is asked again as soon as it is allowed).
+ * A time still to come (the device's clock was wrong when it was written) says nothing about how fresh the stories are. */
 const needsFetch = (slot: Slot | undefined, now: number): boolean =>
-  !slot || (slot.error ? slot.error === 'offline' || now - (slot.triedAt ?? 0) > RETRY_AFTER_MS : now - slot.at > STALE_MS);
+  !slot || (slot.error ? slot.error === 'offline' || now - (slot.triedAt ?? 0) > RETRY_AFTER_MS : slot.at > now || now - slot.at > STALE_MS);
 
 const initialSlots = (): SlotMap => (typeof localStorage === 'undefined' ? {} : loadCache());
 
@@ -60,7 +61,7 @@ const merge = (slots: SlotMap, response: FeedsResponse, now: number): SlotMap =>
   for (const f of response.feeds) {
     const at = Math.min(f.fetchedAt ?? now, now);
     const old = next[f.url];
-    if (old && !old.error && old.items.length && old.at > at) continue; // an older copy than the one on screen
+    if (old && !old.error && old.items.length && old.at > at && old.at <= now) continue; // an older copy than the one on screen
     next[f.url] = { at, title: f.title, ...(f.language ? { language: f.language } : {}), items: f.items };
   }
   for (const f of response.failed) {

@@ -30,9 +30,14 @@ export type SubjectRef = { ownerId: string; kind: SubjectKind; key: string };
 /** Stable string form of a ref (map keys, React keys). */
 export const refKey = (r: SubjectRef): string => `${r.ownerId}|${r.kind}|${r.key}`;
 
-/** A stable key for "this song" — lower-cased source|title|artist, trimmed, at most 200 characters. */
+/** A stable key for "this song" — lower-cased source|title|artist, trimmed, at most 200 characters (never half an emoji: the database refuses that). */
 export function trackKey(t: Pick<Track, 'source' | 'title' | 'artist'>): string {
-  return `${t.source}|${t.title}|${t.artist}`.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200);
+  return `${t.source}|${t.title}|${t.artist}`
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 200)
+    .replace(/[\uD800-\uDBFF]$/, '');
 }
 
 export type Note = {

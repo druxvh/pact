@@ -2,7 +2,18 @@ import { ArrowLeftRight, Pipette, Wand2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState } from 'react';
 import { Badge, Button, IconButton, Input } from '@/components/ui';
-import { contrastRatio, parseColor, type RGB, suggestForeground, toHex, toHslString, toOklchString, toRgbString, wcag } from '@/features/tools/lib/color';
+import {
+  compositeOver,
+  contrastRatio,
+  parseColor,
+  type RGB,
+  suggestForeground,
+  toHex,
+  toHslString,
+  toOklchString,
+  toRgbString,
+  wcag,
+} from '@/features/tools/lib/color';
 import { Field, ResultRow } from '@/features/tools/ui';
 import { cn } from '@/lib/cn';
 import { spring } from '@/lib/motion';
@@ -81,15 +92,18 @@ export function ColorTool() {
   const [bgText, setBgText] = useState('#0a0a0a');
   const fg = parseColor(fgText);
   const bg = parseColor(bgText);
-  const ratio = fg && bg ? contrastRatio(fg, bg) : null;
+  const ratio = fg && bg ? contrastRatio(compositeOver(fg, bg), bg) : null; // a see-through text colour is judged as it looks
   const level = ratio ? wcag(ratio) : null;
+
+  // cut, not rounded: 4.496 must not read “4.50:1” beside “Fail”
+  const shownRatio = ratio ? (Math.floor(ratio * 100 + 1e-6) / 100).toFixed(2) : null;
 
   const swap = () => {
     setFgText(bgText);
     setBgText(fgText);
   };
   const fix = () => {
-    if (fg && bg) setFgText(toHex(suggestForeground(fg, bg, 4.5)));
+    if (fg && bg) setFgText(toHex(suggestForeground(compositeOver(fg, bg), bg, 4.5)));
   };
 
   const conversions = (c: RGB) =>
@@ -129,12 +143,12 @@ export function ColorTool() {
             <div>
               <p className="text-xs text-muted-foreground">Contrast ratio</p>
               <motion.p
-                key={ratio?.toFixed(2)}
+                key={shownRatio}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="tabular text-4xl font-semibold tracking-tight"
               >
-                {ratio ? `${ratio.toFixed(2)}:1` : '—'}
+                {shownRatio ? `${shownRatio}:1` : '—'}
               </motion.p>
             </div>
             {level && !level.aaNormal && (

@@ -101,8 +101,10 @@ export const create: SceneFactory = ({ ctx, options }) => {
     frame(t) {
       if (W === 0) return;
       const day = dayState();
-      // `dark` eases between 0 and 1 for ~0.5 s when the theme flips: re-bake a few times as it moves, then never again
-      const key = `${W}x${H}|${day.square}|${Math.round(options.dark * 16)}|${options.accent}`;
+      // `dark` eases between 0 and 1 when the theme flips: re-bake a few times as it moves, once more when it has landed (the page's own colour,
+      // not one a hair short of it), then never again
+      const shade = options.dark <= 0 || options.dark >= 1 ? `=${options.dark}` : Math.round(options.dark * 16);
+      const key = `${W}x${H}|${day.square}|${shade}|${options.accent}`;
       if (key !== baked) {
         bake(day.square);
         baked = key;

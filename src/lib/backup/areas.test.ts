@@ -3,6 +3,8 @@ import { useCaptureStore } from '@/features/capture/store';
 import { useChatStore } from '@/features/chat/store';
 import { useCommandsStore } from '@/features/commands/store';
 import { useDiscoverStore } from '@/features/discover/store';
+import { useWidgetDataStore } from '@/features/home/canvas/data';
+import { useHomeCanvasStore } from '@/features/home/canvas/store';
 import { useHomeLayoutStore } from '@/features/home/layout';
 import { useHomeStore } from '@/features/home/store';
 import { useMainFocusStore } from '@/features/home/widgets/mainFocusStore';
@@ -56,6 +58,8 @@ describe('the area list stays in step with the app', () => {
       'pact-user': useUserStore.persist.getOptions().version as number,
       'pact-home': useHomeStore.persist.getOptions().version as number,
       'pact-home-layout': useHomeLayoutStore.persist.getOptions().version as number,
+      'pact-home-canvas': useHomeCanvasStore.persist.getOptions().version as number,
+      'pact-widget-data': useWidgetDataStore.persist.getOptions().version as number,
       'pact-main-focus': useMainFocusStore.persist.getOptions().version as number,
       'pact-capture': useCaptureStore.persist.getOptions().version as number,
       'pact-omnibox': useOmniStore.persist.getOptions().version as number,
@@ -81,6 +85,8 @@ describe('the area list stays in step with the app', () => {
       'pact-user': useUserStore,
       'pact-home': useHomeStore,
       'pact-home-layout': useHomeLayoutStore,
+      'pact-home-canvas': useHomeCanvasStore,
+      'pact-widget-data': useWidgetDataStore,
       'pact-main-focus': useMainFocusStore,
       'pact-capture': useCaptureStore,
       'pact-omnibox': useOmniStore,
@@ -93,8 +99,8 @@ describe('the area list stays in step with the app', () => {
       'pact-party': usePartyStore,
       'pact-discover': useDiscoverStore,
     } as never;
-    // persisted on purpose but not backed up: a static directory the store rebuilds, and secrets
-    const LEFT_OUT: Record<string, string[]> = { 'pact-user': ['teammates'], 'pact-party': ['recent'] };
+    // persisted on purpose but not backed up: a static directory the store rebuilds, what still has to be sent to the account, and secrets
+    const LEFT_OUT: Record<string, string[]> = { 'pact-user': ['teammates', 'unsent'], 'pact-party': ['recent'] };
     for (const a of AREAS) {
       const store = stores[a.key];
       const state = store?.getState() as Record<string, unknown>;
@@ -577,5 +583,31 @@ describe('parseEnvelope', () => {
     expect(parseEnvelope(env({ a: 1 }, 3))).toEqual({ state: { a: 1 }, version: 3 });
     expect(parseEnvelope(JSON.stringify({ state: {} }))).toEqual({ state: {}, version: 0 });
     for (const bad of [undefined, null, '', 'x', '[]', '{"state":[]}', '{"state":5}']) expect(parseEnvelope(bad)).toBeNull();
+  });
+});
+
+describe('restoring gives back what was there', () => {
+  it('a note over the sync limit exists only on this device and in its snapshots: it comes back whole', () => {
+    const body = 'x'.repeat(600_000);
+    const title = 't'.repeat(900);
+    const p = only('pact-notes', { notebooks: [{ id: 'nb', name: 'x' }], notes: [N('big', { notebookId: 'nb', title, body })] }, 3);
+    const note = (st(p).notes as Array<{ title: string; body: string }>)[0];
+    expect(note?.body.length).toBe(body.length);
+    expect(note?.title.length).toBe(title.length);
+  });
+
+  it('a long task title is not cut', () => {
+    const p = only('pact-kanban', { boards: [{ id: 'b', name: 'x' }], tasks: [{ id: 't', boardId: 'b', title: 'w'.repeat(900) }] }, 2);
+    expect((st(p).tasks as Array<{ title: string }>)[0]?.title).toHaveLength(900);
+  });
+
+  it('a timer running in a backup from an older version is not revived either', () => {
+    const s = st(only('pact-timer', { phase: 'focus', status: 'running', endsAt: 5, durations: { focus: 30, short: 5, long: 15 } }, 1));
+    expect(s).toMatchObject({ status: 'idle', endsAt: null, remainingMs: 30 * 60_000 });
+  });
+
+  it('a timer with a damaged length gets the usual one, not none at all', () => {
+    const s = st(only('pact-timer', { phase: 'short', status: 'idle', durations: { focus: 50, short: 0 } }, 2));
+    expect(s).toMatchObject({ durations: { focus: 50, short: 5, long: 15 }, remainingMs: 5 * 60_000 });
   });
 });

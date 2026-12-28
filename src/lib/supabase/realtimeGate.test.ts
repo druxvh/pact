@@ -291,6 +291,23 @@ describe('a connection that drops and comes back', () => {
     expect(hub.channelCount()).toBe(2); // and nothing was rebuilt
   });
 
+  it('a drop soon after another re-sync is still caught up on, once, when the pause is over', async () => {
+    const hub = newHub();
+    const inbox = vi.fn();
+    hub.listen('social', { event: 'INSERT', table: 'activity_messages' }, () => {}, { essential: true, onResume: inbox });
+    await settle();
+    const social = backend.open()[0] as FakeChannel;
+    social.join();
+    await settle(3_000);
+    social.join(); // dropped again: what was written in between was not delivered
+    social.join();
+    expect(inbox).toHaveBeenCalledTimes(1);
+    await settle(8_000);
+    expect(inbox).toHaveBeenCalledTimes(2);
+    await settle(30_000);
+    expect(inbox).toHaveBeenCalledTimes(2);
+  });
+
   it('a listener that was removed hears nothing, and a throwing one does not stop the others', async () => {
     const hub = newHub();
     const gone = vi.fn();

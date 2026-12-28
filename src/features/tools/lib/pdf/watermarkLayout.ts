@@ -19,8 +19,8 @@ export const MIN_SIZE = 6;
 export const MAX_SIZE = 300;
 const MAX_STAMPS = 3000;
 
-/** One line of text: newlines and runs of spaces collapse, so what's measured is what's drawn. */
-export const cleanText = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** One line of text: newlines and runs of spaces collapse, so what's measured is what's drawn. An accent typed as its own character joins its letter (the fonts have é, not ´). */
+export const cleanText = (text: string): string => text.normalize('NFC').replace(/\s+/g, ' ').trim();
 
 /** Characters of `text` the standard font can't draw (everything outside Latin-1-ish "WinAnsi"), without repeats. */
 export function unsupportedChars(text: string, widths: FontWidths): string[] {

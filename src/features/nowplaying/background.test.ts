@@ -183,3 +183,17 @@ describe('sharing', () => {
     expect(keep.keepsHost()).toBe(false);
   });
 });
+
+describe('two changes in quick succession', () => {
+  it('on, then off before the browser answered: it ends up off', async () => {
+    let grant: (v: boolean) => void = () => {};
+    registrar.hasAccess = () => new Promise((r) => (grant = r));
+    await setConfig({ detect: true, share: 'off', paused: false });
+    await setConfig({ detect: false, share: 'off', paused: false });
+    grant(true);
+    await settle();
+    expect(registrar.registered).toBe(false);
+    await send(report(), fromTab());
+    expect(await current()).toBeNull();
+  });
+});

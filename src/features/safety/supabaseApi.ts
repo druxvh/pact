@@ -6,7 +6,7 @@
  * through `cleanText`, anything else is dropped. Only ever rendered as text.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { timestamp } from '@/features/activity/supabaseRows';
+import { isTransient, timestamp } from '@/features/activity/supabaseRows';
 import { removeInBatches } from '@/features/community/storageCleanup';
 import { isUserId } from '@/features/nowplaying/api';
 import { cleanText } from '@/features/nowplaying/track';
@@ -80,7 +80,7 @@ export function toSafetyError(e: NonNullable<DbError>): SafetyError {
   if (/not_allowed/.test(message) || code === '42501' || e.status === 403 || /permission denied|row-level security/i.test(message))
     return new SafetyError('not_allowed', message);
   if (/invalid/i.test(message) || /^(22|23)/.test(code)) return new SafetyError('invalid', message);
-  if (/failed to fetch|network|load failed|fetch failed/i.test(message)) return new SafetyError('network', message);
+  if (/failed to fetch|network|load failed|fetch failed/i.test(message) || isTransient(e)) return new SafetyError('network', message);
   return new SafetyError('unavailable', message);
 }
 

@@ -64,7 +64,7 @@ export function Reader({ entry, bodyStatus, saved, hasPrev, hasNext, onClose, on
           className={cn(
             'fixed inset-0 z-50 flex flex-col bg-background text-foreground outline-none',
             'lg:inset-y-0 lg:left-auto lg:right-0 lg:w-[min(780px,94vw)] lg:border-l lg:shadow-pop',
-            'transition-[transform,opacity] duration-300 ease-out-expo',
+            'transition-[translate,opacity] duration-300 ease-out-expo',
             'data-[starting-style]:translate-y-3 data-[starting-style]:opacity-0 lg:data-[starting-style]:translate-x-12 lg:data-[starting-style]:translate-y-0',
             'data-[ending-style]:translate-y-2 data-[ending-style]:opacity-0 lg:data-[ending-style]:translate-x-8 lg:data-[ending-style]:translate-y-0',
           )}

@@ -1,7 +1,7 @@
 import { Eraser, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import { Button, IconButton, Textarea } from '@/components/ui';
-import { CASES, type CaseKind, LINES, type LineKind, reverseText, textStats } from '@/features/tools/lib/text';
+import { CASES, type CaseKind, dirBeforePaste, LINES, type LineKind, reverseText, textDir, textStats } from '@/features/tools/lib/text';
 import { MAX_TEXT_CHARS, tooLong } from '@/features/tools/limits';
 import { CopyButton } from '@/features/tools/ui';
 import { formatMinutes } from '@/lib/format';
@@ -65,12 +65,14 @@ export function TextTool() {
             const v = e.target.value;
             setTooBig(v.length > MAX_TEXT_CHARS);
             if (v.length <= MAX_TEXT_CHARS) setText(v);
+            else e.target.dir = textDir(text); // back to what the kept text needs (see dirBeforePaste)
           }}
           rows={8}
           autoFocus
           placeholder="Paste or type text here…"
           aria-label="Text"
-          dir="auto"
+          dir={textDir(text)}
+          onPaste={dirBeforePaste}
           className="min-h-48 pr-24 font-mono text-[13px]"
         />
         <div className="absolute right-2 top-2 flex items-center gap-0.5">

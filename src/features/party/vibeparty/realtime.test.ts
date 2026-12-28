@@ -858,3 +858,21 @@ describe('clean teardown', () => {
     expect([...server.channels].map((c) => c.topic)).toEqual(['party:friday-vibes']);
   });
 });
+
+describe('after the computer slept', () => {
+  it('a member does not take the room over from a healthy hub just because its own clock jumped', async () => {
+    let skew = 0;
+    const b = spawn('b');
+    b.join(1, 'Sam');
+    await settle();
+    const a = new Browser(server, 'a');
+    vi.spyOn(a.host.transport as unknown as { now: () => number }, 'now').mockImplementation(() => Date.now() + skew);
+    browsers.push(a.start());
+    a.join(1, 'Alex');
+    await settle();
+    expect([a.isHub, b.isHub]).toEqual([false, true]);
+    skew = 40_000; // asleep for 40 s: not one ping was sent meanwhile
+    await tick(15_000);
+    expect([a.isHub, b.isHub]).toEqual([false, true]);
+  });
+});

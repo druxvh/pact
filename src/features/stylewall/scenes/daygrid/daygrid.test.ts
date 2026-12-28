@@ -220,6 +220,16 @@ describe('Day Grid scene', () => {
     expect(count('rect')).toBe(0);
   });
 
+  it('ends a theme change on the page’s own colours, not on ones a hair short of them', () => {
+    const { scene, count, clear, opts } = make();
+    opts.dark = 0.985;
+    scene.frame(0, 0);
+    clear();
+    opts.dark = 1;
+    scene.frame(0.1, 0.1);
+    expect(count('rect')).toBeGreaterThan(1400);
+  });
+
   it('under reduced motion the square stays lit: the engine draws one frame and nothing blinks it off', () => {
     const { scene, calls, clear } = make({ still: true });
     scene.frame(0, 0);

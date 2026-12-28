@@ -3,6 +3,7 @@ import {
   addressesArePublic,
   checkUrl,
   decodeEntities,
+  decodePage,
   dnsLookupUnavailable,
   isPrivateIPv4,
   isPrivateIPv6,
@@ -10,6 +11,7 @@ import {
   normalizeUrl,
   overLimit,
   parsePage,
+  readLimited,
 } from '../../../supabase/functions/link-preview/lib';
 
 describe('SSRF guard: addresses', () => {
@@ -196,5 +198,47 @@ describe('DNS lookups that cannot be made here', () => {
     expect(dnsLookupUnavailable({ name: 'NotFound', message: 'no record found for Query' })).toBe(false);
     expect(dnsLookupUnavailable(new Error('timed out'))).toBe(false);
     expect(dnsLookupUnavailable(null)).toBe(false);
+  });
+});
+
+describe('pages and pictures that are not perfect', () => {
+  const body = (chunks: Uint8Array[], breaks = false) =>
+    new Response(
+      new ReadableStream({
+        pull(c) {
+          const next = chunks.shift();
+          if (next) c.enqueue(next);
+          else if (breaks) c.error(new DOMException('timed out', 'TimeoutError'));
+          else c.close();
+        },
+      }),
+    );
+  const bytes = (s: string) => new TextEncoder().encode(s);
+
+  it('a page that breaks off (the time limit) is read as far as it came; a picture that does is no picture. Neither throws.', async () => {
+    const got = await readLimited(body([bytes('<title>Hi</title>'), bytes('<p>')], true), 1000, true);
+    expect(new TextDecoder().decode(got as Uint8Array)).toBe('<title>Hi</title><p>');
+    expect(await readLimited(body([bytes('abc')], true), 1000, false)).toBeNull();
+    expect(await readLimited(body([], true), 1000, true)).toBeNull();
+  });
+  it('over the limit: a page keeps its start, a picture is refused', async () => {
+    const two = () => body([new Uint8Array(6), new Uint8Array(6)]);
+    expect((await readLimited(two(), 10, true))?.length).toBe(6);
+    expect(await readLimited(two(), 10, false)).toBeNull();
+    expect((await readLimited(two(), 12, false))?.length).toBe(12);
+  });
+  it('reads a page in the encoding it says it is in', () => {
+    const cyrillic = new Uint8Array([0xcf, 0xf0, 0xe8, 0xe2, 0xe5, 0xf2]); // "Привет" in windows-1251
+    const page = (meta: string) => new Uint8Array([...bytes(`<head>${meta}<title>`), ...cyrillic, ...bytes('</title></head>')]);
+    const title = (b: Uint8Array, type: string | null) => parsePage(decodePage(b, type), 'https://a.ru/').title;
+    expect(title(page(''), 'text/html; charset=windows-1251')).toBe('Привет');
+    expect(title(page('<meta charset="windows-1251">'), 'text/html')).toBe('Привет');
+    expect(title(page('<meta http-equiv="Content-Type" content="text/html; charset=windows-1251">'), null)).toBe('Привет');
+    expect(title(bytes('<title>Grüße</title>'), 'text/html; charset=nonsense-9')).toBe('Grüße');
+  });
+  it('never cuts an emoji in half', () => {
+    const title = parsePage(`<title>${'a'.repeat(138)}😀 and more</title>`, 'https://a.dev/').title as string;
+    expect(title.isWellFormed()).toBe(true);
+    expect(decodeEntities('&constructor;')).toBe('&constructor;');
   });
 });

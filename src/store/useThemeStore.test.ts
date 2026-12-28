@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 async function loadStore() {
   vi.resetModules();
@@ -33,5 +33,36 @@ describe('useThemeStore hydration', () => {
     store.getState().toggle();
     expect(store.getState().resolved).toBe('dark');
     expect(document.documentElement.classList.contains('dark')).toBe(true);
+  });
+});
+
+describe('Settings → Animations and the theme reveal', () => {
+  const animate = vi.fn();
+  beforeEach(() => {
+    animate.mockReset();
+    localStorage.clear();
+    document.documentElement.className = 'dark';
+    Object.assign(document, {
+      startViewTransition: (cb: () => void) => {
+        animate();
+        cb();
+        return { ready: Promise.reject(new Error('skipped')) };
+      },
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'startViewTransition');
+    delete document.documentElement.dataset.motion;
+  });
+
+  it('“Reduced” switches the theme at once, without the growing circle', async () => {
+    const store = await loadStore();
+    document.documentElement.dataset.motion = 'reduced';
+    store.getState().setMode('light');
+    expect(animate).not.toHaveBeenCalled();
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    document.documentElement.dataset.motion = 'system';
+    store.getState().setMode('dark');
+    expect(animate).toHaveBeenCalledTimes(1);
   });
 });

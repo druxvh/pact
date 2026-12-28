@@ -64,6 +64,7 @@ export default function PdfMergeTool() {
                   draggable
                   onDragStart={() => setDragFrom(i)}
                   onDragOver={(e) => {
+                    if (dragFrom === null) return; // a file from outside, not a row of this list
                     e.preventDefault();
                     setDragOver(i);
                   }}
@@ -71,7 +72,8 @@ export default function PdfMergeTool() {
                     setDragFrom(null);
                     setDragOver(null);
                   }}
-                  onDrop={() => {
+                  onDrop={(e) => {
+                    e.preventDefault();
                     if (dragFrom !== null) setFiles((cur) => moveItem(cur, dragFrom, i));
                     setDragFrom(null);
                     setDragOver(null);

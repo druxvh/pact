@@ -22,6 +22,7 @@ function Dice() {
   const [rolls, setRolls] = useState(0);
   const motionOff = useMotionOff();
   const alive = useRef(true);
+  const turn = useRef(0); // which run is on: changing the settings ends it, and it must not go on with the old ones
   useEffect(() => {
     alive.current = true; // StrictMode mounts, unmounts and re-mounts in development
     return () => {
@@ -38,13 +39,20 @@ function Dice() {
       return;
     }
     setRolling(true);
+    const mine = ++turn.current;
     for (let i = 0; i < 9; i++) {
-      if (!alive.current) return;
       setValues(Array.from({ length: count }, () => randomInt(sides) + 1));
       await sleep(55 + i * 14); // decelerate like a real tumble
+      if (!alive.current || mine !== turn.current) return;
     }
     setValues(Array.from({ length: count }, () => randomInt(sides) + 1));
     setRolling(false);
+  };
+
+  const clear = () => {
+    turn.current++;
+    setRolling(false);
+    setValues([]);
   };
 
   const sum = values.reduce((a, b) => a + b, 0);
@@ -56,7 +64,7 @@ function Dice() {
           value={String(sides)}
           onValueChange={(v) => {
             setSides(Number(v) as (typeof SIDES)[number]);
-            setValues([]);
+            clear();
           }}
           options={SIDES.map((s) => ({ value: String(s), label: `d${s}` }))}
         />
@@ -66,7 +74,7 @@ function Dice() {
           value={String(count)}
           onValueChange={(v) => {
             setCount(Number(v));
-            setValues([]);
+            clear();
           }}
           options={[1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: `${n}×` }))}
         />
@@ -197,6 +205,7 @@ function Picker() {
   const [busy, setBusy] = useState(false);
   const motionOff = useMotionOff();
   const alive = useRef(true);
+  const turn = useRef(0); // which run is on: changing the settings ends it, and it must not go on with the old ones
   useEffect(() => {
     alive.current = true; // StrictMode mounts, unmounts and re-mounts in development
     return () => {
@@ -223,15 +232,16 @@ function Picker() {
     }
     setBusy(true);
     setWinner(null);
-    // Cycle through the options, decelerating, and finish exactly on `target`:
-    // start somewhere, go a few full laps, then add the remainder needed to land on it.
-    const start = randomInt(n);
-    const total = (3 + randomInt(2)) * n + ((target - start + n) % n);
+    // Cycle through the options, decelerating, and finish exactly on `target`: a few laps, but at most 40 steps (about
+    // five seconds; laps around a long list took minutes), counted back from `target` to where it has to start.
+    const total = Math.min((3 + randomInt(2)) * n + randomInt(n), 40);
+    const start = (target - (total % n) + n) % n;
+    const mine = ++turn.current;
     for (let step = 1; step <= total; step++) {
-      if (!alive.current) return;
       setHighlight((start + step) % n);
       const t = step / total;
       await sleep(45 + t * t * 260);
+      if (!alive.current || mine !== turn.current) return;
     }
     setHighlight(null);
     setWinner(target);
@@ -239,7 +249,7 @@ function Picker() {
   };
 
   const shuffle = () => {
-    const a = [...options];
+    const a = [...allOptions]; // all of them: the ones past the cap are not used, but they are the person's text
     for (let i = a.length - 1; i > 0; i--) {
       const j = randomInt(i + 1);
       [a[i], a[j]] = [a[j] as string, a[i] as string];
@@ -261,6 +271,9 @@ function Picker() {
           value={raw}
           onChange={(e) => {
             setRaw(e.target.value);
+            turn.current++;
+            setBusy(false);
+            setHighlight(null);
             setWinner(null);
           }}
           className="min-h-52"

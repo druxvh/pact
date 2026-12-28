@@ -13,7 +13,13 @@ export function splitTask(text: string): { title: string; description: string } 
   const lines = clean.split('\n');
   const head = (lines[0] ?? '').trim();
   if (head.length <= MAX_TASK_TITLE) return { title: head, description: lines.slice(1).join('\n').trim() };
-  return { title: `${head.slice(0, MAX_TASK_TITLE - 1).trimEnd()}…`, description: clean };
+  return {
+    title: `${head
+      .slice(0, MAX_TASK_TITLE - 1)
+      .replace(/[\ud800-\udbff]$/, '')
+      .trimEnd()}…`,
+    description: clean,
+  };
 }
 
 /**

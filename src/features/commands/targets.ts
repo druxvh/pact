@@ -1,4 +1,19 @@
-import { BellOff, Camera, FilePlus2, Keyboard, LayoutList, Link2, ListPlus, type LucideIcon, Moon, Play, SunMoon, Tag, TextCursorInput } from 'lucide-react';
+import {
+  BellOff,
+  Camera,
+  FilePlus2,
+  Keyboard,
+  LayoutDashboard,
+  LayoutList,
+  Link2,
+  ListPlus,
+  type LucideIcon,
+  Moon,
+  Play,
+  SunMoon,
+  Tag,
+  TextCursorInput,
+} from 'lucide-react';
 import { SECTIONS } from '@/app/routes';
 import { TOOLS } from '@/features/tools/registry';
 
@@ -16,6 +31,7 @@ export const ACTION_TARGETS: ReadonlyArray<AliasTarget> = [
   { id: 'action:theme', title: 'Toggle light / dark theme', group: 'Actions', icon: SunMoon },
   { id: 'action:system-theme', title: 'Use system theme', group: 'Actions', icon: Moon },
   { id: 'action:shortcuts', title: 'Show keyboard shortcuts', group: 'Actions', icon: Keyboard },
+  { id: 'action:customize-home', title: 'Customise Home', group: 'Actions', icon: LayoutDashboard },
   { id: 'action:read', title: 'Mark all notifications as read', group: 'Actions', icon: BellOff },
   { id: 'action:camera', title: 'Open camera', group: 'Actions', icon: Camera },
   { id: 'action:create-quicklink', title: 'Create Quicklink', group: 'Actions', icon: Link2 },

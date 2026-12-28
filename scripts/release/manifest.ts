@@ -66,6 +66,8 @@ export const GECKO_ANDROID_STRICT_MIN_VERSION = '142.0';
  *                                                                           itself) and what the account stores: notes, chat / community messages.
  *   browsingActivity, websiteContent, websiteActivity                       Watch parties (the YouTube video id and title being watched, play / pause /
  *                                                                           seek, shared with the room) and "Now playing" (the track a music tab reports).
+ *   locationInfo                                                            The weather widget on a custom Home: the place typed in by hand, to the
+ *                                                                           weather service. (authenticationInfo also covers a widget's own API key.)
  *   technicalAndInteraction                                                 The anonymous usage counter and error reports (event names, version, browser
  *                                                                           family, language, time zone). Mozilla only allows this one as optional.
  */
@@ -75,6 +77,7 @@ export const DATA_COLLECTION = {
     'personallyIdentifyingInfo',
     'authenticationInfo',
     'personalCommunications',
+    'locationInfo',
     'browsingActivity',
     'websiteContent',
     'websiteActivity',

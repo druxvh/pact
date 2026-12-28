@@ -103,6 +103,24 @@ describe('the request', () => {
     expect(auth(s.calls[0])).toBe(`Bearer ${KEY}`);
   });
 
+  it('starts at once for a guest: a closing page can’t wait to be told there is no session', async () => {
+    const s = setup({ stored: null });
+    await s.t.warm();
+    expect(s.t.ready()).toBe(true);
+    void s.t.send([EVENT]);
+    expect(s.calls).toHaveLength(1); // in this very turn
+    expect(s.getSession).not.toHaveBeenCalled();
+  });
+
+  it('is not “ready” (to send without waiting) while the stored sign-in has to be refreshed first', async () => {
+    const s = setup({ stored: session('old', -100) });
+    await s.t.warm();
+    expect(s.t.ready()).toBe(false);
+    const ok = setup({ stored: session('good', 3600) });
+    await ok.t.warm();
+    expect(ok.t.ready()).toBe(true);
+  });
+
   it('retries once as a guest when the token is refused (counted as a guest rather than not at all)', async () => {
     const s = setup({ stored: session('revoked', 3600), responses: [res(401, { message: 'JWT expired' }), res(200, 1)] });
     expect(await s.t.send([EVENT])).toBe('ok');

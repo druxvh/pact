@@ -199,6 +199,7 @@ export function daysUntil(date: string | null, now = new Date()): number | null 
   const m = date ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(date) : null;
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (y < 1000) return null; // a year half typed (and Date.UTC takes 0–99 for 1900–1999)
   const target = Date.UTC(y, mo - 1, d);
   if (Number.isNaN(target) || new Date(target).getUTCMonth() !== mo - 1) return null; // e.g. 2025-02-31
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());

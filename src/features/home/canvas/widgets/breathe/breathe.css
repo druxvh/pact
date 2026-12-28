@@ -1,0 +1,97 @@
+/* The breath in each style's hand. Layers from the outside in: halo, body, core. Words are written over the core, so it stays a tint. */
+[data-breath] {
+  --breath: var(--brand);
+}
+[data-breath-layer='halo'] {
+  fill: color-mix(in oklab, var(--breath) 10%, transparent);
+}
+[data-breath-layer='body'] {
+  fill: color-mix(in oklab, var(--breath) 16%, transparent);
+}
+[data-breath-layer='core'] {
+  fill: color-mix(in oklab, var(--breath) 24%, transparent);
+}
+.dark [data-breath-layer='body'] {
+  fill: color-mix(in oklab, var(--breath) 20%, transparent);
+}
+.dark [data-breath-layer='core'] {
+  fill: color-mix(in oklab, var(--breath) 32%, transparent);
+}
+/* Dusk breathes from rose into iris, Petal from pink into blue */
+html[data-style='dusk'] [data-breath-layer='halo'] {
+  fill: color-mix(in oklab, var(--du-iris) 18%, transparent);
+}
+html[data-style='dusk'] [data-breath-layer='body'] {
+  fill: color-mix(in oklab, var(--du-iris) 22%, transparent);
+}
+html[data-style='petal'] [data-breath-layer='halo'] {
+  fill: color-mix(in oklab, var(--pt-blue) 40%, transparent);
+}
+html[data-style='petal'] [data-breath-layer='body'] {
+  fill: color-mix(in oklab, var(--pt-lilac) 45%, transparent);
+}
+html.dark[data-style='petal'] [data-breath-layer='halo'] {
+  fill: color-mix(in oklab, var(--pt-blue) 16%, transparent);
+}
+html.dark[data-style='petal'] [data-breath-layer='body'] {
+  fill: color-mix(in oklab, var(--pt-lilac) 24%, transparent);
+}
+/* Dot Matrix: rings of dots */
+html[data-style='dotmatrix'] [data-breath-layer] {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 0 7;
+}
+html[data-style='dotmatrix'] [data-breath-layer='halo'] {
+  stroke-opacity: 0.35;
+}
+html[data-style='dotmatrix'] [data-breath-layer='body'] {
+  stroke-opacity: 0.65;
+}
+html[data-style='dotmatrix'] [data-breath-layer='core'] {
+  stroke: var(--brand);
+}
+/* Stark: three hairlines */
+html[data-style='stark'] [data-breath-layer] {
+  fill: none;
+  stroke: var(--foreground);
+  stroke-width: 1;
+}
+html[data-style='stark'] [data-breath-layer='halo'] {
+  stroke-opacity: 0.3;
+}
+html[data-style='stark'] [data-breath-layer='body'] {
+  stroke-opacity: 0.6;
+}
+html[data-style='stark'] [data-breath-layer='core'] {
+  fill: var(--brand-soft);
+}
+/* Grind: a flat plate with an ink edge */
+html[data-style='grind'] [data-breath-layer='halo'] {
+  fill: none;
+  stroke: var(--gr-ink);
+  stroke-width: 1.5;
+  stroke-dasharray: 5 5;
+}
+html[data-style='grind'] [data-breath-layer='body'] {
+  fill: none;
+}
+html[data-style='grind'] [data-breath-layer='core'] {
+  fill: var(--brand);
+  stroke: #0b0b0b;
+  stroke-width: 2;
+}
+html[data-style='grind'] [data-breath-text] {
+  color: var(--brand-foreground);
+}
+[data-breath] svg {
+  transition: transform 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+}
+button[data-breath]:hover svg {
+  transform: scale(1.03);
+}
+[data-breath-ring] {
+  transition: stroke-dashoffset 1s linear;
+}

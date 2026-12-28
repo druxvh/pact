@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lastDays, streak, todayStats, totalFocusMinutes } from '@/features/timer/stats';
-import { remainingNow, type SessionRecord, useTimerStore } from '@/features/timer/store';
+import { remainingNow, type SessionRecord, totalMs, useTimerStore } from '@/features/timer/store';
+import { completeOnce } from '@/features/timer/TimerEngine';
+import { resetStorageFullForTests, storageFullNotice } from '@/lib/storageFull';
 
 const fresh = () => {
   localStorage.clear();
@@ -153,5 +155,64 @@ describe('focus stats (real, not the old hard-coded "2 sessions · 3 day streak"
     expect(days[0]?.minutes).toBe(40);
     expect(days.reduce((m, d) => m + d.minutes, 0)).toBe(90); // the 8-days-ago session is outside the window
     expect(totalFocusMinutes([ses(0), ses(1, 10), ses(0, 5, 'long')])).toBe(35);
+  });
+});
+
+describe('changing the lengths while a timer runs ("from the next session you start")', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-14T10:00:00'));
+    fresh();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('the running session keeps its own length: the ring does not jump and the record says what was really done', () => {
+    useTimerStore.getState().start();
+    vi.advanceTimersByTime(5 * 60_000);
+    useTimerStore.getState().setDurations({ focus: 50 });
+    expect(totalMs(useTimerStore.getState())).toBe(25 * 60_000);
+    useTimerStore.getState().pause();
+    useTimerStore.getState().start();
+    expect(totalMs(useTimerStore.getState())).toBe(25 * 60_000);
+    vi.advanceTimersByTime(20 * 60_000);
+    useTimerStore.getState().complete();
+    expect(useTimerStore.getState().sessions[0]?.minutes).toBe(25);
+    useTimerStore.getState().skip();
+    useTimerStore.getState().start();
+    expect(totalMs(useTimerStore.getState())).toBe(50 * 60_000);
+  });
+
+  it('skipping the long break ends the cycle as taking it does (not a long break after every session from then on)', () => {
+    useTimerStore.setState({ phase: 'long', cycle: 4 });
+    useTimerStore.getState().skip();
+    expect(useTimerStore.getState()).toMatchObject({ phase: 'focus', cycle: 0 });
+  });
+});
+
+describe('finishing a timer on a full disk', () => {
+  it('the running timer, which could not be saved, still finishes', async () => {
+    fresh();
+    vi.spyOn(storageFullNotice, 'show').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    useTimerStore.setState({ intent: 'saved before the disk was full' });
+    const real = window.localStorage;
+    const refuse = {
+      getItem: (k: string) => real.getItem(k),
+      removeItem: (k: string) => real.removeItem(k),
+      setItem: () => {
+        throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+      },
+    };
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: refuse });
+    try {
+      useTimerStore.getState().start();
+      useTimerStore.setState({ endsAt: Date.now() - 10 });
+      await completeOnce();
+      expect(useTimerStore.getState().sessions).toHaveLength(1);
+    } finally {
+      Object.defineProperty(window, 'localStorage', { configurable: true, value: real });
+      resetStorageFullForTests();
+      vi.restoreAllMocks();
+    }
   });
 });

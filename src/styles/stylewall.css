@@ -52,7 +52,7 @@ html[data-wallpaper='style'] {
   );
 }
 @media (prefers-reduced-motion: reduce) {
-  .stylewall > canvas {
+  html:not([data-motion='full']) .stylewall > canvas {
     transition: none;
   }
 }

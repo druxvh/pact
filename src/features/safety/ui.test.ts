@@ -298,3 +298,25 @@ describe('the person menu (mute, block, report)', () => {
     }
   });
 });
+
+describe('a report that is still being sent', () => {
+  it('does not close the next one when it gets through', async () => {
+    let arrive = () => {};
+    setSafetyApiForTesting({
+      ...server.api(ME),
+      report: () =>
+        new Promise<void>((r) => {
+          arrive = r;
+        }),
+    });
+    mounted = await mount(createElement(ReportDialogHost));
+    await run(() => void openReport({ kind: 'message', target: MSG, ownerId: MAYA }));
+    await click(document.querySelector('input[type="radio"]') as HTMLElement);
+    await click(send());
+    closeReport();
+    await run(() => void openReport({ kind: 'note', target: NOTE, ownerId: MAYA }));
+    await run(() => arrive());
+    await settle();
+    expect(useReportDialog.getState().target).toMatchObject({ target: NOTE });
+  });
+});

@@ -110,6 +110,17 @@ describe('PdfRunner with a worker', () => {
     expect(workers).toHaveLength(1);
   });
 
+  it('a job too big to hand over fails on its own; the next one still runs', async () => {
+    const { runner, workers } = setup();
+    const post = vi.spyOn(FakeWorker.prototype, 'postMessage').mockImplementationOnce(() => {
+      throw new DOMException('Data cannot be cloned, out of memory.', 'DataCloneError');
+    });
+    await expect(runner.run(job(1))).rejects.toThrow(/too large/);
+    expect((await runner.run(job(2))).files[0]).toEqual(bytes(2));
+    expect(workers).toHaveLength(1);
+    post.mockRestore();
+  });
+
   it('maps worker errors: PdfError to show as is, anything else to a plain Error', async () => {
     const { runner } = setup(async (j) => {
       if (j.op === 'merge' && j.files[0]?.[0] === 1) throw new PdfError('This PDF is password-protected.');

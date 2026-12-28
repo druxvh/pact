@@ -47,3 +47,7 @@ describe('describeWhere', () => {
     expect(describeWhere({ home: true })).toBe('Home · Quick note');
   });
 });
+
+it('a long task title is never cut through the middle of an emoji', () => {
+  expect(splitTask(`${'a'.repeat(198)}😀 more`).title).toBe(`${'a'.repeat(198)}…`);
+});

@@ -100,22 +100,19 @@ export const create: SceneFactory = ({ ctx, options, seed }) => {
   let vignette: { dark: CanvasGradient; light: CanvasGradient } | null = null;
   let bgGrad: { dark: CanvasGradient; light: CanvasGradient } | null = null;
 
-  let resolveReady: () => void = () => {};
-  const ready = new Promise<void>((r) => {
-    resolveReady = r;
-  });
+  /** The plate being decoded (a new promise for each one picked). */
+  let ready: Promise<void> = Promise.resolve();
 
   const loadPlate = (id: string) => {
     figureDef = plateById(id || DEFAULT_PLATE);
     const def = figureDef;
-    void loadPlateClasses(def)
+    ready = loadPlateClasses(def)
       .then((classes) => {
         if (disposed || def !== figureDef) return;
         planeClasses = classes;
         buildFigure();
       })
-      .catch(() => {})
-      .finally(() => resolveReady());
+      .catch(() => {});
   };
 
   // ───────────────────────── baking ─────────────────────────
@@ -566,7 +563,9 @@ export const create: SceneFactory = ({ ctx, options, seed }) => {
   return {
     fps: 30,
     stillTime: 24,
-    ready,
+    get ready() {
+      return ready;
+    },
     size: (vw, vh, dpr) => {
       const sz = ultraSize(vw, vh, dpr);
       S = sz.w / Math.max(1, vw); // canvas pixels per CSS pixel, for line widths and parallax

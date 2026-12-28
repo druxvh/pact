@@ -468,3 +468,49 @@ describe('connection state', () => {
     expect([...root.querySelectorAll('.vp-link-notice button')].map((b) => b.textContent?.trim())).toEqual(['Try again', 'Open pact']);
   });
 });
+
+describe('regressions', () => {
+  it('switching to the party of an invite takes the "different party" question away', () => {
+    mount();
+    overlay.setRoom('friday-vibes');
+    overlay.setInvite('other-room');
+    expect(q('.vp-notice[data-kind="invite"]')).not.toBeNull();
+    overlay.setRoom('other-room');
+    expect(q('.vp-notice[data-kind="invite"]')).toBeNull();
+  });
+
+  it('a link typed while the previous one is still being added is not wiped', async () => {
+    let done: (v: string | null) => void = () => {};
+    mount(callbacks({ onQueueAdd: () => new Promise((r) => (done = r)) }));
+    overlay.setRoom('friday-vibes');
+    const input = q<HTMLInputElement>('input[aria-label="YouTube link"]');
+    input.value = 'https://youtu.be/dQw4w9WgXcQ';
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    input.value = 'https://youtu.be/jNQXAC9IVRw';
+    done(null);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(input.value).toBe('https://youtu.be/jNQXAC9IVRw');
+  });
+
+  it('queue rows do not slide for someone who asked for reduced motion', () => {
+    mount();
+    overlay.setRoom('friday-vibes');
+    const proto = Element.prototype as unknown as { animate?: unknown };
+    const original = proto.animate;
+    const animate = vi.fn();
+    proto.animate = animate;
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false } as MediaQueryList);
+    try {
+      overlay.setQueue([item(1)]);
+      overlay.setQueue([item(1), item(2)]);
+      expect(animate).toHaveBeenCalledTimes(1);
+      media.mockReturnValue({ matches: true } as MediaQueryList);
+      overlay.setQueue([item(1), item(2), item(3)]);
+      expect(animate).toHaveBeenCalledTimes(1);
+    } finally {
+      proto.animate = original;
+      media.mockRestore();
+    }
+  });
+});

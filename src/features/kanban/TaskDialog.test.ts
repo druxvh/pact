@@ -2,6 +2,7 @@ import { createElement, useLayoutEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useKanbanStore } from '@/features/kanban/store';
 import { TaskDialog, type TaskDialogTarget } from '@/features/kanban/TaskDialog';
+import { notify } from '@/lib/toast';
 import { type Mounted, mount, run } from '@/test/render';
 
 vi.mock('@/lib/toast', () => ({ notify: { success: vi.fn(), error: vi.fn(), info: vi.fn(), action: vi.fn(), undo: vi.fn() } }));
@@ -74,5 +75,17 @@ describe('TaskDialog', () => {
     await run(() => useKanbanStore.getState().updateTask(a, { title: 'Write the final report' }));
     await run(() => setTarget({ kind: 'edit', id: a }));
     expect(titleField()?.value).toBe('Write the final report');
+  });
+
+  it('a task deleted in another tab while it is open here: saving says so and keeps what was typed, not “Task updated”', async () => {
+    view = await mount(createElement(Host));
+    await run(() => setTarget({ kind: 'edit', id: a }));
+    await run(() => void useKanbanStore.getState().deleteTask(a));
+    await run(() => {
+      titleField()?.form?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    });
+    expect(notify.success).not.toHaveBeenCalled();
+    expect(titleField()?.value).toBe('Write the report');
+    expect(document.body.textContent).toContain('was deleted in another tab');
   });
 });

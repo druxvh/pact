@@ -111,3 +111,17 @@ describe('custom timers in the store', () => {
     expect(useTimerStore.getState().sessions[0]).toMatchObject({ minutes: 10, presetId: 'preset-sprint' });
   });
 });
+
+describe('icons from a file or typed by hand', () => {
+  it('the name of an object’s own machinery is not an icon', () => {
+    for (const icon of ['constructor', 'toString', '__proto__']) {
+      expect(resolveIcon(icon)).toEqual(resolveIcon('timer'));
+      expect(sanitizePreset({ id: 'a', name: 'x', icon, minutes: 5 })?.icon).toBe('timer');
+    }
+  });
+  it('flags and keycaps are emoji too', () => {
+    expect(emojiOf('🇯🇵')).toBe('🇯🇵');
+    expect(emojiOf('1️⃣')).toBe('1️⃣');
+    expect(emojiOf('1')).toBeNull();
+  });
+});

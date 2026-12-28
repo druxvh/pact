@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { chunksMissingFromPage, manifestPermissions, manifestRequiredHosts, RELEASE_CHECK, todoLines } from '@/components/legal/legalTestKit';
 import { COMMENT_MAX, MESSAGE_MAX, NOTE_MAX, NOTE_TTL_HOURS } from '@/features/activity/types';
+import { CATALOG } from '@/features/home/canvas/catalog';
 import { MUSIC_PAGE_HOSTS } from '@/features/nowplaying/sources';
 import { EVENT_NAMES, propKeys } from '@/lib/analytics/events';
 import { PrivacyPage } from './PrivacyPage';
@@ -50,6 +51,12 @@ describe('the policy text', () => {
     expect(policyMarkdown).toMatch(/No third-party analytics/);
     expect(policyMarkdown).not.toMatch(/We don.t run ads or analytics/);
     expect(policyMarkdown).not.toMatch(/makes no network requests of its own/);
+  });
+
+  it('names every service an online widget of the custom Home asks', () => {
+    const online = CATALOG.filter((m) => m.online);
+    expect(online.length).toBeGreaterThan(8);
+    for (const m of online) for (const host of m.online?.hosts ?? []) expect(policyMarkdown, m.id).toContain(`\`${host}\``);
   });
 
   it('declares the optional music-site access Now playing asks for — every host, and that it is optional and off by default', () => {

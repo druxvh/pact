@@ -35,6 +35,12 @@ async function encode(bitmap: ImageBitmap, turn: number, kind: 'jpg' | 'png'): P
   return { bytes: new Uint8Array(await blob.arrayBuffer()), width: w, height: h };
 }
 
+/** What the bytes are, whatever the file is called: "photo.jpg" from a website is often a PNG or a WebP, and the PDF engine takes the kind at its word. */
+function embeddable(b: Uint8Array): 'jpg' | 'png' | null {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  return b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'png' : null;
+}
+
 export async function prepareImage(file: File): Promise<PreparedImage> {
   if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') throw new Error('not a supported image (use JPG, PNG, WebP, GIF…).');
   if (file.size > MAX_IMAGE_BYTES) throw new Error('is over 40 MB.');
@@ -48,12 +54,13 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
     let input: ImageInput;
     let width = bitmap.width;
     let height = bitmap.height;
-    if (file.type === 'image/png') input = { bytes: raw, kind: 'png' };
-    else if (file.type === 'image/jpeg' && jpegOrientation(raw) === 1) input = { bytes: raw, kind: 'jpg' };
+    const kind = embeddable(raw);
+    if (kind === 'png') input = { bytes: raw, kind };
+    else if (kind === 'jpg' && jpegOrientation(raw) === 1) input = { bytes: raw, kind };
     else {
       // Sideways phone photos (EXIF), WebP, GIF, AVIF…: re-draw upright. `from-image` already applied the EXIF turn.
-      const out = await encode(bitmap, 0, file.type === 'image/jpeg' ? 'jpg' : 'png');
-      input = { bytes: out.bytes, kind: file.type === 'image/jpeg' ? 'jpg' : 'png' };
+      const out = await encode(bitmap, 0, kind ?? 'png');
+      input = { bytes: out.bytes, kind: kind ?? 'png' };
       width = out.width;
       height = out.height;
     }

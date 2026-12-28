@@ -98,8 +98,9 @@ export function normalizeRoomCode(raw: string): string {
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9-]/g, '')
     .replace(/-{2,}/g, '-')
-    .replace(/^-|-$/g, '')
-    .slice(0, 32);
+    .replace(/^-/, '')
+    .slice(0, 32)
+    .replace(/-$/, ''); // after the cut, which may land right behind a dash
 }
 
 export function isValidRoomCode(code: string): boolean {
@@ -108,7 +109,7 @@ export function isValidRoomCode(code: string): boolean {
 
 /** Find a room code inside free text, e.g. a chat message "…room code: amber-lofi-k7q2x9dm". */
 export function findRoomCode(text: string): string | null {
-  const m = /room code:\s*`?([a-z0-9]+(?:-[a-z0-9]+){1,4})`?/i.exec(text);
+  const m = /room code:\s*`?([a-z0-9]+(?:-[a-z0-9]+){1,15})`?/i.exec(text);
   const code = m?.[1] ? normalizeRoomCode(m[1]) : '';
   return code && isValidRoomCode(code) ? code : null;
 }

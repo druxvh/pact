@@ -1,5 +1,5 @@
 import { Clock, Headphones, Trash2, X } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, confirm, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Input, Select } from '@/components/ui';
 import { useLocalNow } from '@/features/nowplaying/localNow';
 import { sourceLabel } from '@/features/nowplaying/sources';
@@ -57,6 +57,8 @@ function ComposerForm() {
   const [text, setText] = useState(mine.note?.text ?? '');
   const [song, setSong] = useState<Track | null>(mine.note?.track ?? null);
   const [visibility, setVisibility] = useState<Visibility>(mine.visibility && mine.visibility !== 'off' ? mine.visibility : 'communities');
+  /** The audience was chosen here: the saved setting, if it arrives later, must not change it back. */
+  const picked = useRef(false);
   const [busy, setBusy] = useState(false);
 
   // The note and the setting may still be on their way when the dialog opens.
@@ -69,7 +71,7 @@ function ComposerForm() {
     const s = useActivityStore.getState().mine;
     setText((cur) => (cur === '' ? (s.note?.text ?? '') : cur));
     setSong((cur) => cur ?? s.note?.track ?? null);
-    if (s.visibility && s.visibility !== 'off') setVisibility(s.visibility);
+    if (!picked.current && s.visibility && s.visibility !== 'off') setVisibility(s.visibility);
   }, [loaded]);
 
   const playing = local?.playing ? parseTrack(local.track) : null;
@@ -201,7 +203,17 @@ function ComposerForm() {
 
         <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1">
           <p className="text-xs font-medium text-muted-foreground">Who can see it</p>
-          <Select size="sm" aria-label="Who can see your note" value={visibility} onValueChange={setVisibility} options={VISIBILITY_OPTIONS} className="w-44" />
+          <Select
+            size="sm"
+            aria-label="Who can see your note"
+            value={visibility}
+            onValueChange={(v) => {
+              picked.current = true;
+              setVisibility(v);
+            }}
+            options={VISIBILITY_OPTIONS}
+            className="w-44"
+          />
           <p className="col-span-2 text-[11px] leading-snug text-subtle-foreground">
             {visibility === 'off'
               ? 'Choose who can see your notes to share one. This is your “Who can see my notes” setting (also in Settings → Profile).'

@@ -6,8 +6,9 @@ import { act, type ComponentType, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui';
-import { makePdf, makeSharedPdf } from '@/features/tools/lib/pdf/fixtures';
+import { makePdf, makeSharedPdf, PNG, pageContent } from '@/features/tools/lib/pdf/fixtures';
 import { pdfRunner } from '@/features/tools/pdf/pdfRunner';
+import * as signature from '@/features/tools/pdf/signature';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -367,6 +368,147 @@ describe('PDF tools (UI)', () => {
       await click(button('Flatten & compress'));
       await until(() => text().includes('didn’t make the file smaller'), 'result');
       expect(button(/Download compressed/)).toBeUndefined();
+    });
+  });
+
+  describe('Sign PDF', () => {
+    /** A 1 × 1 PNG stands for the picture any way of signing makes. */
+    const sign = async () => {
+      const file = new File([PNG as BlobPart], 'sig.png', { type: 'image/png' });
+      await click(button('Upload'));
+      const input = [...host.querySelectorAll<HTMLInputElement>('input[type=file]')].at(-1);
+      if (!input) throw new Error('no input');
+      Object.defineProperty(input, 'files', { value: [file], configurable: true });
+      await act(async () => void input.dispatchEvent(new Event('change', { bubbles: true })));
+    };
+    const signatures = () => host.querySelectorAll('[aria-label^="Signature on page"]').length;
+    const imagesPerPage = async () => {
+      const doc = await PDFDocument.load(new Uint8Array(await only(downloads.at(-1), 'a download').blob.arrayBuffer()));
+      const bytes = await doc.save();
+      return Promise.all(doc.getPages().map(async (_, i) => ((await pageContent(bytes, i)).match(/ Do\b/g) ?? []).length));
+    };
+
+    it('“on every page” keeps meaning the page it was switched on for, and adds to signatures placed elsewhere', async () => {
+      vi.spyOn(signature, 'signatureFromImage').mockImplementation(async (_f, id) => ({ id, png: PNG, url: `blob:${id}`, ratio: 1 }));
+      await mount((await import('./PdfSignTool')).default);
+      await pick({ name: 'contract.pdf', bytes: await makePdf(3) });
+      await until(() => text().includes('1 / 3'), 'file loaded');
+      await sign();
+      expect(signatures()).toBe(1);
+      await click($('#sign-all'));
+      await click(button(/^Next page$/));
+      expect(signatures()).toBe(1); // shown where it will be stamped
+      expect(text()).toContain('Put page 1’s signatures on every page');
+      await click(button(/Place on page 2/));
+      expect(signatures()).toBe(2);
+      await click(button(/^Next page$/));
+      expect(signatures()).toBe(1);
+      await click(button(/Download signed PDF/));
+      await until(() => downloads.length === 1, 'signed');
+      expect(notify.error).not.toHaveBeenCalled();
+      expect(await imagesPerPage()).toEqual([1, 2, 1]);
+    });
+
+    it('a good picture takes back the complaint about the last one, and one that is read after closing is let go', async () => {
+      const read = vi.spyOn(signature, 'signatureFromImage').mockRejectedValueOnce(new Error('bad'));
+      await mount((await import('./PdfSignTool')).default);
+      await pick({ name: 'contract.pdf', bytes: await makePdf(1) });
+      await until(() => text().includes('1 / 1'), 'file loaded');
+      await sign();
+      expect(text()).toContain('That image couldn’t be read.');
+      read.mockImplementation(async (_f, id) => ({ id, png: PNG, url: `blob:${id}`, ratio: 1 }));
+      await sign();
+      expect(text()).not.toContain('That image couldn’t be read.');
+
+      let finish = (_: signature.Signature) => {};
+      read.mockImplementation(() => new Promise((r) => (finish = r)));
+      await sign();
+      const revoke = vi.spyOn(URL, 'revokeObjectURL');
+      await act(async () => root.render(createElement('div')));
+      await act(async () => finish({ id: 'late', png: PNG, url: 'blob:late', ratio: 1 }));
+      expect(revoke).toHaveBeenCalledWith('blob:late');
+    });
+  });
+
+  describe('previews', () => {
+    it('a file that is still opening is opened once, however often the tool renders', async () => {
+      const before = opened.length;
+      let release = () => {};
+      const gate = new Promise<void>((r) => (release = r));
+      vi.mocked(render.openPdf).mockClear();
+      vi.mocked(render.openPdf).mockImplementation(async () => {
+        await gate;
+        const doc = { numPages: 3, closed: false };
+        opened.push(doc);
+        return doc as never;
+      });
+      await mount((await import('./PdfSplitTool')).default);
+      await pick({ name: 'book.pdf', bytes: await makePdf(5) });
+      await until(() => text().includes('5 pages'), 'file loaded');
+      for (const v of ['1', '1-', '1-2', '1-2,', '1-2,3']) await typeInto($<HTMLInputElement>('input[aria-label="Page ranges"]'), v);
+      await act(async () => release());
+      expect(render.openPdf).toHaveBeenCalledTimes(1);
+      expect(opened.length).toBe(before + 1);
+      await click(button('Choose another'));
+      expect(opened.at(-1)?.closed).toBe(true);
+    });
+
+    it('a long file asks only for the pages on screen, not for the size of every page at once', async () => {
+      const { PageThumb } = await import('../pdf/PageThumb');
+      const seen: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = [];
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) {
+            seen.push(cb);
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+      vi.mocked(render.pageSize).mockClear();
+      const doc = {} as never;
+      await act(async () =>
+        root.render(createElement('div', null, ...Array.from({ length: 50 }, (_, index) => createElement(PageThumb, { key: index, doc, index })))),
+      );
+      expect(render.pageSize).not.toHaveBeenCalled();
+      await act(async () => seen[7]?.([{ isIntersecting: true }]));
+      expect(render.pageSize).toHaveBeenCalledExactlyOnceWith(doc, 7);
+      vi.unstubAllGlobals();
+    });
+
+    it('a page that cannot be drawn does not leave the next one blank', async () => {
+      const { PagePreview } = await import('../pdf/PagePreview');
+      const draw = vi.mocked(render.renderPage);
+      const show = (index: number) => act(async () => root.render(createElement(PagePreview, { doc: {} as never, index })));
+      draw.mockRejectedValueOnce(new Error('broken page'));
+      await show(0);
+      expect(text()).toContain('Can’t preview this page');
+      draw.mockClear();
+      await show(1);
+      expect(text()).not.toContain('Can’t preview');
+      expect(draw).toHaveBeenCalledTimes(1);
+      expect(draw.mock.calls[0]?.[1]).toBe(1);
+    });
+
+    it('Alt + arrows make a frame with a fixed shape smaller as well as bigger', async () => {
+      const { RectBox } = await import('../pdf/RectBox');
+      const onChange = vi.fn();
+      const rect = { left: 0.2, top: 0.2, width: 0.4, height: 0.2 };
+      await act(async () => root.render(createElement(RectBox, { rect, onChange, label: 'Signature', lockAspect: 2 })));
+      for (const [key, width] of [
+        ['ArrowLeft', 0.35],
+        ['ArrowUp', 0.3],
+        ['ArrowRight', 0.45],
+        ['ArrowDown', 0.5],
+      ] as const) {
+        await act(
+          async () =>
+            void $('[role=group]')?.dispatchEvent(new KeyboardEvent('keydown', { key, altKey: true, shiftKey: true, bubbles: true, cancelable: true })),
+        );
+        expect(onChange.mock.lastCall?.[0].width, key).toBeCloseTo(width);
+        expect(onChange.mock.lastCall?.[0].height, key).toBeCloseTo(width / 2);
+      }
     });
   });
 

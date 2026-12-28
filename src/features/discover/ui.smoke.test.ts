@@ -4,6 +4,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui';
+import { useNavStore } from '@/store/useNavStore';
 import { type DiscoverApi, FeedsError, setDiscoverApi } from './api';
 import { CATALOG, STARTER_SOURCES } from './catalog';
 import { DiscoverView } from './DiscoverView';
@@ -11,6 +12,8 @@ import { RATE_LIMIT_PAUSE_MS, useFeedStore } from './feedStore';
 import { EXCERPT_WORDS } from './logic';
 import { memoryDiscoverApi } from './memoryApi';
 import { Reader } from './Reader';
+import { SourcesPopover } from './SourcesPopover';
+import { Cover } from './SourceTile';
 import { useDiscoverStore } from './store';
 import type { Entry } from './types';
 
@@ -80,6 +83,41 @@ describe('Discover page (smoke)', () => {
     host.remove();
     setDiscoverApi(null);
     vi.useRealTimers();
+  });
+
+  it('a link to a story opens it once its feed has been read, though nothing was here on arrival', async () => {
+    setDiscoverApi(memoryDiscoverApi({ delayMs: 20 }));
+    const source = CATALOG.find((c) => c.feed === starterUrls[0]) as (typeof CATALOG)[number];
+    const id = (await memoryDiscoverApi({ delayMs: 0 }).fetchFeeds([source.feed])).feeds[0]?.items[0]?.id as string;
+    useNavStore.setState({ section: 'discover', sub: id });
+    await mount();
+    expect(useNavStore.getState().sub).toBe(id);
+    await vi.waitFor(() => expect(document.querySelector('[role="dialog"] article')).not.toBeNull());
+    await act(async () => useNavStore.setState({ sub: null }));
+  });
+
+  it('a feed of your own that you hid can be shown again in Sources', async () => {
+    setDiscoverApi(memoryDiscoverApi({ delayMs: 0 }));
+    const id = useDiscoverStore.getState().addCustomFeed('https://example.com/feed.xml', 'My blog') as string;
+    useDiscoverStore.getState().hideSource(id);
+    await act(async () => {
+      root.render(createElement(TooltipProvider, null, createElement(SourcesPopover, { open: true, onOpenChange: () => {} })));
+    });
+    await flush();
+    const show = [...document.querySelectorAll<HTMLButtonElement>('ul[aria-label="Your feeds"] button')].find((b) => b.textContent?.includes('Show'));
+    expect(show).toBeDefined();
+    await act(async () => show?.click());
+    expect(useDiscoverStore.getState().hiddenSources).toEqual([]);
+  });
+
+  it('a picture that failed says nothing about the next story’s picture shown in the same place', async () => {
+    const source = { id: 'x', name: 'X' };
+    const cover = (src: string) => act(async () => root.render(createElement(Cover, { src, source })));
+    await cover('https://example.com/broken.jpg');
+    await act(async () => void host.querySelector('img')?.dispatchEvent(new Event('error')));
+    expect(host.querySelector('img')).toBeNull();
+    await cover('https://example.com/fine.jpg');
+    expect(host.querySelector('img')?.getAttribute('src')).toBe('https://example.com/fine.jpg');
   });
 
   it('shows the stories, and when sources fail says "Couldn’t load N of M sources", which ones and why — and retries only those', async () => {

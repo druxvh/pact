@@ -1,0 +1,10 @@
+/* A new picture settles in over the old one. */
+@keyframes photo-in {
+  from {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+}
+.photo-in {
+  animation: photo-in 0.7s cubic-bezier(0.22, 0.8, 0.3, 1) both;
+}

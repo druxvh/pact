@@ -24,6 +24,7 @@ import { useTourStore } from '@/features/tour/store';
 import { AnalyticsNotice } from '@/lib/analytics/AnalyticsNotice';
 import { cn } from '@/lib/cn';
 import { FeatureOffNote, useFlag } from '@/lib/flags';
+import { modCombo } from '@/lib/hotkeys';
 import { spring } from '@/lib/motion';
 import { useProfileSync } from '@/lib/supabase/profile';
 import { useUsernameAvailability } from '@/lib/supabase/username';
@@ -102,11 +103,15 @@ export function Onboarding() {
   const showNameError = nameTouched && !name.trim();
 
   const finish = () => {
+    if (useUserStore.getState().onboarded) return; // a double click: the dialog is still fading out
     const displayName = name.trim() || 'You';
     useTourStore.getState().request(); // hand off to the first-run tour (before `complete`, so it can tell this from a returning user)
     complete({ displayName, username: normalizeUsername(username) || 'you', designation: role.trim() });
     if (start === 'sample') loadSampleWorkspace();
-    notify.success(`Welcome to pact, ${displayName}`, start === 'sample' ? 'Sample data is loaded — poke around.' : 'Press ⌘K any time to jump anywhere.');
+    notify.success(
+      `Welcome to pact, ${displayName}`,
+      start === 'sample' ? 'Sample data is loaded — poke around.' : `Press ${modCombo('K')} any time to jump anywhere.`,
+    );
   };
 
   const onName = (value: string) => {

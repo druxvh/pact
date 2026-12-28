@@ -10,6 +10,7 @@ built (so the next feature does the same) and how to test it.
 | Home: clock, greeting, search box, ⌘K / `/`, shortcuts, most-visited, widgets, quick note, main focus, today | works; everything is on the device |
 | Notes, Kanban, Focus timer, Tools, Settings | work on the local copy; changes are queued and upload by themselves when the connection is back |
 | Signed-in state | kept: a failed token refresh never signs anyone out. The saved sign-in opens the app; it re-checks itself when the connection returns |
+| Custom Home | everything works; an online widget (weather, prices, Hacker News…) keeps its last answer and says how old it is |
 | Discover | shows the stories saved on the device (and the reading list) with an "Offline" note; reads again by itself when back |
 | Profile, avatars | the cached profile is used, no error toast; a picture that can't be loaded falls back to initials |
 | Analytics | keeps queueing and sends later (see `docs/METRICS.md`) |

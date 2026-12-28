@@ -96,7 +96,8 @@ function ShortcutPlaceholder() {
   );
 }
 
-export function ShortcutGrid({ tiles, top, ready = true }: { tiles: Tile[]; top: TopSite[]; ready?: boolean }) {
+/** `fill`: use the whole width it is given (the custom Home, where the item's box is the limit) instead of the simple Home's column. */
+export function ShortcutGrid({ tiles, top, ready = true, fill = false }: { tiles: Tile[]; top: TopSite[]; ready?: boolean; fill?: boolean }) {
   const pinned = useHomeStore((s) => s.pinned);
   const removeShortcut = useHomeStore((s) => s.removeShortcut);
   const addShortcut = useHomeStore((s) => s.addShortcut);
@@ -121,7 +122,7 @@ export function ShortcutGrid({ tiles, top, ready = true }: { tiles: Tile[]; top:
   return (
     <>
       {!ready && <ShortcutPlaceholder />}
-      <ul className={cn('flex max-w-[760px] flex-wrap justify-center gap-x-1 gap-y-2', !ready && 'hidden')} aria-label="Shortcuts">
+      <ul className={cn('flex flex-wrap justify-center gap-x-1 gap-y-2', !fill && 'max-w-[760px]', !ready && 'hidden')} aria-label="Shortcuts">
         {tiles.map((t, i) => (
           <motion.li
             key={t.id}
@@ -135,13 +136,13 @@ export function ShortcutGrid({ tiles, top, ready = true }: { tiles: Tile[]; top:
               href={t.url}
               onClick={(e) => onTileClick(e, t.url)}
               onAuxClick={(e) => e.button === 1 && onTileClick(e, t.url)}
-              className="flex w-[92px] flex-col items-center gap-2 rounded-lg px-1.5 pb-2 pt-3 outline-offset-0 transition-[background-color,transform] duration-200 ease-out-expo hover:bg-foreground/[0.06] active:scale-[0.97]"
+              className="flex w-[92px] flex-col items-center gap-2 rounded-lg px-1.5 pb-2 pt-3 outline-offset-0 transition-[background-color,transform,translate,scale] duration-200 ease-out-expo hover:bg-foreground/[0.06] active:scale-[0.97]"
             >
               <SiteIcon
                 url={t.url}
                 title={t.title}
                 size={48}
-                className="transition-[transform,box-shadow] duration-200 ease-out-expo group-hover:-translate-y-0.5 group-hover:shadow-md"
+                className="transition-[transform,translate,scale,box-shadow] duration-200 ease-out-expo group-hover:-translate-y-0.5 group-hover:shadow-md"
               />
               <span className="tile-label w-full truncate text-center text-xs font-medium text-muted-foreground transition-colors group-hover:text-foreground">
                 {t.title}
@@ -167,7 +168,7 @@ export function ShortcutGrid({ tiles, top, ready = true }: { tiles: Tile[]; top:
             initial={{ opacity: 0, y: 10, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ ...spring.soft, delay: Math.min(tiles.length * 0.025, 0.3) }}
-            className="group flex w-[92px] flex-col items-center gap-2 rounded-lg px-1.5 pb-2 pt-3 text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.97]"
+            className="group flex w-[92px] flex-col items-center gap-2 rounded-lg px-1.5 pb-2 pt-3 text-muted-foreground transition-[background-color,color,transform,translate,scale] duration-200 hover:bg-foreground/[0.06] hover:text-foreground active:scale-[0.97]"
           >
             <span className="grid size-12 place-items-center rounded-lg border border-dashed border-foreground/25 transition-[border-color,background-color] duration-200 group-hover:border-brand/60 group-hover:bg-brand-soft group-hover:text-brand-text">
               <Plus className="size-5 transition-transform duration-200 group-hover:rotate-90" />

@@ -26,6 +26,7 @@ import { needsDataConsent } from '@/lib/browserSupport';
 export type DataCategory =
   | 'personallyIdentifyingInfo'
   | 'authenticationInfo'
+  | 'locationInfo'
   | 'personalCommunications'
   | 'browsingActivity'
   | 'websiteContent'
@@ -40,6 +41,12 @@ export const CONSENT = {
   party: ['browsingActivity', 'websiteContent', 'websiteActivity'],
   /** "Now playing": the track a music tab reports (title, artist, artwork, link), shared with the people the person picked. */
   nowPlaying: ['websiteContent'],
+  /** The weather widget: the place the person picked (never where they are). */
+  widgetPlace: ['locationInfo'],
+  /** Widgets that use the person's own API key, which goes to the service it is for. */
+  widgetKey: ['authenticationInfo'],
+  /** The GitHub widget without a key: the username typed into it. */
+  widgetProfile: ['personallyIdentifyingInfo'],
   /** The anonymous usage counter (event names, version, browser family, language, time zone). */
   usage: ['technicalAndInteraction'],
 } as const satisfies Record<string, readonly DataCategory[]>;

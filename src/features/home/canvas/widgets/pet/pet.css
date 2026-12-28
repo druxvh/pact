@@ -1,0 +1,179 @@
+/* Pocket pet. The coat is the accent, its eyes the ink that is readable on it, its outline a deep cut of it: so it belongs to every style. */
+.pet-room {
+  --pet-b: var(--brand);
+  --pet-s: color-mix(in oklab, var(--brand) 74%, var(--pet-k));
+  --pet-k: color-mix(in oklab, var(--brand) 38%, #140d10);
+  --pet-w: color-mix(in oklab, var(--brand) 14%, #fffaf3);
+  --pet-p: color-mix(in oklab, var(--brand) 45%, #ff8f9f);
+  --pet-e: #140d10;
+}
+/* the accent is a deep one (Ultramarine's cobalt) and dark eyes would drown in it: they sit in light */
+html[data-style='ultramarine'] .pet-room {
+  --pet-b: color-mix(in oklab, var(--brand) 72%, #ffffff);
+  --pet-p: #ff9fb4;
+}
+/* white, black, and one red spot */
+html[data-style='dotmatrix'] .pet-room {
+  --pet-b: #f4f4f4;
+  --pet-s: #bdbdbd;
+  --pet-k: #6a6a6a;
+  --pet-w: #ffffff;
+  --pet-p: var(--brand);
+  --pet-e: #0a0a0a;
+}
+html:not(.dark)[data-style='dotmatrix'] .pet-room {
+  --pet-b: #0a0a0a;
+  --pet-s: #4a4a4a;
+  --pet-k: #0a0a0a;
+  --pet-w: #9a9a9a;
+  --pet-e: #ffffff;
+}
+html[data-style='grind'] .pet-room {
+  --pet-k: #0b0b0b;
+  --pet-s: color-mix(in oklab, var(--brand) 78%, #0b0b0b);
+  --pet-w: #f6f3ea;
+}
+html[data-style='stark'] .pet-room {
+  --pet-b: #ffffff;
+  --pet-s: #c9c9c9;
+  --pet-k: #000000;
+  --pet-w: #ededed;
+  --pet-p: #8a8a8a;
+  --pet-e: #000000;
+}
+html.dark[data-style='stark'] .pet-room {
+  --pet-k: #7a7a7a;
+}
+html[data-style='dotmatrix'] .pet-sprite:not([data-fine]) {
+  mask-image: radial-gradient(circle at center, #000 46%, transparent 52%);
+  mask-size: var(--px) var(--px);
+}
+.pet-k {
+  fill: var(--pet-k);
+}
+.pet-b {
+  fill: var(--pet-b);
+}
+.pet-s {
+  fill: var(--pet-s);
+}
+.pet-w {
+  fill: var(--pet-w);
+}
+.pet-p {
+  fill: var(--pet-p);
+}
+.pet-e {
+  fill: var(--pet-e);
+}
+
+.pet-breathe {
+  transform-origin: 50% 100%;
+  animation: pet-breathe 2.6s steps(2, jump-none) infinite alternate;
+}
+.pet-breathe[data-pose='sleep'] {
+  animation-duration: 3.8s;
+}
+.pet-breathe[data-pose='happy'] {
+  animation: pet-hop 0.42s cubic-bezier(0.3, 0, 0.4, 1) 2;
+}
+.pet-breathe[data-pose='eat'] {
+  animation: none;
+}
+@keyframes pet-breathe {
+  to {
+    transform: scaleY(0.965);
+  }
+}
+@keyframes pet-hop {
+  0%,
+  100% {
+    transform: translateY(0) scale(1.04, 0.95);
+  }
+  45% {
+    transform: translateY(-16%) scale(0.98, 1.03);
+  }
+}
+.pet-heart {
+  animation: pet-rise 1.3s ease-out both;
+}
+@keyframes pet-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.6);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift, 0), -230%) scale(1);
+  }
+}
+.pet-z {
+  animation: pet-z 3.6s linear infinite;
+}
+@keyframes pet-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  25%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(9px, -20px);
+  }
+}
+.pet-treat {
+  animation: pet-treat 1.5s steps(3, jump-none) both;
+}
+@keyframes pet-treat {
+  0% {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+  90% {
+    opacity: 1;
+    clip-path: inset(0 0 0 75%);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.pet-says {
+  animation: pet-says 0.3s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+@keyframes pet-says {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+}
+html[data-motion='reduced'] :is(.pet-breathe, .pet-breathe[data-pose], .pet-heart, .pet-z, .pet-treat, .pet-says) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) :is(.pet-breathe, .pet-breathe[data-pose], .pet-heart, .pet-z, .pet-treat, .pet-says) {
+    animation: none;
+  }
+}
+
+/* the room: quiet line work in the style's own greys, one spot of accent for the sun or the moon */
+.room-l {
+  fill: color-mix(in oklab, var(--foreground) 26%, var(--card));
+}
+.room-f {
+  fill: color-mix(in oklab, var(--foreground) 5%, var(--card));
+}
+.room-a {
+  fill: color-mix(in oklab, var(--brand) 70%, var(--card));
+}
+.room-g {
+  fill: color-mix(in oklab, var(--success) 52%, var(--card));
+}
+.room-o {
+  fill: color-mix(in oklab, var(--brand) 42%, var(--card));
+}

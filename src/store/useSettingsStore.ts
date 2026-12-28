@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export type ClockFormat = 'auto' | '12h' | '24h';
 /** How animations behave: follow the OS preference, always on, or minimised. */
@@ -48,6 +49,7 @@ export const useSettingsStore = create<SettingsState>()(
     }),
     {
       name: 'pact-settings',
+      storage: safeJSONStorage(),
       version: 1,
       // An install from before these two existed has no value for them (the defaults above stay); anything that is not exactly `true`
       // (a hand-edited file, a string) means "off", so a bad value can never hide the navigation.

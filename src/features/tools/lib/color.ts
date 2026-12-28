@@ -37,13 +37,14 @@ export function parseColor(input: string): RGB | null {
       if ([r, g, b].some(Number.isNaN)) return null;
       return { r: clamp(Math.round(r), 0, 255), g: clamp(Math.round(g), 0, 255), b: clamp(Math.round(b), 0, 255), a: alpha };
     }
-    const h = Number.parseFloat(parts[0] ?? '');
+    const turn = /(turn|grad|rad)$/.exec(parts[0] ?? '')?.[1];
+    const h = Number.parseFloat(parts[0] ?? '') * (turn === 'turn' ? 360 : turn === 'grad' ? 0.9 : turn === 'rad' ? 180 / Math.PI : 1);
     const sat = num(parts[1], 1);
     const light = num(parts[2], 1);
     if ([h, sat, light].some(Number.isNaN)) return null;
     // hsl(…, 50%, 40%) or hsl(…, 0.5, 0.4)
-    const sN = sat > 1 ? sat / 100 : sat;
-    const lN = light > 1 ? light / 100 : light;
+    const sN = sat > 1 && !parts[1]?.endsWith('%') ? sat / 100 : sat;
+    const lN = light > 1 && !parts[2]?.endsWith('%') ? light / 100 : light;
     return { ...hslToRgb(((h % 360) + 360) % 360, clamp(sN, 0, 1), clamp(lN, 0, 1)), a: alpha };
   }
   return null;
@@ -78,7 +79,13 @@ export function relativeLuminance({ r, g, b }: RGB): number {
   return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 }
 
-/** WCAG 2.x contrast ratio (1–21). Alpha is ignored — composite over the background first if needed. */
+/** What a see-through colour looks like on `bg` (which is taken as solid). */
+export function compositeOver(c: RGB, bg: RGB): RGB {
+  const mix = (top: number, under: number) => Math.round(top * c.a + under * (1 - c.a));
+  return c.a < 1 ? { r: mix(c.r, bg.r), g: mix(c.g, bg.g), b: mix(c.b, bg.b), a: 1 } : c;
+}
+
+/** WCAG 2.x contrast ratio (1–21). Alpha is ignored — see `compositeOver`. */
 export function contrastRatio(a: RGB, b: RGB): number {
   const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x) as [number, number];
   return (hi + 0.05) / (lo + 0.05);
@@ -115,15 +122,15 @@ export function toOklchString(c: RGB): string {
   const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
   const C = Math.hypot(A, B);
   const H = C < 0.0004 ? 0 : ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360;
-  return `oklch(${round(L, 3)} ${round(C, 3)} ${round(H, 1)})`;
+  return `oklch(${round(L, 3)} ${round(C, 3)} ${round(H, 1)}${c.a < 1 ? ` / ${round(c.a, 2)}` : ''})`;
 }
 
 /** Nudge `fg` lighter/darker (in HSL lightness) until it reaches `target` contrast against `bg`. */
 export function suggestForeground(fg: RGB, bg: RGB, target = 4.5): RGB {
   if (contrastRatio(fg, bg) >= target) return fg;
   const { h, s, l } = rgbToHsl(fg);
-  const bgLum = relativeLuminance(bg);
-  const dir = bgLum > 0.5 ? -1 : 1; // dark text on light bg, light text on dark bg
+  // towards whichever end is further from the background: on a mid grey only black gets to 4.5:1, white stops short
+  const dir = contrastRatio({ r: 0, g: 0, b: 0, a: 1 }, bg) >= contrastRatio({ r: 255, g: 255, b: 255, a: 1 }, bg) ? -1 : 1;
   for (let step = 1; step <= 100; step++) {
     const nl = clamp(l + dir * (step / 100), 0, 1);
     const cand = { ...hslToRgb(h, s, nl), a: 1 };

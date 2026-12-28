@@ -297,3 +297,17 @@ describe('when things go wrong', () => {
     expect(store.getState().rows.alex).toBeDefined();
   });
 });
+
+describe('an answer that is older than a live change', () => {
+  it('does not take the newer track away', async () => {
+    const a = uid();
+    let answer: (rows: never[]) => void = () => {};
+    fetchSpy.mockImplementation(() => new Promise((r) => (answer = r)));
+    store.getState().watch(a);
+    await settle(); // asked: nobody was listening yet
+    server.set(a, track('Just started'));
+    answer([]);
+    await settle(0);
+    expect(store.getState().rows[a]?.track.title).toBe('Just started');
+  });
+});

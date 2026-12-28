@@ -136,8 +136,23 @@ function ToolPage({ def }: { def: ToolDef }) {
     const nav = strip.current;
     const pill = nav?.querySelector<HTMLElement>(`[data-tool="${def.id}"]`);
     if (!nav || !pill || nav.scrollWidth <= nav.clientWidth) return;
-    nav.scrollTo({ left: pill.offsetLeft - (nav.clientWidth - pill.offsetWidth) / 2, behavior: 'smooth' });
+    nav.scrollTo({ left: pill.offsetLeft - nav.offsetLeft - (nav.clientWidth - pill.offsetWidth) / 2, behavior: 'smooth' });
   }, [def.id]);
+
+  // A file let go beside a drop target would make the browser open it in place of the page, and everything open in the tool would be gone.
+  useEffect(() => {
+    const refuse = (e: DragEvent) => {
+      if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', refuse);
+    window.addEventListener('drop', refuse);
+    return () => {
+      window.removeEventListener('dragover', refuse);
+      window.removeEventListener('drop', refuse);
+    };
+  }, []);
 
   return (
     <div className="space-y-5">

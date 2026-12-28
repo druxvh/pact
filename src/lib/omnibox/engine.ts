@@ -95,7 +95,8 @@ export function runOmnibox(rawQuery: string, ctx: OmniCtx, providers: readonly P
   // The user's aliases: which result ids the typed text names exactly, and which alias to show on each aliased result.
   const aliasOf = new Map<string, string>();
   for (const [alias, ids] of Object.entries(opts.aliases ?? {})) for (const id of ids) if (!aliasOf.has(id)) aliasOf.set(id, alias);
-  const typed = opts.aliases && q ? opts.aliases[q.toLowerCase()] : undefined;
+  // (own keys only: "constructor" is a word people search for, and a plain object answers to it)
+  const typed = opts.aliases && q && Object.hasOwn(opts.aliases, q.toLowerCase()) ? opts.aliases[q.toLowerCase()] : undefined;
   const aliased = typed?.length ? new Set(typed) : undefined;
   const pctx: OmniCtx = aliased ? { ...ctx, aliased } : ctx;
 

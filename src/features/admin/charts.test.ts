@@ -1,4 +1,4 @@
-import { createElement, type ReactNode } from 'react';
+import { createElement, type ReactNode, useState } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { click, type Mounted, mount, press, run } from '@/test/render';
 import { ChartCard, COLOR, ColumnChart, RankedBars, type Series, Spark } from './charts';
@@ -151,5 +151,20 @@ describe('Spark and RankedBars', () => {
     const bars = [...m.container.querySelectorAll<HTMLElement>('li span[style]')];
     expect(bars.map((b) => b.style.width)).toEqual(['100%', '25%']);
     expect(m.container.textContent).toContain('100');
+  });
+});
+
+let showDays = (_: number) => {};
+const ShrinkingChart = () => {
+  const [n, setN] = useState(3);
+  showDays = setN;
+  return createElement(ColumnChart, { days: days.slice(0, n), series: people, noun: 'people' });
+};
+describe('a shorter range', () => {
+  it('still has a tab stop when the day that had it is gone', async () => {
+    m = await mount(createElement(ShrinkingChart));
+    await run(() => slots(m?.container as HTMLElement)[2]?.focus());
+    await run(() => showDays(2));
+    expect(slots(m.container).map((b) => b.tabIndex)).toEqual([-1, 0]);
   });
 });

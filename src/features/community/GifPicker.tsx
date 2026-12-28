@@ -50,6 +50,7 @@ export function GifPicker({ onPick }: { onPick: (gif: Gif) => void }) {
       setGifs((g) => [...g, ...page.gifs.filter((x) => !g.some((y) => y.id === x.id))]);
       setNext(page.next);
     } catch (err) {
+      if (id !== latest.current) return;
       setMessage(describeError(err));
       setState('error');
     } finally {

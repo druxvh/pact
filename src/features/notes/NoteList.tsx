@@ -95,11 +95,15 @@ export function NoteList({ notes, query, onQuery, selectedId, onSelect, onNew, n
                   >
                     {selected && <span className="absolute left-0 top-3 bottom-3 w-[3px] rounded-r-full bg-brand" />}
                     <span className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{n.title.trim() || 'Untitled'}</span>
+                      <span dir="auto" className="min-w-0 flex-1 truncate text-[13.5px] font-medium">
+                        {n.title.trim() || 'Untitled'}
+                      </span>
                       {n.pinned && <Pin className="size-3 shrink-0 fill-current text-brand-text" aria-label="Pinned" />}
                       <span className="shrink-0 text-[11px] text-subtle-foreground">{relativeTime(n.updatedAt)}</span>
                     </span>
-                    <span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">{excerpt(n.body) || 'No content'}</span>
+                    <span dir="auto" className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
+                      {excerpt(n.body) || 'No content'}
+                    </span>
                     {shared && (
                       <span className="mt-1.5 flex items-center gap-1.5">
                         <Badge mono>#{n.number}</Badge>

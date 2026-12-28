@@ -357,3 +357,18 @@ describe('finding out where the room is', () => {
     expect(counts.resync).toBe(0);
   });
 });
+
+describe('an ad that began since the last look at the page', () => {
+  it('its own play / seek events never reach the room, and a remote command waits for it to end', () => {
+    const { video, state, events, engine } = setup();
+    state.ad = true; // no tick has run yet
+    video.currentTime = 0;
+    video.paused = false;
+    video.fire('play');
+    video.fire('seeked');
+    vi.advanceTimersByTime(SYNC.seekDebounceMs + 1);
+    engine.applyRemote({ playing: true, mediaTime: 300, videoId: VID });
+    expect(events).toEqual([]);
+    expect(video.currentTime).toBe(0);
+  });
+});

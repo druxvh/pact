@@ -8,6 +8,7 @@ import { initVibeParty } from './content';
 import { OVERLAY_HOST_ID } from './overlay';
 import type { BackgroundToContent, ContentToBackground, RoomState } from './protocol';
 import { VIBEPARTY_IDENTITY_KEY } from './protocol';
+import { parseServerMessage } from './sanitize';
 import { WATCH_BUTTON_ID } from './watch-button';
 
 const VID = 'dQw4w9WgXcQ';
@@ -458,5 +459,46 @@ describe('invite links', () => {
     document.dispatchEvent(new Event('yt-navigate-finish'));
     expect((overlayRoot().querySelector('.vp-invite') as HTMLElement).hidden).toBe(false);
     expect(href).toBe(`https://www.youtube.com/watch?v=${VID}`);
+  });
+});
+
+describe('regressions', () => {
+  it('an invite opened in a tab that turns out to be in another party is still offered', async () => {
+    await start({ href: `https://www.youtube.com/watch?v=${VID}#pact=other-room` });
+    fromHost({ type: 'vibeparty:joined', selfId: 'me', mode: 'live', state: state() }); // the host hands the old party back
+    const notice = overlayRoot().querySelector<HTMLElement>('.vp-notice[data-kind="invite"]');
+    expect(notice?.hidden).toBe(false);
+    click([...(notice?.querySelectorAll('button') ?? [])].find((b) => b.textContent === 'Switch party'));
+    expect(last('vibeparty:join')?.room).toBe('other-room');
+  });
+
+  it('an invite for the video that is already open only changes the fragment: it is offered too', async () => {
+    await start();
+    href = `https://www.youtube.com/watch?v=${VID}#pact=${ROOM}`;
+    window.dispatchEvent(new Event('hashchange'));
+    expect(overlayRoot().querySelector('.vp-invite')?.textContent).toContain(ROOM);
+    expect(href).not.toContain(ROOM);
+  });
+
+  it('a refused start is visible, although no panel was open', async () => {
+    await start();
+    click(buttonRoot().querySelector('button'));
+    fromHost({ type: 'vibeparty:error', message: 'Not allowed.' });
+    expect(document.getElementById(OVERLAY_HOST_ID)?.style.display).toBe('block');
+    expect(overlayRoot().querySelector('.vp-toast')?.textContent).toBe('Not allowed.');
+  });
+
+  it('a hostile timestamp in the chat history cannot break the panel', async () => {
+    await start();
+    const parsed = parseServerMessage({
+      t: 'state',
+      room: ROOM,
+      peers: [],
+      queue: [],
+      media: null,
+      chat: [{ id: 'm1', peerId: 'x', name: 'X', text: 'boo', at: 1e300 }],
+    });
+    const chat = parsed?.t === 'state' ? parsed.chat : [];
+    expect(() => fromHost({ type: 'vibeparty:joined', selfId: 'me', mode: 'live', state: state({ chat }) })).not.toThrow();
   });
 });

@@ -1,10 +1,12 @@
-import { SlidersHorizontal } from 'lucide-react';
+import { PencilRuler, SlidersHorizontal } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useRef } from 'react';
-import { Button, EmptyState, Kbd } from '@/components/ui';
+import { Button, EmptyState, IconButton, Kbd } from '@/components/ui';
 import { ActivityDock } from '@/features/activity/ActivityDock';
 import { activityFeedVisible } from '@/features/activity/feedPref';
 import { Clock } from '@/features/home/Clock';
+import { useEditor } from '@/features/home/canvas/editor';
+import { useCustomHome, useHomeCanvasStore } from '@/features/home/canvas/store';
 import { GrindDayBar } from '@/features/home/GrindDayBar';
 import { useHomeLayoutStore } from '@/features/home/layout';
 import { OmniSearch } from '@/features/home/OmniSearch';
@@ -12,13 +14,63 @@ import { ShortcutGrid, useHomeLinks } from '@/features/home/ShortcutGrid';
 import { HomeWidgets, useVisibleWidgets } from '@/features/home/widgets/HomeWidgets';
 import { cn } from '@/lib/cn';
 import { useFlag } from '@/lib/flags';
-import { modCombo } from '@/lib/hotkeys';
+import { modCombo, useHotkeys } from '@/lib/hotkeys';
+import { lazyComponent } from '@/lib/lazyComponent';
 import { fadeUp, stagger } from '@/lib/motion';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { useNavStore } from '@/store/useNavStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
+import { useUiStore } from '@/store/useUiStore';
+
+// The custom Home and its editor are only fetched by people who use them; for them, as early as this module.
+const HomeCanvas = lazyComponent(() => import('@/features/home/canvas/HomeCanvas'));
+if (useHomeCanvasStore.getState().mode === 'custom') void HomeCanvas.preload().catch(() => {});
+
+/** Opens the editor of the custom Home (starting it from the page as it is now, the first time). Signed-in people only, like Settings. */
+export const customiseHome = (): void => useEditor.getState().start({ panel: 'widgets' });
 
 export function HomeView() {
+  const custom = useCustomHome();
+  const signedIn = useAuthStore(selectSignedIn);
+  const editing = useEditor((s) => s.open) && custom;
+  const overlay = useUiStore((s) => s.paletteOpen || s.shortcutsOpen || s.captureOpen || s.cameraOpen);
+  useHotkeys([{ keys: 'e', enabled: signedIn && !editing && !overlay, handler: customiseHome }]);
+  return (
+    // The frame holds the page (which scrolls on its own) and, over it, the Activity handle and sheet — which are not part of what scrolls.
+    // `overflow-clip`: the sheet waits just below the bottom edge, and a clip (unlike `hidden`) can never be scrolled by a stray focus().
+    <div className="group/home relative h-full overflow-clip">
+      {custom ? <CustomHome editing={editing} /> : <SimpleHome />}
+      {signedIn && !editing && (
+        <IconButton
+          label="Customise Home"
+          shortcut="E"
+          side="left"
+          size="icon-sm"
+          onClick={customiseHome}
+          className="absolute bottom-1 right-2 z-10 text-muted-foreground opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100 group-hover/home:opacity-80"
+        >
+          <PencilRuler />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+function CustomHome({ editing }: { editing: boolean }) {
+  const layout = useHomeLayoutStore((s) => s.layout);
+  const activityPref = useSettingsStore((s) => s.activityFeed);
+  const activityOn = useFlag('activity');
+  const showActivity = !editing && activityOn && activityFeedVisible(activityPref, layout);
+  const scroller = useRef<HTMLDivElement>(null);
+  return (
+    <>
+      <HomeCanvas scroller={scroller} className={showActivity ? 'h-[calc(100%-2.25rem)]' : 'h-full'} />
+      {showActivity && <ActivityDock scroller={scroller} />}
+    </>
+  );
+}
+
+function SimpleHome() {
   const { tiles, top, links, ready } = useHomeLinks();
   const layout = useHomeLayoutStore((s) => s.layout);
   const showGreeting = useSettingsStore((s) => s.showGreeting);
@@ -41,9 +93,7 @@ export function HomeView() {
   const nothing = !hasMain;
 
   return (
-    // The frame holds the page (which scrolls on its own) and, over it, the Activity handle and sheet — which are not part of what scrolls.
-    // `overflow-clip`: the sheet waits just below the bottom edge, and a clip (unlike `hidden`) can never be scrolled by a stray focus().
-    <div className="relative h-full overflow-clip">
+    <>
       <div
         ref={scroller}
         // overflow-x-hidden: the search bar effect's canvas reaches a little past the box (its glow), which on a narrow window is wider than the page.
@@ -111,6 +161,6 @@ export function HomeView() {
         )}
       </div>
       {showActivity && <ActivityDock scroller={scroller} />}
-    </div>
+    </>
   );
 }

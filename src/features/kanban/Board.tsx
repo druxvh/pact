@@ -36,10 +36,12 @@ export function Board({ boardId, tasks, members, dragDisabled, onOpen, onDelete 
   // and the store is written exactly once on drop.
   const [items, setItems] = useState<Grouped>(grouped);
   const latest = useRef<Grouped>(grouped);
-  const snapshot = useRef<Grouped>(grouped);
   const dragging = useRef(false);
+  /** What the store holds, whatever is being dragged (another tab may have changed it meanwhile). */
+  const stored = useRef<Grouped>(grouped);
 
   useEffect(() => {
+    stored.current = grouped;
     if (dragging.current) return;
     latest.current = grouped;
     setItems(grouped);
@@ -49,7 +51,6 @@ export function Board({ boardId, tasks, members, dragDisabled, onOpen, onDelete 
     <DragDropProvider
       onDragStart={() => {
         dragging.current = true;
-        snapshot.current = latest.current;
       }}
       onDragOver={(event) => {
         if (event.operation.source?.type !== 'item') return;
@@ -59,8 +60,8 @@ export function Board({ boardId, tasks, members, dragDisabled, onOpen, onDelete 
       onDragEnd={(event) => {
         dragging.current = false;
         if (event.canceled) {
-          latest.current = snapshot.current;
-          setItems(snapshot.current);
+          latest.current = stored.current;
+          setItems(stored.current);
           return;
         }
         const source = event.operation.source;

@@ -40,7 +40,7 @@ export function classify(status: number, body: { code?: unknown; message?: unkno
 }
 
 export type Transport = {
-  /** Has the client module been loaded? (A closing page can only send when it has.) */
+  /** Can a request start in this very turn? (The client module is loaded and nothing has to be asked first: a closing page can't wait.) */
   ready(): boolean;
   /** Load it ahead of time, so `ready()` is true by the time the page closes. */
   warm(): Promise<void>;
@@ -79,7 +79,8 @@ export function createTransport(deps: TransportDeps): Transport {
   };
 
   return {
-    ready: () => config !== null,
+    // (a stored sign-in whose token has run out has to be refreshed first: a closing page keeps its events for the next one instead)
+    ready: () => config !== null && (deps.read() === null || readStoredToken(deps.read, deps.now()) !== null),
     warm,
     async send(events) {
       try {
@@ -87,8 +88,9 @@ export function createTransport(deps: TransportDeps): Transport {
         const cfg = config;
         if (!cfg) return 'unavailable';
         // A signed-in person: the token stored with the session if it is still good; if it isn't, ask the client (it refreshes it).
+        // Nobody signed in: nothing to ask — the request starts at once, which is what lets a closing tab deliver.
         let token = readStoredToken(deps.read, deps.now());
-        if (!token) {
+        if (!token && deps.read() !== null) {
           let timer: ReturnType<typeof setTimeout> | undefined;
           try {
             const session = await Promise.race([cfg.getSession(), new Promise<null>((resolve) => (timer = setTimeout(() => resolve(null), 2500)))]);

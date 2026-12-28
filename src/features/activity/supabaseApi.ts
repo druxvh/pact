@@ -25,6 +25,7 @@ import {
   contextForDb,
   isId,
   isRef,
+  isTransient,
   MESSAGE_COLUMNS,
   NOTE_COLUMNS,
   parseCommentRow,
@@ -72,7 +73,7 @@ export function toActivityError(e: NonNullable<DbError>): ActivityError {
     return new ActivityError('not_allowed', message);
   // A check, not-null, foreign-key or malformed-value violation: what was sent isn't something the database will hold.
   if (/^(23|22)/.test(code)) return new ActivityError('invalid', message);
-  if (isNetwork(e)) return new ActivityError('network', message);
+  if (isNetwork(e) || isTransient(e)) return new ActivityError('network', message);
   return new ActivityError('unavailable', message);
 }
 

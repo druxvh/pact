@@ -1,0 +1,88 @@
+/* Paper has its own colour, a little dimmer in dark mode so that a board of notes doesn't glare; the ink on it is dark in both (8:1 or better). */
+.sticky-paper {
+  --ink: oklch(0.24 0.03 80);
+  --ink-soft: oklch(0.24 0.03 80 / 0.72);
+  --under: color-mix(in oklab, var(--paper), oklch(0.3 0.05 80) 24%);
+  --fold: 16px;
+  color: var(--ink);
+  caret-color: var(--ink);
+}
+.sticky-paper ::selection {
+  background: oklch(0.24 0.03 80 / 0.2);
+  color: var(--ink);
+}
+.sticky-yellow { --paper: oklch(0.925 0.115 98); }
+.sticky-orange { --paper: oklch(0.875 0.095 68); }
+.sticky-pink { --paper: oklch(0.875 0.075 5); }
+.sticky-lilac { --paper: oklch(0.87 0.065 305); }
+.sticky-blue { --paper: oklch(0.89 0.06 232); }
+.sticky-green { --paper: oklch(0.905 0.09 142); }
+.sticky-white { --paper: oklch(0.975 0.008 90); }
+.dark .sticky-yellow { --paper: oklch(0.88 0.115 97); }
+.dark .sticky-orange { --paper: oklch(0.8 0.1 66); }
+.dark .sticky-pink { --paper: oklch(0.795 0.085 5); }
+.dark .sticky-lilac { --paper: oklch(0.785 0.075 305); }
+.dark .sticky-blue { --paper: oklch(0.8 0.07 232); }
+.dark .sticky-green { --paper: oklch(0.815 0.095 142); }
+.dark .sticky-white { --paper: oklch(0.89 0.01 90); }
+
+/* "Match the style": the accent's tint over the card, the style's own ink. Two classes, to win over both themes' paper. */
+.sticky-paper.sticky-theme {
+  --paper: color-mix(in oklab, var(--card), var(--brand) 13%);
+  --under: color-mix(in oklab, var(--card), var(--brand) 38%);
+  --ink: var(--card-foreground);
+  --ink-soft: var(--muted-foreground);
+}
+.sticky-paper.sticky-theme ::selection {
+  background: color-mix(in oklab, var(--brand) 30%, transparent);
+}
+
+/* No sheet (glass, or nothing): the words are on the page, in its ink. */
+.sticky-paper.sticky-loose {
+  --ink: var(--card-foreground);
+  caret-color: auto;
+}
+.sticky-paper.sticky-loose ::selection {
+  background: color-mix(in oklab, var(--brand) 30%, transparent);
+}
+
+/* The sheet: lit from above, its lower right corner lifting off. The corner is cut out of it and the flap drawn over the cut. */
+.sticky-sheet {
+  background: linear-gradient(172deg, color-mix(in oklab, var(--paper), white 14%), var(--paper) 42%, color-mix(in oklab, var(--paper), black 2.5%));
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--fold)), calc(100% - var(--fold)) 100%, 0 100%);
+}
+.sticky-theme .sticky-sheet {
+  background: var(--paper);
+}
+.sticky-flap {
+  width: var(--fold);
+  height: var(--fold);
+  background: linear-gradient(135deg, color-mix(in oklab, var(--under), white 22%), var(--under) 48%);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  border-top-left-radius: 3px;
+}
+/* The next sheet of the pad, seen where the corner is peeled back. */
+.sticky-next {
+  background: var(--paper);
+  opacity: 0;
+}
+.sticky-sheet,
+.sticky-flap,
+.sticky-next {
+  transition:
+    clip-path 0.28s var(--ease-out-expo),
+    width 0.28s var(--ease-out-expo),
+    height 0.28s var(--ease-out-expo),
+    opacity 0.2s;
+}
+.sticky-shadow {
+  filter: drop-shadow(0 1px 1px oklch(0 0 0 / 0.14)) drop-shadow(0 6px 9px oklch(0 0 0 / 0.13));
+}
+.sticky-paper:has(.sticky-peel:hover),
+.sticky-paper:has(.sticky-peel:focus-visible) {
+  --fold: 30px;
+}
+.sticky-paper:has(.sticky-peel:hover) .sticky-next,
+.sticky-paper:has(.sticky-peel:focus-visible) .sticky-next {
+  opacity: 1;
+}

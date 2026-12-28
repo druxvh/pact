@@ -115,6 +115,9 @@ function icon(name: keyof typeof ICONS): SVGSVGElement {
   return prototype.cloneNode(true) as SVGSVGElement;
 }
 
+/** Animations started from script are not covered by the CSS media query. */
+const reducedMotion = (): boolean => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
 function hueOf(name: string): number {
@@ -278,6 +281,9 @@ export class VibePartyOverlay {
     if (changed) {
       this.shareDismissed = false;
       this.rosterOpen = false;
+      // these were about the party we were in
+      this.clearNotice('invite');
+      this.clearNotice('mismatch');
     }
     this.renderShare();
     if (!joined) {
@@ -870,8 +876,8 @@ export class VibePartyOverlay {
       if (error) {
         this.queueInput.setAttribute('aria-invalid', 'true');
         this.queueError.textContent = error;
-      } else {
-        this.queueInput.value = '';
+      } else if (this.queueInput.value.trim() === value) {
+        this.queueInput.value = ''; // (looking the title up takes a while: the next link may be in the box already)
       }
     };
     this.queueInput.addEventListener('keydown', (e) => {
@@ -1097,7 +1103,7 @@ export class VibePartyOverlay {
   }
 
   private scrollToEnd(instant: boolean): void {
-    this.log.scrollTo({ top: this.log.scrollHeight, behavior: instant ? 'instant' : 'smooth' });
+    this.log.scrollTo({ top: this.log.scrollHeight, behavior: instant || reducedMotion() ? 'instant' : 'smooth' });
     this.jumpPill.hidden = true;
   }
 
@@ -1152,6 +1158,7 @@ export class VibePartyOverlay {
       this.queueList.querySelector<HTMLElement>(`[data-id="${CSS.escape(focused.id)}"] [data-action="${focused.action}"]`)?.focus({ preventScroll: true });
     }
 
+    if (reducedMotion()) return;
     for (const li of this.queueList.querySelectorAll<HTMLElement>('[data-id]')) {
       const id = li.dataset.id ?? '';
       const was = before.get(id);

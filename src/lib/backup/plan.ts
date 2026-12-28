@@ -245,7 +245,11 @@ export function planImport(
         areas.push({ ...base, action: 'skip', lines: ['From an older version of pact, which can’t be merged — choose Replace to restore it.'] });
         continue;
       }
-      if (!localState || localEnv?.version !== spec.version) {
+      if (localState && localEnv?.version !== spec.version) {
+        areas.push({ ...base, action: 'keep', lines: [`What’s here was saved by another version of pact, which can’t be merged — yours stays as it is.`] });
+        continue;
+      }
+      if (!localState) {
         writes[spec.key] = envelope(area.state, spec.version);
         areas.push({ ...base, action: 'replace', lines: ['Nothing here yet — the backup’s data is added as it is.'] });
         if (spec.id === 'notes')

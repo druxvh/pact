@@ -33,7 +33,7 @@ export function StageButton({ label, shortcut, pressed, active, changed, text, c
         data-active={active || undefined}
         className={cn(
           'relative inline-flex h-9 min-w-9 select-none items-center justify-center gap-1.5 rounded-md bg-black/50 px-2 text-[13px] font-medium text-white backdrop-blur-sm',
-          'outline-none transition-[background-color,transform,opacity] duration-150 ease-out-quart hover:bg-black/70 active:scale-95',
+          'outline-none transition-[background-color,scale,opacity] duration-150 ease-out-quart hover:bg-black/70 active:scale-95',
           'focus-visible:ring-2 focus-visible:ring-white disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-[18px] [&_svg]:shrink-0',
           'aria-pressed:bg-brand aria-pressed:text-brand-foreground aria-pressed:hover:brightness-110 data-[active]:bg-brand data-[active]:text-brand-foreground data-[active]:hover:brightness-110 data-[popup-open]:bg-black/75',
           className,

@@ -110,7 +110,7 @@ export function useSheet({ extent, motionOff }: { extent: () => number; motionOf
   const drag = useMemo<SheetDrag>(
     () => ({
       begin(from, y, t) {
-        if (motionOffRef.current) return;
+        if (motionOffRef.current || held.current?.engaged) return; // (a second finger while one is already pulling: the sheet is taken)
         const height = extentRef.current();
         if (!(height > 0)) return;
         // picked up where it is (in flight, it may be neither closed nor open)

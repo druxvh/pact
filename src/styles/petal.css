@@ -356,7 +356,7 @@ html[data-style='petal'] input[type='checkbox']:not(.sr-only):checked::before {
 @media (prefers-reduced-motion: no-preference) {
   /* the buttery part: only when motion is welcome */
   html[data-style='petal']:not([data-motion='reduced']) [role='switch'] > span {
-    transition-property: transform, width;
+    transition-property: translate, width;
     transition-duration: 320ms, 200ms;
     transition-timing-function: var(--ease-spring), var(--ease-out-quart);
   }
@@ -364,7 +364,7 @@ html[data-style='petal'] input[type='checkbox']:not(.sr-only):checked::before {
     width: 1.15rem;
   }
   html[data-style='petal']:not([data-motion='reduced']) [role='switch'][data-checked]:active:not([data-disabled]) > span {
-    transform: translateX(0.85rem);
+    translate: 0.85rem 0; /* wider by 0.15rem, so it starts that much sooner and stays in the track */
   }
   html[data-style='petal']:not([data-motion='reduced']) input[type='checkbox']:not(.sr-only) {
     transition:

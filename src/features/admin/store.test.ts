@@ -175,3 +175,37 @@ describe('does this account have the dashboard?', () => {
     expect(useAdminStore.getState().status).not.toBe('yes');
   });
 });
+
+describe('another account signs in without a sign-out in between (from another tab)', () => {
+  it('while the first answer is on its way: the second account is asked about too, not left “checking” for ever', async () => {
+    let first = (_: boolean) => {};
+    const answers = [
+      new Promise<boolean>((r) => {
+        first = r;
+      }),
+      Promise.resolve(true),
+    ];
+    const api = fakeApi(() => answers.shift() as Promise<boolean>);
+    setAdminApiForTesting(api);
+    watchAdminStatus();
+    signIn('u1');
+    await vi.waitFor(() => expect(api.isAdmin).toHaveBeenCalledTimes(1));
+    signIn('u2');
+    first(false);
+    await vi.waitFor(() => expect(useAdminStore.getState().status).toBe('yes'));
+    expect(JSON.parse(localStorage.getItem(ADMIN_CACHE_KEY) ?? '{}')).toMatchObject({ uid: 'u2', admin: true });
+    stopWatchingAdminStatus();
+  });
+
+  it('with no connection to ask about the second one, it does not inherit the first one’s “yes”', async () => {
+    const answers = [Promise.resolve(true)];
+    setAdminApiForTesting(fakeApi(() => answers.shift() ?? Promise.reject(new AdminError('network'))));
+    watchAdminStatus();
+    signIn('u1');
+    await vi.waitFor(() => expect(useAdminStore.getState().status).toBe('yes'));
+    signIn('u2');
+    await vi.waitFor(() => expect(useAdminStore.getState().failed).toBe(true));
+    expect(selectIsAdmin(useAdminStore.getState())).toBe(false);
+    stopWatchingAdminStatus();
+  });
+});

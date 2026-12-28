@@ -16,7 +16,7 @@ import { haltNotesSync } from '@/features/notes/sync/engine';
 import type { Local } from '@/features/notes/sync/model';
 import { BOOT_KEY } from '@/lib/appearance/apply';
 import { IMAGE_ASSET_ID } from '@/lib/appearance/wallpaper';
-import { deleteAsset, putAsset } from '@/lib/assets';
+import { deleteAsset, getAsset, putAsset } from '@/lib/assets';
 import type { Plan } from '@/lib/backup/plan';
 import { createSnapshot } from '@/lib/backup/snapshots';
 import { freezePersistence } from '@/lib/persist';
@@ -31,7 +31,9 @@ export async function applyPlan(plan: Plan, opts: { snapshotLabel: string; reloa
     return { ok: false, error: 'Couldn’t save a safety copy of your current data first, so nothing was changed.' };
   }
 
+  let picture: Blob | undefined; // what is there now, in case the rest can't be written
   try {
+    if (plan.wallpaper.action !== 'keep') picture = await getAsset(IMAGE_ASSET_ID);
     if (plan.wallpaper.action === 'set') await putAsset(IMAGE_ASSET_ID, plan.wallpaper.media.blob);
     else if (plan.wallpaper.action === 'remove') await deleteAsset(IMAGE_ASSET_ID);
   } catch {
@@ -56,6 +58,7 @@ export async function applyPlan(plan: Plan, opts: { snapshotLabel: string; reloa
         /* nothing more can be done */
       }
     }
+    if (plan.wallpaper.action !== 'keep') await (picture ? putAsset(IMAGE_ASSET_ID, picture) : deleteAsset(IMAGE_ASSET_ID)).catch(() => {});
     opts.reload?.();
     return { ok: false, error: 'There wasn’t enough room in this browser’s storage, so nothing was changed.' };
   }

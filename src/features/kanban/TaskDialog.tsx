@@ -93,6 +93,11 @@ export function TaskDialog({ target, members, onClose, onDelete }: Props) {
       columnId: column,
     };
     if (target.kind === 'edit') {
+      if (!task) {
+        // deleted in another tab while it was open here: what was typed stays on screen instead of being thrown away with a "Task updated"
+        setError('This task was deleted in another tab, so it can’t be saved. Copy what you need, then close.');
+        return;
+      }
       updateTask(target.id, { title: t, ...draft });
       notify.success('Task updated');
     } else {

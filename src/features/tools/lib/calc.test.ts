@@ -156,4 +156,29 @@ describe('formatting', () => {
     expect(formatResult(1e20)).toMatch(/e/);
     expect(plainResult(Number.NaN)).toBe('');
   });
+
+  it('a difference of near numbers has no float dust', () => {
+    const value = (x: string) => {
+      const r = evaluate(x);
+      return r.ok ? r.value : r;
+    };
+    expect(value('9.3-8.7')).toBe(0.6);
+    expect(value('100.1-100')).toBe(0.1);
+    expect(value('0.1+0.2-0.3')).toBe(0);
+    expect(value('1e20+1')).toBe(1e20);
+    expect(value('1e-20+1e-21')).toBeCloseTo(1.1e-20, 30);
+    expect(value('9007199254740991-1')).toBe(9007199254740990);
+  });
+
+  it('reads thousands separators, but leaves a function its arguments', () => {
+    const value = (x: string) => {
+      const r = evaluate(x);
+      return r.ok ? r.value : r.error;
+    };
+    expect(value('1,000 + 5')).toBe(1005);
+    expect(value('1,234,567.5 * 2')).toBe(2469135);
+    expect(value('max(1,200)')).toBe(200);
+    expect(evaluate('1,00').ok).toBe(false);
+    expect(evaluate('1,0000').ok).toBe(false);
+  });
 });

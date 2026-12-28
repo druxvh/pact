@@ -6,8 +6,9 @@ import { getCommunityApi, useCommunityStore } from './useCommunityStore';
 export function TypingLine({ channelId }: { channelId: string }) {
   const map = useCommunityStore((s) => s.typing[channelId]);
   const profiles = useCommunityStore((s) => s.profiles);
-  const now = useNow(!!map && Object.keys(map).length > 0);
-  const ids = activeTypers(map, getCommunityApi().me, now);
+  const me = getCommunityApi().me;
+  const now = useNow(activeTypers(map, me, Date.now()).length > 0); // (entries stay in the map after they expire: the clock must not)
+  const ids = activeTypers(map, me, now);
   const label = typingLabel(ids.map((id) => displayName(profiles[id])));
   return (
     <div className="h-5 px-5 text-xs text-muted-foreground">

@@ -1,0 +1,23 @@
+/* The custom Home: the grid's dots, and items gliding to their new place while something is dragged past them. */
+.home-canvas-dots,
+.home-canvas-grid {
+  background-image: radial-gradient(circle at center, color-mix(in oklch, var(--foreground) 22%, transparent) 1px, transparent 1.4px);
+  background-size: var(--cell-w) var(--cell-h);
+  background-position: calc(var(--cell-w) / -2) calc(var(--cell-h) / -2);
+}
+.home-canvas-dots {
+  background-image: radial-gradient(circle at center, color-mix(in oklch, var(--foreground) 12%, transparent) 1px, transparent 1.4px);
+}
+.home-canvas-settle {
+  transition:
+    left 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    top 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+html[data-motion='reduced'] .home-canvas-settle {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-canvas-settle {
+    transition: none;
+  }
+}

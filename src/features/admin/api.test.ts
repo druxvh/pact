@@ -76,3 +76,21 @@ describe('the API over RPC', () => {
     await expect(api.overview(30)).rejects.toMatchObject({ code: 'not_admin' });
   });
 });
+
+describe('a server that is having trouble', () => {
+  // supabase-js puts the HTTP status beside the error, not in it
+  const down = (status: number, error: { code?: string; message?: string }) =>
+    createAdminApi(() => ({ rpc: async () => ({ data: null, error, status }) }) as unknown as RpcClient);
+
+  it('is not a “no”: an owner is not turned away (and the “no” remembered for an hour) because of a 503, a timeout or an expired token', async () => {
+    await expect(down(503, { message: 'upstream connect error' }).isAdmin()).rejects.toMatchObject({ code: 'network' });
+    await expect(down(500, { code: '57014', message: 'canceling statement due to statement timeout' }).isAdmin()).rejects.toMatchObject({ code: 'network' });
+    await expect(down(429, { message: 'Too many requests' }).isAdmin()).rejects.toMatchObject({ code: 'network' });
+    await expect(down(401, { code: 'PGRST301', message: 'JWT expired' }).isAdmin()).rejects.toMatchObject({ code: 'not_signed_in' });
+  });
+
+  it('is not “the SQL isn’t set up” either', async () => {
+    await expect(down(503, { message: '<html>Service Unavailable</html>' }).overview(30)).rejects.toMatchObject({ code: 'network' });
+    await expect(down(404, { code: 'PGRST202', message: 'Could not find the function' }).overview(30)).rejects.toMatchObject({ code: 'unavailable' });
+  });
+});

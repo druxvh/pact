@@ -43,6 +43,10 @@ const explain = (err: unknown): string =>
       ? 'Couldn’t reach the server. Check your connection and try again.'
       : 'Sharing isn’t available on this server yet.';
 
+/** Moves whenever the person changes who may see it, so an answer about the setting before that is recognised as old (sync.ts). */
+let shareChoice = 0;
+export const currentShareChoice = (): number => shareChoice;
+
 export const useNowPlayingPrefs = create<PrefsState>()(
   persist(
     (set) => ({
@@ -80,8 +84,10 @@ export const useNowPlayingPrefs = create<PrefsState>()(
       },
 
       async setShare(v) {
+        shareChoice++;
         try {
           await requireNowPlayingApi().setVisibility(v); // the account decides; "off" also deletes the row there
+          shareChoice++;
           set({ share: v, note: null, ...(v === 'off' ? { paused: false } : null) });
           if (v !== 'off') track('nowplaying_shared', { audience: v });
         } catch (err) {

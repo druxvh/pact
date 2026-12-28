@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   createSnapshot: vi.fn(),
   putAsset: vi.fn(),
+  getAsset: vi.fn(),
   deleteAsset: vi.fn(),
   haltNotesSync: vi.fn(),
   order: [] as string[],
 }));
 vi.mock('@/lib/backup/snapshots', () => ({ createSnapshot: mocks.createSnapshot }));
-vi.mock('@/lib/assets', () => ({ putAsset: mocks.putAsset, deleteAsset: mocks.deleteAsset }));
+vi.mock('@/lib/assets', () => ({ putAsset: mocks.putAsset, getAsset: mocks.getAsset, deleteAsset: mocks.deleteAsset }));
 vi.mock('@/features/notes/sync/engine', () => ({ haltNotesSync: mocks.haltNotesSync }));
 
 import { SYNC_STATE_KEY } from '@/features/notes/sync/model';
@@ -37,6 +38,7 @@ describe('applyPlan', () => {
       return {};
     });
     mocks.putAsset.mockReset().mockResolvedValue(undefined);
+    mocks.getAsset.mockReset().mockResolvedValue(undefined);
     mocks.deleteAsset.mockReset().mockResolvedValue(undefined);
     mocks.haltNotesSync.mockReset().mockImplementation(() => mocks.order.push('halt'));
     mocks.order.length = 0;
@@ -96,6 +98,28 @@ describe('applyPlan', () => {
     mocks.putAsset.mockResolvedValue(undefined);
     expect((await applyPlan(plan({ wallpaper: { action: 'set', media } }), { snapshotLabel: 'x', reload })).ok).toBe(true);
     expect(mocks.putAsset).toHaveBeenLastCalledWith('wallpaper-image', media.blob);
+  });
+
+  it('a failure part-way puts the wallpaper picture back too ("nothing was changed")', async () => {
+    const mine = new Blob([new Uint8Array([7])], { type: 'image/webp' });
+    const theirs = { blob: new Blob([new Uint8Array([1])], { type: 'image/webp' }), name: 'w' };
+    const real = window.localStorage;
+    const full = {
+      getItem: (k: string) => real.getItem(k),
+      removeItem: (k: string) => real.removeItem(k),
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+    };
+    mocks.getAsset.mockResolvedValue(mine);
+    vi.stubGlobal('localStorage', full);
+    await applyPlan(plan({ wallpaper: { action: 'set', media: theirs } }), { snapshotLabel: 'x', reload });
+    expect(mocks.putAsset).toHaveBeenLastCalledWith('wallpaper-image', mine);
+
+    mocks.getAsset.mockResolvedValue(undefined); // there was none
+    await applyPlan(plan({ wallpaper: { action: 'set', media: theirs } }), { snapshotLabel: 'x', reload });
+    vi.unstubAllGlobals();
+    expect(mocks.deleteAsset).toHaveBeenLastCalledWith('wallpaper-image');
   });
 
   it('removes the stored picture when the plan says so', async () => {

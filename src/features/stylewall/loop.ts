@@ -45,10 +45,12 @@ export const activeCount = (): number => subs.size;
 
 /**
  * The time step for a frame. A hidden or throttled tab can hand us a gap of seconds; simulating it would make everything hop, so a long
- * gap just resumes at one normal frame, and ordinary slow frames are capped at 100 ms.
+ * gap just resumes at one normal frame, and ordinary slow frames are capped at 100 ms. A scene that runs slower than that on purpose
+ * (`fps`: the Day Grid's 4) has longer normal frames, and its gaps are measured against those.
  */
-export function frameDt(now: number, last: number): number {
-  if (!last) return 1 / 30;
+export function frameDt(now: number, last: number, fps = 30): number {
+  const frame = Math.max(1 / 30, fps < 10 ? 1 / fps : 0);
+  if (!last) return frame;
   const gap = (now - last) / 1000;
-  return gap > 0.25 ? 1 / 30 : Math.min(0.1, Math.max(0, gap));
+  return gap > Math.max(0.25, frame * 2) ? frame : Math.min(Math.max(0.1, frame * 1.5), Math.max(0, gap));
 }

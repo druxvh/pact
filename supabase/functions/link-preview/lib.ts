@@ -107,7 +107,7 @@ export function decodeEntities(s: string): string {
   return s
     .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => safeCodePoint(Number.parseInt(n, 16)))
     .replace(/&#(\d+);/g, (_, n: string) => safeCodePoint(Number(n)))
-    .replace(/&([a-z]+);/gi, (m, n: string) => ENTITIES[n.toLowerCase()] ?? m);
+    .replace(/&([a-z]+);/gi, (m, n: string) => (Object.hasOwn(ENTITIES, n.toLowerCase()) ? (ENTITIES[n.toLowerCase()] as string) : m));
 }
 const safeCodePoint = (n: number) => (n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '');
 
@@ -127,7 +127,8 @@ export function metaTags(html: string): Map<string, string> {
 
 const clip = (s: string | undefined | null, n: number) => {
   const t = (s ?? '').replace(/\s+/g, ' ').trim();
-  return t ? (t.length > n ? `${t.slice(0, n - 1).trimEnd()}…` : t) : null;
+  // (never half an emoji: the database refuses a lone surrogate, so the answer would not be cached)
+  return t ? (t.length > n ? `${t.slice(0, n - 1).replace(/[\ud800-\udbff]$/, '').trimEnd()}…` : t) : null;
 };
 
 export type PageInfo = { title: string | null; description: string | null; site: string | null; image: string | null };
@@ -155,6 +156,55 @@ export function parsePage(html: string, pageUrl: string): PageInfo {
     site: clip(m.get('og:site_name'), 60) ?? clip(new URL(pageUrl).hostname.replace(/^www\./, ''), 60),
     image,
   };
+}
+
+/** Which encoding the page is written in: what the HTTP header says, else its `<meta charset>` (looked for in the first bytes), else UTF-8. */
+export function decodePage(bytes: Uint8Array, contentType: string | null): string {
+  const head = new TextDecoder('latin1').decode(bytes.subarray(0, 2048));
+  const charset =
+    /charset\s*=\s*["']?([\w.:-]{1,40})/i.exec(contentType ?? '')?.[1] ?? /<meta\b[^>]{0,300}?charset\s*=\s*["']?\s*([\w.:-]{1,40})/i.exec(head)?.[1] ?? 'utf-8';
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes); // a name nobody knows
+  }
+}
+
+/**
+ * Read up to `limit` bytes of an answer. With `partial`, one that is longer, or that breaks off (the time limit, a dropped connection), gives what
+ * arrived — a page's <head> comes first; without it (a picture) it is null. Never throws.
+ */
+export async function readLimited(res: Response, limit: number, partial: boolean): Promise<Uint8Array | null> {
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  let whole = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        whole = true;
+        break;
+      }
+      if (total + value.length > limit) {
+        void reader.cancel().catch(() => {});
+        break;
+      }
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch {
+    /* broke off: as below */
+  }
+  if (!whole && (!partial || total === 0)) return null;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.length;
+  }
+  return out;
 }
 
 /** Same page, same key: drops the fragment and lower-cases the host. */

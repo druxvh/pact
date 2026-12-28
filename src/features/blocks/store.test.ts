@@ -259,3 +259,39 @@ describe('another account', () => {
     expect(store.getState().entries).toEqual({});
   });
 });
+
+describe('answers that come late', () => {
+  it('a list asked for before a change was confirmed does not undo it', async () => {
+    server.seed(ME, MAYA, 'mute', 'Maya');
+    let answer = () => {};
+    calls.list.mockImplementationOnce(async () => {
+      const before = [...(server.lists.get(ME)?.values() ?? [])];
+      await new Promise<void>((r) => {
+        answer = r;
+      });
+      return before;
+    });
+    const loading = store.getState().load();
+    await store.getState().set(ALEX, 'block', 'Alex');
+    await store.getState().clear(MAYA);
+    answer();
+    await loading;
+    expect(kindOf(ALEX)).toBe('blocked');
+    expect([...store.getState().hidden]).toEqual([ALEX]);
+  });
+
+  it('a change still waiting its turn when the account changes is never sent (it would land on the next account’s list)', async () => {
+    const g = gated(api);
+    const gatedStore = createBlocksStore(() => g.wrapped);
+    const first = gatedStore.getState().set(ALEX, 'mute', 'Alex');
+    const second = gatedStore.getState().set(ALEX, 'block', 'Alex');
+    await Promise.resolve();
+    await Promise.resolve();
+    gatedStore.getState().reset();
+    g.release();
+    await first;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(g.pending()).toBe(0);
+    await second;
+  });
+});

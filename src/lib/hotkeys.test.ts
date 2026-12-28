@@ -163,3 +163,23 @@ describe('useHotkeys', () => {
     expect(n).not.toHaveBeenCalled();
   });
 });
+
+function OneKey({ handler }: { handler: () => void }) {
+  useHotkeys([{ keys: 'n', handler }]);
+  return null;
+}
+
+describe('Chrome’s autofill', () => {
+  it('sends a "keydown" with no key: not a shortcut, and not an error', async () => {
+    const errors: unknown[] = [];
+    const onError = (e: ErrorEvent) => void errors.push(e.error);
+    window.addEventListener('error', onError);
+    const handler = vi.fn();
+    const m = await mount(createElement(OneKey, { handler }));
+    await run(() => void document.body.dispatchEvent(new Event('keydown', { bubbles: true })));
+    await m.unmount();
+    window.removeEventListener('error', onError);
+    expect(errors).toEqual([]);
+    expect(handler).not.toHaveBeenCalled();
+  });
+});

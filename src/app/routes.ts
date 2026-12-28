@@ -60,6 +60,7 @@ export const SHORTCUTS: readonly ShortcutDef[] = [
   ...SECTIONS.map((s): ShortcutDef => ({ keys: ['G', s.hotkey.toUpperCase()], label: `Go to ${s.label}`, group: 'Navigate' })),
   { keys: ['N'], label: 'New note / task / chat (current page)', group: 'Context' },
   { keys: ['A'], label: 'Open or close Activity (Home)', group: 'Context' },
+  { keys: ['E'], label: 'Customise Home: move, resize and add widgets', group: 'Context' },
   { keys: ['Space'], label: 'Start / pause timer (Focus)', group: 'Context' },
   { keys: ['R'], label: 'Reset timer (Focus)', group: 'Context' },
   { keys: ['J'], label: 'Next story (Discover)', group: 'Context' },

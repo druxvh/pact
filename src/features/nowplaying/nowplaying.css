@@ -52,6 +52,15 @@
     var(--np-disc);
 }
 
+/* As large as a record (NowPlayingCanvas), Grind's plate would be a blank square of the accent: there it is an ink square with a square label. */
+html[data-style='grind'] .np-vinyl.np-record[data-detail] > .np-disc {
+  background:
+    linear-gradient(var(--np-disc) 0 0) center / 6% 6% no-repeat,
+    linear-gradient(var(--brand) 0 0) center / 34% 34% no-repeat,
+    var(--np-disc);
+  border-color: var(--foreground);
+}
+
 /* the halo: a disc of the accent behind the record that grows past it and fades, so what shows is a soft ring breathing outward */
 .np-vinyl::before {
   content: '';

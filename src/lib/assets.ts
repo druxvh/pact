@@ -62,6 +62,9 @@ export const getAsset = (id: string) => run<Blob | undefined>('readonly', (s) =>
 export const hasAsset = (id: string) => run<IDBValidKey | undefined>('readonly', (s) => s.getKey(id)).then((key) => key !== undefined);
 export const deleteAsset = (id: string) => run('readwrite', (s) => s.delete(id)).then(() => undefined);
 export const deleteAssets = (ids: readonly string[]) => writeAll([], ids);
+/** Pictures that belong to widgets on the custom Home (features/home/canvas/data.ts). They are the person's; the wallpaper, the other thing in here, is the browser's. */
+export const WIDGET_ASSETS = 'widget-';
+export const clearWidgetAssets = () => run('readwrite', (s) => s.delete(IDBKeyRange.bound(WIDGET_ASSETS, `${WIDGET_ASSETS}\uffff`))).then(() => undefined);
 export const clearAssets = () => run('readwrite', (s) => s.clear()).then(() => undefined);
 
 /** Did a write fail because the browser has no room left? (The name differs a little between browsers; Safari and old Chrome use code 22.) */

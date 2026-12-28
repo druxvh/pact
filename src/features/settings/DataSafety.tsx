@@ -29,6 +29,8 @@ function SnapshotItem({ meta, onChanged, onRestore }: { meta: SnapshotMeta; onCh
       const file = await snapshotFile(meta.id);
       if (!file) notify.error('Couldn’t find that snapshot');
       else downloadText(file.name, file.text);
+    } catch {
+      notify.error('Couldn’t read that snapshot');
     } finally {
       setBusy(false);
     }

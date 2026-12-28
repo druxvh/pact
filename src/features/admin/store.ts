@@ -117,9 +117,10 @@ export function watchAdminStatus(): void {
   const sync = (status: string, uid: string | null) => {
     const id = status === 'signedIn' ? uid : null;
     if (id === current) return;
+    // (also when one account follows another directly: its answer, or a check still under way, says nothing about the next one)
+    if (current !== null || !id) useAdminStore.getState().reset();
     current = id;
     if (id) void useAdminStore.getState().check();
-    else useAdminStore.getState().reset();
   };
   const off = useAuthStore.subscribe((s) => sync(s.status, s.user?.id ?? null));
   unwatch = off;

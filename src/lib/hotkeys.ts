@@ -99,6 +99,7 @@ function clearPending(): void {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
+  if (!e.key) return; // Chrome's autofill sends a "keydown" that isn't a key press and has no `key`
   if (isImeEvent(e) || e.repeat) return;
   if (MODIFIER_KEYS.has(e.key)) return; // not a key of its own
   const typing = isTypingTarget(e.target);

@@ -13,12 +13,12 @@ export function parseTitle(html: string): string | null {
   const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
   if (!m?.[1]) return null;
   const text = m[1]
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&#(\d+);/g, (_, n: string) => String.fromCodePoint(Math.min(Number(n), 0x10ffff)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n: string) => String.fromCodePoint(Math.min(Number.parseInt(n, 16), 0x10ffff)))
+    .replace(/&amp;/g, '&') // last, so an escaped "&amp;lt;" stays the "&lt;" the title says
     .replace(/\s*-\s*YouTube\s*$/i, '')
     .replace(/^\(\d+\)\s*/, '')
     .trim();

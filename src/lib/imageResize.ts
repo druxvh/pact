@@ -213,7 +213,7 @@ function browserAppliesExif(): Promise<boolean> {
   return appliesExif;
 }
 
-const browserEnv: ImageEnv = {
+export const browserEnv: ImageEnv = {
   async decode(file, orientation) {
     let source: ImageBitmap | HTMLImageElement;
     let manual = 1; // an <img> and a modern createImageBitmap both come back upright already
@@ -241,10 +241,11 @@ const browserEnv: ImageEnv = {
     return {
       width: size.width,
       height: size.height,
-      draw(ctx, w) {
-        const s = w / size.width;
+      draw(ctx, w, h) {
+        // each side by its own scale: whole pixels round the two differently, and on a long thin picture one scale left an empty strip
+        const [sx, sy] = [w / size.width, h / size.height];
         const [a, b, c, d, e, f] = orientationMatrix(manual, sw, sh);
-        ctx.setTransform(a * s, b * s, c * s, d * s, e * s, f * s);
+        ctx.setTransform(a * sx, b * sy, c * sx, d * sy, e * sx, f * sy);
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(source, 0, 0);
         ctx.setTransform(1, 0, 0, 1, 0, 0);

@@ -1,0 +1,14 @@
+/* Lift-off: a few units above the pad, on a flame that breathes. */
+.rocket-flying {
+  transform: translateY(-9px);
+}
+.rocket-flame {
+  transform-box: fill-box;
+  transform-origin: top;
+  animation: rocket-flame 0.5s ease-in-out infinite alternate;
+}
+@keyframes rocket-flame {
+  to {
+    transform: scaleY(0.78);
+  }
+}

@@ -116,3 +116,27 @@ describe('note helpers', () => {
     expect(excerpt('x'.repeat(300), 20)).toHaveLength(21);
   });
 });
+
+describe('undo after the notebook is gone', () => {
+  beforeEach(reset);
+  it('puts the note in a notebook that exists, so it can be seen', () => {
+    const other = useNotesStore.getState().createNotebook('Trip');
+    const id = useNotesStore.getState().addNote({ title: 'Tickets' }, other);
+    const note = useNotesStore.getState().deleteNote(id);
+    useNotesStore.getState().deleteNotebook(other);
+    if (note) useNotesStore.getState().restoreNote(note);
+    const s = useNotesStore.getState();
+    expect(s.notes[0]).toMatchObject({ title: 'Tickets', notebookId: DEFAULT_NOTEBOOK_ID });
+    expect(s.activeNotebookId).toBe(DEFAULT_NOTEBOOK_ID);
+  });
+});
+
+describe('the excerpt of a strange note', () => {
+  it('a pasted wall of blank lines or brackets does not freeze the list', () => {
+    const t = performance.now();
+    expect(excerpt(`${'\n'.repeat(100_000)}- after the gap`)).toBe('after the gap');
+    excerpt('['.repeat(100_000));
+    excerpt(`a${'\n'.repeat(100_000)}b`);
+    expect(performance.now() - t).toBeLessThan(2_000); // (it took minutes)
+  });
+});

@@ -4,6 +4,7 @@ import { AUTH_KEY, CAPTURE_KEY, currentTarget, hasStoredAccount, saveCapture, us
 import { useHomeLayoutStore } from '@/features/home/layout';
 import { DEFAULT_BOARD_ID, useKanbanStore } from '@/features/kanban/store';
 import { DEFAULT_NOTEBOOK_ID, useNotesStore } from '@/features/notes/store';
+import { resetStorageFullForTests } from '@/lib/storageFull';
 import { AUTH_STORAGE_KEY } from '@/lib/supabase/client';
 
 const target = { notebookId: null, boardId: null, columnId: 'todo' } as const;
@@ -155,4 +156,25 @@ describe('the popup’s account check', () => {
     localStorage.setItem(AUTH_KEY, '{}');
     expect(hasStoredAccount()).toBe(true);
   });
+});
+
+it('with the device’s storage full, a capture does not throw away edits that are only on screen', async () => {
+  useNotesStore.getState().addNote({ title: 'saved' });
+  const real = window.localStorage;
+  const refuse = {
+    getItem: (k: string) => real.getItem(k),
+    setItem: () => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    },
+    removeItem: (k: string) => real.removeItem(k),
+  };
+  Object.defineProperty(window, 'localStorage', { configurable: true, value: refuse });
+  try {
+    useNotesStore.getState().addNote({ title: 'only on screen' });
+    await saveCapture({ ...target, kind: 'note', account: true, text: 'captured' });
+    expect(useNotesStore.getState().notes.map((n) => n.title)).toEqual(['captured', 'only on screen', 'saved']);
+  } finally {
+    Object.defineProperty(window, 'localStorage', { configurable: true, value: real });
+    resetStorageFullForTests();
+  }
 });

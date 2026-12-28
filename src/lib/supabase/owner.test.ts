@@ -16,6 +16,7 @@ import {
   claimLocalData,
   DECLINED,
   deviceOnlyData,
+  hasDeviceOnlyData,
   isAccountCurrent,
   localOwner,
   OWNER_KEY,
@@ -104,20 +105,29 @@ describe('switching accounts asks before removing what exists only on this devic
     stored('pact-chat', { messages: [{}] });
     stored('pact-notes', { notes: [{}, {}, {}, {}] });
     snapshots.metas = [{ kind: 'auto' }, { kind: 'auto' }, { kind: 'safety' }, { kind: 'manual' }];
-    expect(await deviceOnlyData()).toEqual({ tasks: 3, sessions: 2, messages: 1, snapshots: 2 });
+    expect(await deviceOnlyData()).toEqual({ tasks: 3, sessions: 2, messages: 1, snapshots: 2, widgets: 0, commands: 0, articles: 0 });
+  });
+
+  it('counts what widgets hold, custom commands and saved articles: they exist only here too, and are wiped the same', async () => {
+    stored('pact-widget-data', { data: { habit1: { days: ['2026-12-28'] }, list1: { items: ['milk'] } } });
+    stored('pact-commands', { items: [{}] });
+    stored('pact-discover', { saved: [{}, {}] });
+    const d = await deviceOnlyData();
+    expect(d).toMatchObject({ widgets: 2, commands: 1, articles: 2 });
+    expect(hasDeviceOnlyData({ ...d, commands: 0, articles: 0 })).toBe(true);
   });
 
   it('counts nothing from storage that is missing or damaged', async () => {
     localStorage.setItem('pact-kanban', '{not json');
-    localStorage.setItem('pact-timer', JSON.stringify({ state: { sessions: 'many' } }));
-    expect(await deviceOnlyData()).toEqual({ tasks: 0, sessions: 0, messages: 0, snapshots: 0 });
+    localStorage.setItem('pact-timer', JSON.stringify({ state: { sessions: 7 } }));
+    expect(await deviceOnlyData()).toEqual({ tasks: 0, sessions: 0, messages: 0, snapshots: 0, widgets: 0, commands: 0, articles: 0 });
   });
 
   it('asks, and when the person agrees the previous account’s data is wiped as before', async () => {
     await deviceOfA(() => stored('pact-kanban', { tasks: [{ id: 't1' }, { id: 't2' }] }));
     const confirmWipe = vi.fn(async () => true);
     expect(await claimLocalData('user-b', tabOwner(), confirmWipe)).toBe(false); // the page reloads
-    expect(confirmWipe).toHaveBeenCalledWith({ tasks: 2, sessions: 0, messages: 0, snapshots: 0 });
+    expect(confirmWipe).toHaveBeenCalledWith(expect.objectContaining({ tasks: 2, sessions: 0, messages: 0, snapshots: 0 }));
     expect(localStorage.getItem('pact-kanban')).toBeNull();
     expect(localStorage.getItem('pact-notes')).toBeNull();
     expect(localOwner()).toBe('user-b');

@@ -3,7 +3,7 @@ import type { Usage, UsageEntry } from '@/lib/omnibox/types';
 const DAY = 86_400_000;
 const HALF_LIFE_DAYS = 14;
 const MAX_ENTRIES = 160;
-const MAX_PINNED = 12;
+export const MAX_PINNED = 12;
 export const PIN_BOOST = 260;
 
 export const emptyUsage = (): Usage => ({ entries: {}, pinned: [] });

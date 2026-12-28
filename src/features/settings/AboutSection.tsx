@@ -31,15 +31,18 @@ export function AboutSection() {
       </SettingsRow>
       <HelpRows />
       <SettingsRow label="Terms and guidelines" description="The rules for using pact, how your data is handled, and what is and isn’t allowed in communities.">
-        {[
-          { label: 'Terms', href: termsUrl() },
-          { label: 'Privacy', href: privacyUrl() },
-          { label: 'Community guidelines', href: guidelinesUrl() },
-        ].map((l) => (
-          <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer" className={buttonClass('outline', 'sm')}>
-            <ExternalLink /> {l.label}
-          </a>
-        ))}
+        {/* three buttons are wider than a phone: they wrap instead of making the whole page scroll sideways */}
+        <div className="flex min-w-0 flex-wrap gap-2">
+          {[
+            { label: 'Terms', href: termsUrl() },
+            { label: 'Privacy', href: privacyUrl() },
+            { label: 'Community guidelines', href: guidelinesUrl() },
+          ].map((l) => (
+            <a key={l.label} href={l.href} target="_blank" rel="noopener noreferrer" className={buttonClass('outline', 'sm')}>
+              <ExternalLink /> {l.label}
+            </a>
+          ))}
+        </div>
       </SettingsRow>
       <SettingsRow
         label="Open-source notices"

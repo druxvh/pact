@@ -264,3 +264,12 @@ describe('notesRemoved — what Replace takes away (for a signed-in person that 
     expect(notesRemoved(plan({ 'pact-notes': notesEnv([]) }, local, 'replace'))).toBe(3);
   });
 });
+
+describe('planImport — data here that an older version saved', () => {
+  it('Merge leaves it alone and says why; it is not replaced as if there were nothing here', () => {
+    const here = { 'pact-kanban': env({ tasks: [{ id: 'mine', title: 'mine' }] }, 1) };
+    const p = plan({ 'pact-kanban': env({ boards: [{ id: 'b', name: 'x' }], tasks: [] }, 2) }, here, 'merge');
+    expect(p.writes).toEqual({});
+    expect(p.areas[0]?.action).toBe('keep');
+  });
+});

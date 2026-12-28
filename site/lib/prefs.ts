@@ -54,6 +54,7 @@ export function setTheme(theme: Theme, x = innerWidth, y = 0): void {
   html.style.setProperty('--vy', `${y}px`);
   html.classList.add('theming');
   const vt = document.startViewTransition(apply);
+  vt.ready.catch(() => {}); // (a second press skips the first circle: not an error)
   void vt.finished.finally(() => html.classList.remove('theming'));
 }
 

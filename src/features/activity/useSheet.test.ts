@@ -91,3 +91,17 @@ describe('a hand and a key at the same time', () => {
     expect(sheet.progress.get()).toBe(0);
   });
 });
+
+describe('two fingers', () => {
+  it('a second finger on the handle does not leave the sheet hanging half way', async () => {
+    await show();
+    await run(() => {
+      sheet.drag.begin('closed', 500, 0);
+      sheet.drag.move(250, 100);
+      sheet.drag.begin('closed', 480, 120); // the second finger…
+      sheet.drag.end(480, 160); // …comes and goes
+      sheet.drag.end(250, 200);
+    });
+    expect(['open', 'closed']).toContain(sheet.state.phase);
+  });
+});

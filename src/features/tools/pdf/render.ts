@@ -53,6 +53,8 @@ export function renderPage(doc: PdfDoc, index: number, canvas: HTMLCanvasElement
   return slot(async () => {
     if (signal?.aborted) throw new DOMException('Canceled', 'AbortError');
     const page = await doc.getPage(index + 1);
+    // canceled while the page was being fetched: the canvas already belongs to the next drawing, and pdf.js refuses two on one canvas
+    if (signal?.aborted) throw new DOMException('Canceled', 'AbortError');
     try {
       const base = page.getViewport({ scale: 1 });
       const dpr = Math.min(2, window.devicePixelRatio || 1);

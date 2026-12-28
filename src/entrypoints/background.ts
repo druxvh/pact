@@ -48,8 +48,10 @@ function registerOmnibox(): void {
   omnibox.onInputEntered.addListener(async (text, disposition) => {
     const getUrl = browser.runtime.getURL.bind(browser.runtime) as (p: string) => string;
 
-    if (text.startsWith('go:')) {
-      const url = `${getUrl('/newtab.html')}#/${text.slice(3)}`;
+    // one of our own suggestions ("go:generate" typed by hand is a search)
+    const page = text.startsWith('go:') ? SECTIONS.find((s) => s.id === text.slice(3)) : undefined;
+    if (page) {
+      const url = `${getUrl('/newtab.html')}#/${page.id}`;
       if (disposition === 'currentTab') await browser.tabs.update({ url });
       else await browser.tabs.create({ url, active: disposition === 'newForegroundTab' });
       return;
