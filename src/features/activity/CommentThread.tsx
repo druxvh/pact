@@ -89,7 +89,7 @@ export function CommentThread({ subject, context, id, className }: { subject: Su
     try {
       await useActivityStore.getState().addComment(subject, clean, context);
     } catch (err) {
-      setText(clean);
+      setText((cur) => (cur.trim() ? `${clean} ${cur}` : clean)); // (what was typed since stays too)
       notify.error('Couldn’t post your comment', explainError(err));
     } finally {
       setSending(false);

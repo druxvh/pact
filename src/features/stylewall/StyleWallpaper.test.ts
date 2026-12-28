@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APPEARANCE_DEFAULTS, useAppearanceStore } from '@/store/useAppearanceStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useThemeStore } from '@/store/useThemeStore';
+import { accentHex } from './accentHex';
 import { activeCount } from './loop';
 import { fakeContext } from './testUtil';
 import type { Scene, SceneFactory, SceneOptions } from './types';
@@ -186,5 +187,12 @@ describe('<StyleWallpaper />', () => {
     await pick({ style: 'dusk' });
     expect(created[0]?.options.still).toBe(true);
     expect(activeCount()).toBe(0);
+  });
+});
+
+describe('the accent a scene is handed', () => {
+  it('is always six digits: "#f0a" is a valid accent, but the scenes would read it as grey', () => {
+    expect(accentHex({ kind: 'custom', hex: '#f0a' }, true)).toBe('#ff00aa');
+    expect(accentHex({ kind: 'custom', hex: '#3A3AFF' }, true).toLowerCase()).toBe('#3a3aff');
   });
 });

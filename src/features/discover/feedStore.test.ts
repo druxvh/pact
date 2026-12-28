@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { connectivity } from '@/lib/offline';
+import { freezePersistence, resetPersistenceForTests } from '@/lib/persist';
 import { type DiscoverApi, FeedsError, setDiscoverApi } from './api';
 import { DISCOVER_CACHE_KEY, loadCache, parseCache, saveCache, trimForCache } from './cache';
 import { CATALOG } from './catalog';
@@ -505,5 +506,32 @@ describe('feed store while offline', () => {
     await useFeedStore.getState().loadBody({ id: 'x', feedUrl: ref('nasa').url });
     expect(calls).toHaveLength(0);
     expect(useFeedStore.getState().bodies.x?.status).toBe('failed');
+  });
+});
+
+describe('times and wipes', () => {
+  const article = (id: string): Article => ({ ...(fixtureArticles(CATALOG[0] as (typeof CATALOG)[number], Date.now())[0] as Article), id });
+
+  it('stories stamped with a time still to come (the clock was wrong when they were saved) are read again, and replaced', async () => {
+    const feed = ref('nasa');
+    useFeedStore.getState().reset();
+    useFeedStore.setState({ slots: { [feed.url]: { at: Date.now() + 90 * 86_400_000, title: 'NASA', items: [article('stale-one')] } } });
+    const { api, calls } = spy();
+    setDiscoverApi(api);
+    await useFeedStore.getState().load([feed]);
+    expect(calls).toHaveLength(1);
+    const slot = useFeedStore.getState().slots[feed.url];
+    expect(slot?.at).toBeLessThanOrEqual(Date.now());
+    expect(slot?.items.some((a) => a.id === 'stale-one')).toBe(false);
+    setDiscoverApi(null);
+  });
+
+  it('a save still on its way when this device’s data is wiped does not bring the feeds back', () => {
+    resetPersistenceForTests();
+    localStorage.clear();
+    freezePersistence();
+    saveCache({ 'https://example.com/feed.xml': { at: 1, title: 'Mine', items: [] } });
+    expect(localStorage.getItem(DISCOVER_CACHE_KEY)).toBeNull();
+    resetPersistenceForTests();
   });
 });

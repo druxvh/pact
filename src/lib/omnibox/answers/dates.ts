@@ -68,7 +68,9 @@ const HOLIDAYS: Record<string, [number, number]> = {
 };
 
 const DAY_MS = 86_400_000;
-const dayNumber = ({ y, m, d }: Ymd) => Math.round(Date.UTC(y, m, d) / DAY_MS);
+/** Midnight UTC of a day. (`Date.UTC` reads the years 0–99 as 1900–1999, so the year is set on its own.) */
+const utcDate = ({ y, m, d }: Ymd) => new Date(new Date(0).setUTCFullYear(y, m, d));
+const dayNumber = (v: Ymd) => Math.round(utcDate(v).getTime() / DAY_MS);
 const fromDayNumber = (n: number): Ymd => {
   const dt = new Date(n * DAY_MS);
   return { y: dt.getUTCFullYear(), m: dt.getUTCMonth(), d: dt.getUTCDate() };
@@ -81,7 +83,6 @@ const isValid = (v: Ymd) => {
 const isLeap = (y: number) => (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
 const iso = ({ y, m, d }: Ymd) => `${String(y).padStart(4, '0')}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 
-const utcDate = (v: Ymd) => new Date(Date.UTC(v.y, v.m, v.d));
 const fmt = (v: Ymd, locale: string | undefined, opts: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(utcDate(v));
 const fmtShort = (v: Ymd, locale?: string) => fmt(v, locale, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
@@ -135,7 +136,7 @@ export function parseDateText(raw: string, today: Ymd, bias: 'future' | 'past' =
     }
     const n = dayNumber(thisYear);
     if (bias === 'future' && n < todayN) return isValid({ y: today.y + 1, m, d }) ? { y: today.y + 1, m, d } : resolve(m, d, today.y + 4);
-    if (bias === 'past' && n > todayN) return { y: today.y - 1, m, d };
+    if (bias === 'past' && n > todayN) return isValid({ y: today.y - 1, m, d }) ? { y: today.y - 1, m, d } : resolve(m, d, today.y - 4);
     return thisYear;
   };
 
@@ -158,7 +159,7 @@ export function parseDateText(raw: string, today: Ymd, bias: 'future' | 'past' =
   const wd = weekday ? WEEKDAYS[weekday[1] ?? ''] : undefined;
   if (wd !== undefined) {
     const cur = (((todayN + 4) % 7) + 7) % 7; // 1970-01-01 was a Thursday
-    const delta = bias === 'future' ? ((wd - cur + 6) % 7) + 1 : -(((cur - wd + 6) % 7) + 1);
+    const delta = bias === 'future' && !t.startsWith('last ') ? ((wd - cur + 6) % 7) + 1 : -(((cur - wd + 6) % 7) + 1);
     return fromDayNumber(todayN + delta);
   }
   return null;
@@ -172,7 +173,7 @@ function addToDay(base: Ymd, amount: number, unit: string): Ymd | null {
   const total = base.y * 12 + base.m + months;
   const y = Math.floor(total / 12);
   const m = ((total % 12) + 12) % 12;
-  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const last = utcDate({ y, m: m + 1, d: 0 }).getUTCDate();
   return { y, m, d: Math.min(base.d, last) };
 }
 

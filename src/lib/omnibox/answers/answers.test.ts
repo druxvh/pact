@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { evaluate, formatResult, plainResult } from '@/features/tools/lib/calc';
 import { computeAnswer, parseDuration, parseIntent } from '@/lib/omnibox/answers';
 import { dateAnswer, parseDateText, ymdOf } from '@/lib/omnibox/answers/dates';
+import { formatQuantity } from '@/lib/omnibox/answers/units';
 import { timeAnswer, zoneOffsetMinutes } from '@/lib/omnibox/answers/zones';
 
 // Tuesday 17 Nov 2026, 09:30 local; and the same instant-ish in UTC for zone maths.
@@ -322,5 +323,12 @@ describe('intents', () => {
     computeAnswer(`${'1 '.repeat(200)}timer`, { now: NOW });
     computeAnswer('(('.repeat(100), { now: NOW });
     expect(performance.now() - start).toBeLessThan(200);
+  });
+});
+
+describe('very small quantities', () => {
+  it('keep their seven digits', () => {
+    expect(formatQuantity(6.2137119e-6)).toBe('0.000006213712');
+    expect(formatQuantity(0.00001234567)).toBe('0.00001234567');
   });
 });

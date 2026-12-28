@@ -12,9 +12,9 @@ import { notify } from '@/lib/toast';
 import { useNavStore } from '@/store/useNavStore';
 import { useUiStore } from '@/store/useUiStore';
 import { ArticleCard, ArticleRow, type CardProps } from './ArticleCard';
-import { openOriginal } from './actions';
+import { openOriginal, restoreSaved } from './actions';
 import { TOPICS } from './catalog';
-import { errorMessage } from './feedStore';
+import { errorMessage, useFeedStore } from './feedStore';
 import { Hero } from './Hero';
 import { languageName, pickHero, searchEntries } from './logic';
 import { Reader } from './Reader';
@@ -120,10 +120,11 @@ function DiscoverPage() {
   );
   const close = useCallback(() => go('discover', null, { replace: true }), [go]);
 
-  // A link to an article that is no longer anywhere (stale cache, another account…) just closes.
+  // A link to an article that is no longer anywhere (stale cache, another account…) just closes. Asked of the store, not only of this render:
+  // on arrival the first load has started (in the effect above this one) but this render was made before it.
   useEffect(() => {
-    if (openId && !openEntry && !feed.loading) close();
-  }, [openId, openEntry, feed.loading, close]);
+    if (openId && !openEntry && !feed.loading && (view === 'saved' || useFeedStore.getState().pending === 0)) close();
+  }, [openId, openEntry, feed.loading, view, close]);
 
   const step = useCallback(
     (dir: 1 | -1) => {
@@ -137,8 +138,9 @@ function DiscoverPage() {
 
   // ── actions ───────────────────────────────────────────────────────────────
   const toggleSave = useCallback((entry: Entry) => {
-    const added = useDiscoverStore.getState().toggleSaved(entry);
-    if (!added) notify.undo('Removed from reading list', () => useDiscoverStore.getState().toggleSaved(entry));
+    const s = useDiscoverStore.getState();
+    const item = s.saved.find((x) => x.id === entry.id);
+    if (!s.toggleSaved(entry) && item) notify.undo('Removed from reading list', () => restoreSaved(item));
   }, []);
   const toggleRead = useCallback((entry: Entry) => {
     const s = useDiscoverStore.getState();

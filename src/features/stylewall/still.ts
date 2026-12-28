@@ -9,6 +9,8 @@ import type { SceneOptions, StillRequest } from './types';
 /** A cached still, and — for a scene that shows the time of day (`stillRefresh`) — how long it stays true. */
 type Entry = { p: Promise<string | null>; at: number; maxAge: number };
 const cache = new Map<string, Entry>();
+/** Most stills kept (every picture Settings shows at once, in both themes, is about half of this): dragging a colour wheel makes a new one per colour. */
+const MAX_STILLS = 64;
 
 const keyOf = (r: StillRequest) =>
   `${r.scene}|${r.w}x${r.h}|${r.dark ? 'd' : 'l'}|${r.plate ?? ''}|${r.accent ?? ''}|${r.tone ?? ''}|${r.t ?? ''}|${r.seed ?? ''}`;
@@ -20,8 +22,15 @@ export function renderStill(req: StillRequest): Promise<string | null> {
   const entry: Entry = { p: Promise.resolve(null), at: Date.now(), maxAge: Number.POSITIVE_INFINITY };
   entry.p = draw(req, (ms) => {
     entry.maxAge = ms;
-  }).catch(() => null);
+  })
+    .catch(() => null)
+    .then((url) => {
+      if (url === null && cache.get(key) === entry) cache.delete(key); // didn't load: ask again next time
+      return url;
+    });
+  cache.delete(key); // (re-drawn ones count as new)
   cache.set(key, entry);
+  if (cache.size > MAX_STILLS) cache.delete(cache.keys().next().value as string);
   return entry.p;
 }
 

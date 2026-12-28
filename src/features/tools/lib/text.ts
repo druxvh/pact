@@ -1,11 +1,11 @@
 /** Text transformation + analysis helpers. Pure. */
 
-/** Split into words for case conversion: handles spaces, -, _, camelCase boundaries and digits. */
+/** Split into words for case conversion: handles spaces, -, _, camelCase boundaries and digits. Marks (accents, Indic vowel signs) belong to their word. */
 function words(input: string): string[] {
   return input
     .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
     .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .split(/[^\p{L}\p{N}]+/u)
+    .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean);
 }
 
@@ -81,6 +81,25 @@ export const LINES = {
 } as const;
 export type LineKind = keyof typeof LINES;
 
+/** Letters written right to left (Hebrew, Arabic and the scripts beside them). */
+const RTL_LETTER = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
+
+/**
+ * The `dir` for a field holding `s`: "auto", or for a very long text what "auto" would pick for it, from the first letter. The browser's own
+ * "auto" takes time that grows with the square of the longest line: a million characters pasted on one line stopped the page for 7 seconds.
+ */
+const LONG_TEXT = 100_000;
+export function textDir(s: string): 'auto' | 'ltr' | 'rtl' {
+  if (s.length <= LONG_TEXT) return 'auto';
+  return RTL_LETTER.test(/\p{L}/u.exec(s)?.[0] ?? '') ? 'rtl' : 'ltr';
+}
+
+/** For `onPaste` of such a field: the browser lays the text out before React hears of it, so the direction has to be there first. */
+export function dirBeforePaste(e: { clipboardData: Pick<DataTransfer, 'getData'>; currentTarget: { dir: string } }): void {
+  const pasted = e.clipboardData.getData('text');
+  if (pasted.length > LONG_TEXT) e.currentTarget.dir = textDir(pasted);
+}
+
 export type TextStats = { chars: number; charsNoSpaces: number; words: number; lines: number; sentences: number; readingMinutes: number };
 
 export function textStats(s: string): TextStats {
@@ -91,7 +110,8 @@ export function textStats(s: string): TextStats {
     charsNoSpaces: Array.from(s.replace(/\s/g, '')).length,
     words: wordCount,
     lines: s ? s.split('\n').length : 0,
-    sentences: trimmed ? (trimmed.match(/[^.!?]+[.!?]+(\s|$)/g)?.length ?? 1) : 0,
+    // cut after each end mark (a match of whole sentences went back over the rest of the text from every letter: 40,000 letters without a full stop froze the page)
+    sentences: trimmed ? trimmed.split(/(?<=[.!?])\s+/).length : 0,
     readingMinutes: wordCount / 230,
   };
 }

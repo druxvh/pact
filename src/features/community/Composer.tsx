@@ -1,5 +1,5 @@
 import { CornerUpLeft, Paperclip, SendHorizonal, Smile, Timer, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { IconButton, Popover, PopoverContent, PopoverTrigger, Spinner, Textarea } from '@/components/ui';
 import { EmojiPicker } from '@/features/chat/EmojiPicker';
 import { cn } from '@/lib/cn';
@@ -33,6 +33,16 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
   const gifsOn = useFlag('gifs'); // switched off by the owner (lib/flags): the button explains itself and does nothing
   const fileRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  // Leaving the channel with files still in the box: let go of their previews.
+  const inBox = useRef(pending);
+  inBox.current = pending;
+  useEffect(
+    () => () => {
+      for (const p of inBox.current) if (p.preview) URL.revokeObjectURL(p.preview);
+    },
+    [],
+  );
 
   const uploading = pending.some((p) => p.status === 'uploading');
   const ready = pending.filter((p) => p.status === 'done' && p.attachment).map((p) => p.attachment as Attachment);
@@ -86,9 +96,10 @@ export function Composer({ communityId, channel, role }: { communityId: string; 
     setSending(true);
     try {
       await useCommunityStore.getState().send(text, ready);
-      setText('');
+      // (only what was sent: what was typed or attached while it was on its way is the next message)
+      setText((t) => (t.startsWith(text) ? t.slice(text.length).trimStart() : t));
       for (const p of pending) if (p.preview) URL.revokeObjectURL(p.preview);
-      setPending([]);
+      setPending((c) => c.filter((p) => !pending.some((sent) => sent.id === p.id)));
       areaRef.current?.focus();
     } catch (err) {
       notify.error('Couldn’t send', describeError(err, 'message'));

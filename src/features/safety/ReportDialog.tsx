@@ -35,7 +35,7 @@ function ReportForm({ target }: { target: ReportTarget }) {
     setProblem(null);
     try {
       await requireSafetyApi().report({ kind: target.kind, target: target.target, reason, details });
-      closeReport();
+      if (useReportDialog.getState().target === target) closeReport(); // (not another one opened while this was being sent)
       notify.success('Report sent', 'A moderator will take a look. Thank you.');
     } catch (err) {
       setProblem(explainReportError(err));

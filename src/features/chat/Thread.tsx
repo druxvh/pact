@@ -28,6 +28,7 @@ import { generateRoomCode } from '@/features/party/roomCode';
 import { useFlag } from '@/lib/flags';
 import { scrollToElement } from '@/lib/scroll';
 import { notify } from '@/lib/toast';
+import { useDayKey } from '@/lib/useDayKey';
 import { sendMessage } from '@/store/demoServer';
 import { useNavStore } from '@/store/useNavStore';
 import { useUiStore } from '@/store/useUiStore';
@@ -61,7 +62,9 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
   const sample = isSampleConversation(conversation, ME_ID);
 
   const msgs = useMemo(() => allMessages.filter((m) => m.conversationId === conversation.id), [allMessages, conversation.id]);
-  const rows = useMemo(() => buildRows(msgs, isGroup), [msgs, isGroup]);
+  const today = useDayKey();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `today` is the trigger — “Today” becomes “Yesterday” at midnight
+  const rows = useMemo(() => buildRows(msgs, isGroup), [msgs, isGroup, today]);
   const byId = useMemo(() => new Map(msgs.map((m) => [m.id, m])), [msgs]);
 
   // ── scrolling ──
@@ -82,7 +85,12 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
   // mark read whenever you're looking at the latest messages
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new message (msgs.length) while you're at the bottom must re-mark as read
   useEffect(() => {
-    if (atBottom && document.visibilityState === 'visible') markRead(conversation.id);
+    const read = () => {
+      if (atBottom && document.visibilityState === 'visible') markRead(conversation.id);
+    };
+    read();
+    document.addEventListener('visibilitychange', read); // (what came in while the tab was hidden is read when you are back)
+    return () => document.removeEventListener('visibilitychange', read);
   }, [atBottom, msgs.length, conversation.id, markRead]);
 
   const jumpTo = (id: string) => {
@@ -159,8 +167,10 @@ export function Thread({ conversation, onBack }: { conversation: Conversation; o
           setOver(true);
         }
       }}
-      onDragLeave={(e) => e.currentTarget === e.target && setOver(false)}
+      // (leaving the thread — for the page around it or out of the window — not going from one thing in it to another)
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(false)}
       onDrop={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return; // dragged text goes where it is dropped
         e.preventDefault();
         setOver(false);
         addFilesRef.current([...e.dataTransfer.files]);

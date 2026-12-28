@@ -9,6 +9,7 @@ import { getTopSites } from '@/lib/ext';
 import { IS_MAC, isImeEvent, MOD_KEY } from '@/lib/hotkeys';
 import { type Bang, bangById, chipFor } from '@/lib/omnibox/bangs';
 import { type EngineOptions, registeredProviders, runOmnibox } from '@/lib/omnibox/engine';
+import { MAX_PINNED } from '@/lib/omnibox/frecency';
 import { hotkeyCaps, matchesHotkey } from '@/lib/omnibox/keys';
 import { scopeProvider, submitText } from '@/lib/omnibox/providers';
 import { useOmniStore } from '@/lib/omnibox/store';
@@ -23,7 +24,7 @@ export const ENGINE: Record<Surface, EngineOptions> = {
     caps: { shortcuts: 4, recent: 5, suggestions: 4, commands: 4, appearance: 8, notes: 3, tasks: 3 },
     maxTotal: 10,
   },
-  palette: { defaultCap: 6, caps: { recent: 5, pinned: 8, appearance: 24 }, maxTotal: 40, recentFromUsage: true },
+  palette: { defaultCap: 6, caps: { recent: 5, pinned: MAX_PINNED, appearance: 24 }, maxTotal: 40, recentFromUsage: true },
 };
 
 export type FooterHint = { keys: string[]; label: string /** Makes the hint clickable (the footer's "Actions" opens the action panel). */; run?: () => void };
@@ -67,8 +68,9 @@ const PINNABLE: ReadonlySet<Group> = new Set([
   'recent',
 ]);
 
-/** ⌘/ (Ctrl+/) — the actions panel. On layouts where `/` needs Shift the key is still `/`; `code` covers the rest. */
-const isActionsKey = (e: { key: string; code: string; altKey: boolean }, mod: boolean) => mod && !e.altKey && (e.key === '/' || e.code === 'Slash');
+/** ⌘/ (Ctrl+/) — the actions panel. On layouts where `/` needs Shift the key is still `/`; `code` covers the rest — except where that key types a minus: Ctrl+- is the browser's zoom. */
+export const isActionsKey = (e: { key: string; code: string; altKey: boolean }, mod: boolean) =>
+  mod && !e.altKey && (e.key === '/' || (e.code === 'Slash' && e.key !== '-' && e.key !== '_'));
 
 /** An action that throws or rejects must never leave the box half-open; the failure is logged, not swallowed silently. */
 function runSafely(action: OmniAction): void {
@@ -81,8 +83,8 @@ function runSafely(action: OmniAction): void {
 
 const keyOf = (r: OmniResult) => (r.frecencyKey === undefined ? r.id : r.frecencyKey);
 
-/** Rows get an `id` that is safe in the DOM and in `aria-activedescendant`. */
-const domId = (prefix: string, id: string) => `${prefix}-${id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+/** Rows get an `id` that is safe in the DOM and in `aria-activedescendant` — and still their own: a search for 猫 and one for 犬 are two rows. */
+export const domId = (prefix: string, id: string) => `${prefix}-${id.replace(/[^a-zA-Z0-9-]/g, (c) => `_${c.charCodeAt(0).toString(16)}_`)}`;
 
 export function useOmnibox({ surface, links, active, onDone }: { surface: Surface; links?: readonly SiteLink[]; active: boolean; onDone: () => void }) {
   const signedIn = useAuthStore(selectSignedIn);
@@ -140,6 +142,7 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
 
   const setQuery = useCallback(
     (q: string) => {
+      window.clearTimeout(doneTimer.current); // still typing: a "Copied" answer no longer closes the box
       setQueryState(q);
       setPanelOpen(false);
       setIndex(surface === 'home' && !q.trim() && !scopeId ? -1 : 0);
@@ -161,6 +164,7 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
   );
 
   const reset = useCallback(() => {
+    window.clearTimeout(doneTimer.current); // (closed and opened again before a "Copied" answer was due to close it)
     setQueryState('');
     setScopeId(null);
     setIndex(surface === 'home' ? -1 : 0);
@@ -301,7 +305,12 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
     };
 
     if (panelOpen) {
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      // the panel prints each action's keys, so they work in it too
+      const direct = panelActions.find((a) => a.hotkey && matchesHotkey(a.hotkey, k, IS_MAC));
+      if (direct && selected) {
+        consume();
+        execute(selected, direct);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         consume();
         const n = panelActions.length;
         setPanelIndex((i) => (e.key === 'ArrowDown' ? (i + 1) % n : (i - 1 + n) % n));
@@ -331,7 +340,7 @@ export function useOmnibox({ surface, links, active, onDone }: { surface: Surfac
     const el = e.currentTarget;
     const hasSelection = el.selectionStart !== el.selectionEnd;
     for (const a of selected ? actionsFor(selected) : []) {
-      if (!a.hotkey || !matchesHotkey(a.hotkey, e, IS_MAC)) continue;
+      if (!a.hotkey || !matchesHotkey(a.hotkey, k, IS_MAC)) continue;
       if (a.hotkey === 'mod+c' && hasSelection) break;
       if (!selected) break;
       consume();

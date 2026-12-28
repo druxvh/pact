@@ -56,7 +56,7 @@ function tokenize(input: string): Token[] {
       out.push({ t: ch });
       i++;
     } else {
-      throw new CalcError(`Unexpected “${ch}”`);
+      throw new CalcError(`Unexpected “${String.fromCodePoint(src.codePointAt(i) ?? 0)}”`);
     }
   }
   return out;
@@ -71,14 +71,20 @@ function factorial(n: number): number {
 }
 
 function makeFunctions(angle: AngleMode): Record<string, (...a: number[]) => number> {
-  const toRad = (x: number) => (angle === 'deg' ? (x * Math.PI) / 180 : x);
+  // whole turns are taken off first, in degrees, where that is exact: sin(360000°) is 0, not 2.7e-13
+  const toRad = (x: number) => (angle === 'deg' ? ((x % 360) * Math.PI) / 180 : x);
   const fromRad = (x: number) => (angle === 'deg' ? (x * 180) / Math.PI : x);
   // Clean up float dust like sin(180°) = 1.2e-16.
   const clean = (x: number) => (Math.abs(x) < 1e-14 ? 0 : x);
+  // The number as it is shown, before it is rounded: 4.35 × 100 is 434.99999999999994 in a double and reads 435, so floor() of it is 435.
+  const settled = (x: number) => (Number.isInteger(x) || !Number.isFinite(x) ? x : Number(x.toPrecision(SIGNIFICANT)));
   return {
     sin: (x = 0) => clean(Math.sin(toRad(x))),
     cos: (x = 0) => clean(Math.cos(toRad(x))),
-    tan: (x = 0) => clean(Math.tan(toRad(x))),
+    tan: (x = 0) => {
+      if (clean(Math.cos(toRad(x))) === 0) throw new CalcError('tan has no value at this angle');
+      return clean(Math.tan(toRad(x)));
+    },
     asin: (x = 0) => fromRad(Math.asin(x)),
     acos: (x = 0) => fromRad(Math.acos(x)),
     atan: (x = 0) => fromRad(Math.atan(x)),
@@ -92,13 +98,15 @@ function makeFunctions(angle: AngleMode): Record<string, (...a: number[]) => num
     log: (x = 0) => Math.log10(x),
     log2: (x = 0) => Math.log2(x),
     exp: (x = 0) => Math.exp(x),
-    floor: (x = 0) => Math.floor(x),
-    ceil: (x = 0) => Math.ceil(x),
+    floor: (x = 0) => Math.floor(settled(x)),
+    ceil: (x = 0) => Math.ceil(settled(x)),
     round: (x = 0, d = 0) => {
       const f = 10 ** d;
-      return Math.round(x * f) / f;
+      const scaled = settled(Math.abs(x) * f);
+      if (!Number.isFinite(scaled)) return x; // more decimals than the number has
+      return f === 0 ? 0 : (Math.sign(x) * Math.round(scaled)) / f; // a half goes away from zero on both sides: 2.5 → 3, −2.5 → −3
     },
-    trunc: (x = 0) => Math.trunc(x),
+    trunc: (x = 0) => Math.trunc(settled(x)),
     sign: (x = 0) => Math.sign(x),
     fact: (x = 0) => factorial(x),
     pow: (a = 0, b = 1) => a ** b,
@@ -108,12 +116,22 @@ function makeFunctions(angle: AngleMode): Record<string, (...a: number[]) => num
   };
 }
 
+/**
+ * A sum to as many decimals as its larger part can carry (15 digits). What lies beyond is float dust, which a difference of near numbers brings to the
+ * front: 9.3 − 8.7 is 0.6000000000000014 otherwise.
+ */
+function settle(sum: number, largest: number): number {
+  const decimals = 14 - Math.floor(Math.log10(largest));
+  return Number.isFinite(sum) && decimals >= 0 && decimals <= 100 ? Number(sum.toFixed(decimals)) : sum;
+}
+
 export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
   if (!input.trim()) return { ok: false, error: '' };
   // evaluated on every keystroke: a pasted wall of text must not turn typing into a freeze
   if (input.length > MAX_EXPRESSION_CHARS) return { ok: false, error: `Too long — keep it under ${MAX_EXPRESSION_CHARS.toLocaleString()} characters` };
   try {
-    const tokens = tokenize(input);
+    // `15% of 1,200`: thousands separators, unless a function could be using the comma between its arguments
+    const tokens = tokenize(/[a-z]\s*\(/i.test(input) ? input : input.replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, (n) => n.replaceAll(',', '')));
     const fns = makeFunctions(angle);
     let pos = 0;
     const peek = () => tokens[pos];
@@ -135,7 +153,7 @@ export function evaluate(input: string, angle: AngleMode = 'deg'): CalcResult {
         let r = term();
         if (lastTermWasPercent && !onlyPercents) r *= v;
         else if (!lastTermWasPercent) onlyPercents = false;
-        v = op === '+' ? v + r : v - r;
+        v = settle(op === '+' ? v + r : v - r, Math.max(Math.abs(v), Math.abs(r)));
       }
       return v;
     }

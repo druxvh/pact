@@ -2,6 +2,8 @@ import { Check, ListTodo } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
 import { Badge, Input } from '@/components/ui';
+import { useWidgetPlace } from '@/features/home/canvas/frame';
+import { TodayCanvas } from '@/features/home/widgets/TodayCanvas';
 import { type TodayBucket, todayTasks } from '@/features/home/widgets/today';
 import { OpenLink, WidgetCard, WidgetEmpty } from '@/features/home/widgets/WidgetCard';
 import { useKanbanStore } from '@/features/kanban/store';
@@ -19,6 +21,10 @@ const BUCKET_LABEL: Record<TodayBucket, { text: string; tone: 'destructive' | 'b
 
 /** Overdue, due-today and in-progress tasks from the board, with a one-line “add” and tick-to-finish. */
 export function TodayWidget() {
+  return useWidgetPlace().canvas ? <TodayCanvas /> : <TodaySimple />;
+}
+
+function TodaySimple() {
   const tasks = useKanbanStore((s) => s.tasks);
   const updateTask = useKanbanStore((s) => s.updateTask);
   const addTask = useKanbanStore((s) => s.addTask);

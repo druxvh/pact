@@ -266,18 +266,21 @@ export function TimerView() {
             <div className="flex h-28 gap-2" role="img" aria-label="Focus minutes per day for the last 7 days">
               {week.map((d, i) => {
                 const isToday = i === week.length - 1;
-                const pct = d.minutes ? Math.max(8, (d.minutes / maxMin) * 100) : 0;
+                const pct = Math.max(8, (d.minutes / maxMin) * 100);
                 return (
                   <div key={d.key} className="flex flex-1 flex-col items-center gap-1.5" title={`${d.minutes} min · ${pluralize(d.sessions, 'session')}`}>
                     <div className="flex w-full flex-1 items-end">
-                      <motion.div
-                        initial={{ height: 0 }}
-                        animate={{ height: `${pct}%` }}
-                        transition={{ ...spring.soft, delay: i * 0.04 }}
-                        className={cn('w-full rounded-md', isToday ? 'bg-brand' : 'bg-brand/35')}
-                        style={{ minHeight: d.minutes ? 4 : 0 }}
-                      />
-                      {!d.minutes && <div className="h-1 w-full rounded-full bg-muted" />}
+                      {d.minutes ? (
+                        <motion.div
+                          initial={{ height: 0 }}
+                          animate={{ height: `${pct}%` }}
+                          transition={{ ...spring.soft, delay: i * 0.04 }}
+                          className={cn('w-full rounded-md', isToday ? 'bg-brand' : 'bg-brand/35')}
+                          style={{ minHeight: 4 }}
+                        />
+                      ) : (
+                        <div className="h-1 w-full rounded-full bg-muted" />
+                      )}
                     </div>
                     <span className={cn('text-[10px] font-medium', isToday ? 'text-foreground' : 'text-subtle-foreground')}>
                       {d.date.toLocaleDateString(undefined, { weekday: 'narrow' })}

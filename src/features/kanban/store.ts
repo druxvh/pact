@@ -164,8 +164,8 @@ export const useKanbanStore = create<KanbanState>()(
         if (!board) return '';
         const id = uid('task');
         const stamp = now();
-        const last = columnTasks(s.tasks, boardId, columnId).at(-1);
         const col = extra?.columnId ?? columnId;
+        const last = columnTasks(s.tasks, boardId, col).at(-1);
         const task: Task = {
           id,
           boardId,
@@ -210,7 +210,17 @@ export const useKanbanStore = create<KanbanState>()(
         return task;
       },
 
-      restoreTask: (task) => set((s) => (s.tasks.some((t) => t.id === task.id) ? s : { tasks: [...s.tasks, task] })),
+      restoreTask: (task) =>
+        set((s) => {
+          if (s.tasks.some((t) => t.id === task.id)) return s;
+          // Its board may have been deleted since: back onto one that exists, or the undone task could not be seen.
+          const home = s.boards.find((b) => b.id === task.boardId) ?? s.boards[0];
+          if (!home || home.id === task.boardId) return { tasks: [...s.tasks, task] };
+          return {
+            tasks: [...s.tasks, { ...task, boardId: home.id, number: home.nextNumber }],
+            boards: s.boards.map((b) => (b.id === home.id ? { ...b, nextNumber: b.nextNumber + 1 } : b)),
+          };
+        }),
 
       moveTask: (id, columnId, index) =>
         set((s) => {

@@ -164,6 +164,7 @@ export function toCommunityError(err: unknown): CommunityError {
   if (/payload too large|exceeded the maximum/i.test(message) || e.status === 413 || e.statusCode === '413') return new CommunityError('too_large');
   if (/mime type|not supported/i.test(message)) return new CommunityError('bad_type');
   if (err instanceof TypeError || /failed to fetch|network/i.test(message)) return new CommunityError('network');
+  if (typeof e.status === 'number' && e.status >= 500) return new CommunityError('network');
   return new CommunityError('unknown', message || undefined);
 }
 

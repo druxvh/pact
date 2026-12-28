@@ -181,7 +181,18 @@ export const useNotesStore = create<NotesState>()(
       },
 
       restoreNote: (note) =>
-        set((s) => (s.notes.some((n) => n.id === note.id) ? s : { notes: [...s.notes, note], activeNotebookId: note.notebookId, selectedId: note.id })),
+        set((s) => {
+          if (s.notes.some((n) => n.id === note.id)) return s;
+          // Its notebook may have been deleted since: back into one that exists, or the undone note could not be seen.
+          const home = s.notebooks.find((b) => b.id === note.notebookId) ?? s.notebooks[0];
+          if (!home || home.id === note.notebookId) return { notes: [...s.notes, note], activeNotebookId: note.notebookId, selectedId: note.id };
+          return {
+            notes: [...s.notes, { ...note, notebookId: home.id, number: home.nextNumber }],
+            notebooks: s.notebooks.map((b) => (b.id === home.id ? { ...b, nextNumber: b.nextNumber + 1 } : b)),
+            activeNotebookId: home.id,
+            selectedId: note.id,
+          };
+        }),
     }),
     {
       name: 'pact-notes',
@@ -231,12 +242,17 @@ export function sortNotes(notes: Note[]): Note[] {
   return [...notes].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt.localeCompare(a.updatedAt));
 }
 
-/** Plain-text excerpt for list previews (markdown punctuation stripped). */
+/**
+ * Plain-text excerpt for list previews (markdown punctuation stripped). Only the beginning is looked at, and no pattern runs on past its line:
+ * on a long run of blank lines or brackets (a pasted log) each start would otherwise be tried against all the rest, and the list would hang.
+ */
 export function excerpt(body: string, max = 140): string {
   const flat = body
     .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm, '')
+    .trimStart()
+    .slice(0, max * 20)
+    .replace(/!?\[([^\][\n]*)\]\([^)\n]*\)/g, '$1')
+    .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, '')
     .replace(/[#>*_`~]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

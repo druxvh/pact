@@ -16,6 +16,7 @@ import {
 } from '@/components/ui';
 import { isSamplePerson, SampleTag } from '@/features/chat/sample';
 import { cn } from '@/lib/cn';
+import { pluralize } from '@/lib/format';
 import { spring } from '@/lib/motion';
 import { ME_ID } from '@/store/useUserStore';
 import type { Person } from '@/types/user';
@@ -126,7 +127,7 @@ export function InviteDialog({ open, onOpenChange, groupName, noun, members, sug
           )}
 
           <div>
-            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{members.length} members</p>
+            <p className="mb-1.5 text-xs font-medium text-muted-foreground">{pluralize(members.length, 'member')}</p>
             <ul className="-mx-2 max-h-52 overflow-y-auto">
               <AnimatePresence initial={false}>
                 {members.map((m) => (

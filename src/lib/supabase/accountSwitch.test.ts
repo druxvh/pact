@@ -4,6 +4,7 @@ const h = vi.hoisted(() => ({
   confirm: vi.fn(async (_o: { title: string; description?: string; confirmLabel?: string; cancelLabel?: string }) => true),
   signOut: vi.fn(async (_o?: { scope?: string }) => ({ error: null })),
   user: 'user-b',
+  onAuth: null as ((event: string, session: unknown) => void) | null,
   info: vi.fn(),
 }));
 
@@ -20,7 +21,10 @@ vi.mock('@/lib/supabase/client', () => ({
         data: { session: { user: { id: h.user, email: 'b@example.com', app_metadata: { provider: 'github' }, user_metadata: {} } } },
         error: null,
       }),
-      onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
+      onAuthStateChange: (cb: (event: string, session: unknown) => void) => {
+        h.onAuth = cb;
+        return { data: { subscription: { unsubscribe: () => {} } } };
+      },
       signOut: h.signOut,
     },
   },
@@ -105,5 +109,28 @@ describe('a different account signs in on a device that still holds the previous
     expect(h.confirm).not.toHaveBeenCalled();
     expect(useAuthStore.getState().status).toBe('signedIn');
     expect(localStorage.getItem('pact-kanban')).not.toBeNull();
+  });
+
+  it('asks once, however often the client reports the sign-in while the question is open (it does whenever the tab is shown again)', async () => {
+    seedDeviceOfA();
+    let answer: (v: boolean) => void = () => {};
+    // like the real dialog: a new question settles the open one with "no"
+    h.confirm.mockImplementation(
+      () =>
+        new Promise<boolean>((resolve) => {
+          answer(false);
+          answer = resolve;
+        }),
+    );
+    const started = startPage();
+    await vi.waitFor(() => expect(h.confirm).toHaveBeenCalled());
+    h.onAuth?.('SIGNED_IN', { user: { id: 'user-b', email: null, app_metadata: {}, user_metadata: {} } });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(h.confirm).toHaveBeenCalledOnce();
+    expect(h.signOut).not.toHaveBeenCalled(); // the first question was not answered for the person
+    answer(true);
+    await started;
+    expect(localStorage.getItem('pact-local-owner')).toBe('user-b');
+    expect(localStorage.getItem('pact-auth')).not.toBeNull();
   });
 });

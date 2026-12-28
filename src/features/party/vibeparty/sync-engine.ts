@@ -152,7 +152,7 @@ export class SyncEngine {
       return;
     }
     const v = this.ensureVideo();
-    if (!v || v.readyState < 1 || this.adShowing) return; // keep it; tick() retries
+    if (!v || v.readyState < 1 || this.inAd()) return; // keep it; tick() retries
 
     if (p.cmd.videoId && p.cmd.videoId !== this.getVideoId()) {
       this.pending = null;
@@ -201,8 +201,13 @@ export class SyncEngine {
     return until >= Date.now();
   }
 
+  /** `adShowing` is up to a tick old, and an ad's own events arrive in that gap: look at the page as well. (That an ad ENDED is left to the tick.) */
+  private inAd(): boolean {
+    return this.adShowing || this.isAd();
+  }
+
   private onLocal(type: Watched | 'ended'): void {
-    if (!this.active || this.adShowing) return;
+    if (!this.active || this.inAd()) return;
     const v = this.video;
     if (!v) return;
     if (type !== 'ended' && this.consume(type)) return;
@@ -225,7 +230,7 @@ export class SyncEngine {
 
   private emit(ev: MediaEventName): void {
     const v = this.video;
-    if (!v || !this.active || this.adShowing) return;
+    if (!v || !this.active || this.inAd()) return;
     const here = this.getVideoId();
     const cand = this.endCandidate;
     if (cand && ev !== 'ended') {

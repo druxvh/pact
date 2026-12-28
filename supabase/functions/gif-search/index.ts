@@ -78,7 +78,7 @@ Deno.serve(async (req) => {
   const key = Deno.env.get('KLIPY_API_KEY');
   if (!key) return json({ ok: false, error: 'not_configured' });
 
-  const body = (await req.json().catch(() => ({}))) as { q?: unknown; next?: unknown };
+  const body = ((await req.json().catch(() => null)) ?? {}) as { q?: unknown; next?: unknown };
   const page = parsePage(body.next);
   const q = cleanQuery(body.q);
   const answer = await search(`${q.toLowerCase()}|${page}`, q, page);

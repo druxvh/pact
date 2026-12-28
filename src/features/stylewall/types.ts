@@ -63,9 +63,10 @@ export type Scene = {
   frame: (t: number, dt: number) => void;
   /**
    * Optional: resolves once asynchronous assets (a plate's PNG) are decoded. The engine redraws the still frame when it does, and
-   * `renderStill` waits for it. A scene draws something sensible (never a blank canvas) before then.
+   * `renderStill` waits for it. A scene draws something sensible (never a blank canvas) before then. When a frame starts loading another asset
+   * (a different `options.plate`), this becomes a new promise: the engine reads it again after the frame.
    */
-  ready?: Promise<void>;
+  readonly ready?: Promise<void>;
   /**
    * Optional: a scene whose still frame shows the wall-clock time (the Day Grid) says how often, in ms, the engine should draw that still frame
    * again while motion is reduced (the engine owns the timer, and skips it while the tab is hidden). Absent = the still frame never changes.

@@ -129,6 +129,7 @@ export function ColumnChart({ days, series, height = 168, noun }: { days: readon
   const [focused, setFocused] = useState(0);
   const slots = useRef<Array<HTMLButtonElement | null>>([]);
   const n = days.length;
+  const tabStop = Math.min(focused, n - 1); // (a shorter range may have dropped the day that had it)
   const totals = days.map((_, i) => series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0));
   const top = niceMax(Math.max(0, ...totals));
   const ticks = axisTicks(top);
@@ -150,7 +151,7 @@ export function ColumnChart({ days, series, height = 168, noun }: { days: readon
   const label = (i: number) =>
     `${longDate(days[i] ?? '')}: ${full(totals[i] ?? 0)} ${noun}${stacked ? ` (${series.map((s) => `${full(s.values[i] ?? 0)} ${s.label.toLowerCase()}`).join(', ')})` : ''}`;
 
-  const tip = active !== null ? active : null;
+  const tip = active !== null && active < n ? active : null;
   const align = tip === null ? 'center' : tip < n * 0.18 ? 'start' : tip > n * 0.82 ? 'end' : 'center';
 
   return (
@@ -179,7 +180,7 @@ export function ColumnChart({ days, series, height = 168, noun }: { days: readon
                   slots.current[i] = el;
                 }}
                 type="button"
-                tabIndex={i === focused ? 0 : -1}
+                tabIndex={i === tabStop ? 0 : -1}
                 aria-label={label(i)}
                 onPointerEnter={() => setActive(i)}
                 onFocus={() => {

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/components/ui';
 import { CameraStudio } from '@/features/camera/CameraStudio';
 import { DEFAULT_PREFS, useCameraStore } from '@/features/camera/store';
+import { HIDDEN_RELEASE_MS } from '@/features/camera/useCameraStream';
 import { type Mounted, mount, run } from '@/test/render';
 
 type FakeTrack = {
@@ -286,5 +287,57 @@ describe('keyboard shortcuts', () => {
     await settle();
     await key('g');
     expect(state().grid).toBe(false);
+  });
+});
+
+describe('what can change while the browser is still answering', () => {
+  it('switching to Photo while the microphone prompt is up does not start a recording that has no Stop button', async () => {
+    let allowMic: () => void = () => {};
+    const { getUserMedia, stream } = installMedia();
+    const mic = makeTrack();
+    getUserMedia.mockImplementation(((c: MediaStreamConstraints) =>
+      c.audio ? new Promise<MediaStream>((r) => (allowMic = () => r(makeStream(mic)))) : Promise.resolve(stream)) as never);
+    const started = vi.fn();
+    vi.stubGlobal(
+      'MediaRecorder',
+      class {
+        constructor() {
+          started();
+        }
+      },
+    );
+    view = await mount(studio(true));
+    await settle();
+    await run(() => document.querySelector<HTMLElement>('[aria-label="Video mode"]')?.click());
+    await run(() => document.querySelector<HTMLElement>('[aria-label="Start recording"]')?.click());
+    await run(() => document.querySelector<HTMLElement>('[aria-label="Photo mode"]')?.click());
+    for (const side of ['videoWidth', 'videoHeight']) Object.defineProperty(HTMLVideoElement.prototype, side, { configurable: true, get: () => 720 });
+    const pictures = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    await run(() => allowMic());
+    await settle();
+    expect(mic.stop).toHaveBeenCalled();
+    expect(pictures).not.toHaveBeenCalled(); // the recorder's canvas was never set up
+    expect(started).not.toHaveBeenCalled();
+    pictures.mockRestore();
+    for (const side of ['videoWidth', 'videoHeight']) Reflect.deleteProperty(HTMLVideoElement.prototype, side);
+  });
+
+  it('releases a camera that only came on after the tab was already hidden', async () => {
+    let open: () => void = () => {};
+    const { track, getUserMedia, stream } = installMedia();
+    getUserMedia.mockImplementation((() => new Promise<MediaStream>((r) => (open = () => r(stream)))) as never);
+    view = await mount(studio(true));
+    await settle();
+    vi.useFakeTimers();
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      await run(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await run(() => open());
+      await run(async () => void (await vi.advanceTimersByTimeAsync(HIDDEN_RELEASE_MS + 100)));
+      expect(track.stop).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    }
   });
 });

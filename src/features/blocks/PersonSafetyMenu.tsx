@@ -110,11 +110,12 @@ export function PersonSafetyMenu({ userId, name, report }: { userId: string; nam
     if (item.action === 'mute' || item.action === 'block')
       notify.undo(
         item.done.title,
-        () =>
-          void useBlocksStore
-            .getState()
-            .clear(userId)
-            .catch((err) => notify.error(`Couldn’t undo that`, explainBlocksError(err))),
+        () => {
+          const now = useBlocksStore.getState();
+          // back to how it was: someone who was muted before being blocked is muted again
+          const back = item.action === 'block' && relationship === 'muted' ? now.set(userId, 'mute', name) : now.clear(userId);
+          void back.catch((err) => notify.error(`Couldn’t undo that`, explainBlocksError(err)));
+        },
         item.done.description,
       );
     else notify.success(item.done.title);

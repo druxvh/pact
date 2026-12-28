@@ -49,3 +49,11 @@ describe('url helpers', () => {
     expect(normalizeUrl('nodots')).toBeNull();
   });
 });
+
+describe('numbers that only look like an address', () => {
+  it('are searched for (opening one throws)', () => {
+    for (const q of ['999.999.999.999', '1.2.3.4:99999', 'localhost:99999']) expect(resolveInput(q)).toEqual({ kind: 'search', query: q });
+    expect(resolveInput('192.168.1.1')).toEqual({ kind: 'url', url: 'http://192.168.1.1' });
+    expect(resolveInput('localhost:3000/a')).toEqual({ kind: 'url', url: 'http://localhost:3000/a' });
+  });
+});

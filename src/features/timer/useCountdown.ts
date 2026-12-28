@@ -12,6 +12,7 @@ export function useCountdown() {
   const remainingMs = useTimerStore((s) => s.remainingMs);
   const phase = useTimerStore((s) => s.phase);
   const durations = useTimerStore((s) => s.durations);
+  const sessionMs = useTimerStore((s) => s.sessionMs);
   const [, bump] = useReducer((n: number) => n + 1, 0);
 
   useEffect(() => {
@@ -35,7 +36,7 @@ export function useCountdown() {
   }, [status, endsAt]);
 
   const remaining = remainingNow({ status, endsAt, remainingMs });
-  const total = totalMs({ phase, durations });
+  const total = totalMs({ status, phase, durations, sessionMs });
   return {
     status,
     phase,

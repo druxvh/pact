@@ -94,11 +94,17 @@ function SourcesPanel() {
                   <IconButton label={`Remove ${c.name}`} size="icon-sm" variant="danger" onClick={() => removeCustomFeed(c.id)}>
                     <Trash2 />
                   </IconButton>
-                  <Switch
-                    checked={following.has(c.id)}
-                    onCheckedChange={(on) => (on ? followSource(c.id) : unfollowSource(c.id))}
-                    aria-label={`Follow ${c.name}`}
-                  />
+                  {hidden.has(c.id) ? (
+                    <Button size="xs" variant="ghost" onClick={() => unhideSource(c.id)}>
+                      Hidden · Show
+                    </Button>
+                  ) : (
+                    <Switch
+                      checked={following.has(c.id)}
+                      onCheckedChange={(on) => (on ? followSource(c.id) : unfollowSource(c.id))}
+                      aria-label={`Follow ${c.name}`}
+                    />
+                  )}
                 </Row>
               ))}
             </ul>

@@ -206,11 +206,13 @@ html[data-style='grind'] :focus-visible {
 }
 /* a field (and the select's trigger) takes a heavy underline instead of a ring: the box stays, a bar grows under it */
 html[data-style='grind']
-  :is(input, textarea, select, [role='combobox']):not([type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):focus-visible {
+  :is(input, textarea, select, [role='combobox']):not([class*='bg-transparent'], [type='checkbox'], [type='radio'], [type='range'], [type='color'], [type='file']):focus-visible {
   outline: none;
   box-shadow: 0 5px 0 0 var(--gr-focus);
 }
+/* (one drawn by the box round it takes nothing itself) */
 html[data-style='grind'] :is(input, textarea)[class*='bg-transparent']:focus-visible {
+  outline: none;
   box-shadow: none;
 }
 html[data-style='grind'] :is(form, div)[class*='focus-within:border-ring']:focus-within {
@@ -371,6 +373,11 @@ html[data-style='grind'] .bg-card.border[class*='hover:shadow']:hover {
   translate: -2px -2px;
   box-shadow: 6px 6px 0 var(--gr-shadow);
   border-color: var(--gr-ink);
+}
+/* the story J and K have reached (Discover): its ring is a shadow, which the hard shadow above takes the place of */
+html[data-style='grind'] [data-entry][data-selected] {
+  outline: 3px solid var(--gr-focus);
+  outline-offset: 3px;
 }
 html[data-style='grind'] .spotlight::before {
   display: none;

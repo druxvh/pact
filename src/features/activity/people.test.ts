@@ -6,6 +6,7 @@ import { MemoryServer } from '@/features/community/memoryApi';
 import { CommunityError } from '@/features/community/types';
 import { setCommunityApiForTesting } from '@/features/community/useCommunityStore';
 import { connectivity } from '@/lib/offline';
+import { useActivityStore } from './hooks';
 import { usePeopleStore, useResolvedOwners } from './people';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -190,5 +191,53 @@ describe('who is shown while lookups are failing', () => {
   it('a stranger stays unknown and is not waited for', async () => {
     await show([stranger, maya]);
     expect(host.textContent).toBe(`known=${maya};pending=false`);
+  });
+});
+
+describe('looking people up, at the edges', () => {
+  it('an answer meant for the account before this one is thrown away: who it could not read says nothing about who I can', async () => {
+    let answer = () => {};
+    setCommunityApiForTesting({
+      ...server.api(maya),
+      getProfiles: async () => {
+        await new Promise<void>((r) => {
+          answer = r;
+        });
+        return [];
+      },
+    } as CommunityApi);
+    const late = state().load([noor]);
+    state().reset(); // another account signed in
+    answer();
+    await late;
+    expect(state().failed[noor]).toBeUndefined();
+  });
+
+  it('a name made only of invisible characters is not an empty one', async () => {
+    setCommunityApiForTesting({
+      ...server.api(maya),
+      getProfiles: async () => [{ id: noor, username: 'noor', displayName: String.fromCodePoint(0x200b, 0x200b) }],
+    } as unknown as CommunityApi);
+    await state().load([noor]);
+    expect(state().people[noor]?.name).toBe('noor');
+  });
+});
+
+describe('the people in my communities', () => {
+  it('are asked for again when not one member list could be read (it is not “nobody”)', async () => {
+    const club = await server.api(noor).createCommunity({ name: 'Club', description: '', hue: 200 });
+    const invite = await server.api(noor).createInvite(club, { maxUses: null, expiresInHours: null });
+    await server.api(maya).joinCommunity(invite.code);
+    const real = server.api(maya);
+    let broken = true;
+    setCommunityApiForTesting(
+      Object.assign(server.api(maya), { listMembers: (id: string) => (broken ? Promise.reject(new CommunityError('network')) : real.listMembers(id)) }),
+    );
+    useActivityStore.getState().reset();
+    await useActivityStore.getState().loadPeers();
+    broken = false;
+    await useActivityStore.getState().loadPeers();
+    expect(useActivityStore.getState().peers).toEqual([noor]);
+    useActivityStore.getState().reset();
   });
 });

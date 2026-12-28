@@ -71,3 +71,6 @@ export function searchEmoji(query: string): string[] {
 }
 
 export const QUICK_REACTIONS = ['👍', '❤️', '😂', '🔥', '🎉', '👀'] as const;
+
+/** Is this message nothing but a few emoji (drawn big, without a bubble)? Digits, # and * count only as part of a keycap (1\uFE0F\u20E3): alone they are text. */
+export const isEmojiOnly = (text: string): boolean => /^(?:[0-9#*]\uFE0F?\u20E3|\p{Extended_Pictographic}|(?![0-9#*])\p{Emoji_Component}|\s){1,6}$/u.test(text.trim());

@@ -47,6 +47,12 @@ export const searchScale = (size: HomeSize, narrow: boolean): number => {
   return narrow ? Math.min(step, SEARCH_NARROW_CAP) : step;
 };
 
+/** The search box's multiplier when it fills a given box (the custom Home): its height decides, held back where the box is too narrow for that much text. */
+export const boxScale = ({ w, h }: { w: number; h: number }): number => {
+  const cap = w < 360 ? 1 : w < 520 ? SEARCH_NARROW_CAP : 1.8;
+  return Math.round(Math.min(cap, Math.max(0.7, h / 56)) * 100) / 100;
+};
+
 /** The CSS custom property a part reads its multiplier from (`--clock-scale`, `--search-scale`; registered in homeSize.css). */
 export const sizeVar = (part: SizePart): `--${SizePart}-scale` => `--${part}-scale`;
 

@@ -3,6 +3,7 @@ import { jpegOrientation } from '@/features/tools/lib/pdf/exif';
 import {
   AVATAR_PRESET,
   attempts,
+  browserEnv,
   CHAT_IMAGE_PRESET,
   type Decoded,
   encodeWithinCaps,
@@ -291,5 +292,18 @@ describe('the profile photo', () => {
     expect((await encodeWithinCaps({ width: 2000, height: 2000, draw: () => {} }, AVATAR_PRESET, big.env)).width).toBe(256);
     const none = fakeEnv({ width: 256, height: 256, webp: false });
     await expect(encodeWithinCaps({ width: 256, height: 256, draw: () => {} }, AVATAR_PRESET, none.env)).rejects.toMatchObject({ code: 'unsupported' });
+  });
+});
+
+describe('drawing a decoded picture', () => {
+  it('fills the whole canvas, also for a long thin screenshot whose short side was rounded', async () => {
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 104, height: 16_000, close: () => {} }));
+    const size = fitWithin(104, 16_000, 1600); // 10.4 px wide → 10
+    const setTransform = vi.fn();
+    const ctx = { setTransform, drawImage: vi.fn() } as unknown as CanvasRenderingContext2D;
+    (await browserEnv.decode(new Blob(), 1)).draw(ctx, size.width, size.height);
+    vi.unstubAllGlobals();
+    const [a, , , d] = setTransform.mock.calls[0] as number[];
+    expect([104 * (a as number), 16_000 * (d as number)]).toEqual([10, 1600]);
   });
 });

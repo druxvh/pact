@@ -62,7 +62,7 @@ export function tourSteps(kind: TourKind, { mod, captureKeys }: TourContext): To
         target: 'sections',
         side: 'right',
         title: 'There’s more behind a sign-in',
-        body: 'Notes, Kanban, Focus, Tools, Discover, Chat and VibeParty need a free account; your notes and profile then follow you from device to device. Home works without one.',
+        body: 'Notes, Kanban, Focus, Discover, Chat and VibeParty need a free account; your notes and profile then follow you from device to device. Home and Tools work without one.',
       },
       {
         id: 'sign-in',

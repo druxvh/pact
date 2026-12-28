@@ -1,5 +1,5 @@
 import { Check, Copy, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Button,
   confirm,
@@ -35,7 +35,18 @@ const NO_CHANNELS: Channel[] = [];
 
 // ── create or join ───────────────────────────────────────────────────────────
 
-export function CreateOrJoinDialog({ open, onOpenChange, initialCode }: { open: boolean; onOpenChange: (o: boolean) => void; initialCode?: string }) {
+export function CreateOrJoinDialog({
+  open,
+  onOpenChange,
+  initialCode,
+  initialMode,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  initialCode?: string;
+  /** Which form it opens on (left out: the one that was used last). */
+  initialMode?: 'join' | 'create';
+}) {
   const [mode, setMode] = useState<'join' | 'create'>('join');
   const [code, setCode] = useState('');
   const [preview, setPreview] = useState<InvitePreview | null>(null);
@@ -45,15 +56,20 @@ export function CreateOrJoinDialog({ open, onOpenChange, initialCode }: { open: 
   const [hue, setHue] = useState(() => Math.floor(Math.random() * 360));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const made = useRef<string | null>(null);
+  useEffect(() => {
+    if (!open) made.current = null;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     setProblem(null);
-    if (initialCode) {
-      setMode('join');
-      setCode(initialCode);
-    }
-  }, [open, initialCode]);
+    if (initialMode) setMode(initialMode);
+    if (!initialCode) return;
+    setMode('join');
+    setCode(initialCode);
+    return () => setCode((c) => (c === initialCode ? '' : c)); // a link's code goes with the link, not into the next time it is opened
+  }, [open, initialCode, initialMode]);
 
   const clean = parseInviteCode(code);
   // Look the invite up as soon as a complete code is in the box.
@@ -109,8 +125,10 @@ export function CreateOrJoinDialog({ open, onOpenChange, initialCode }: { open: 
     setBusy(true);
     setProblem(null);
     try {
-      const id = await getCommunityApi().createCommunity({ name, description, hue });
-      await finish(id);
+      // made, but the list couldn't be read again: trying again only reads, it doesn't make a second one
+      made.current ??= await getCommunityApi().createCommunity({ name, description, hue });
+      await finish(made.current);
+      made.current = null;
       notify.success('Community created', 'Invite people from the menu next to its name.');
     } catch (err) {
       setProblem(describeError(err));

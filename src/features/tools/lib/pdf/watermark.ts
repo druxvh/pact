@@ -4,6 +4,8 @@ import {
   endText,
   PDFDocument,
   type PDFFont,
+  PDFName,
+  PDFNumber,
   popGraphicsState,
   pushGraphicsState,
   rotateAndSkewTextRadiansAndTranslate,
@@ -16,7 +18,7 @@ import {
 import { PdfError } from './errors';
 import { normalizeRotation, pointToUser, visualSize } from './geometry';
 import { checkpoint, type JobContext } from './job';
-import { loadPdf, SAVE_OPTIONS } from './ops';
+import { loadPdf, SAVE_OPTIONS, visibleBox } from './ops';
 import type { WatermarkOptions } from './types';
 import {
   CAP_HEIGHT,
@@ -83,13 +85,17 @@ export async function watermarkPdf(bytes: Uint8Array, opts: WatermarkOptions, ct
     const page = pages[index];
     if (!page) continue;
     const rotation = normalizeRotation(page.getRotation().angle);
-    const box = page.getCropBox();
-    const vis = visualSize(box, rotation);
+    const box = visibleBox(page);
+    // Big drawings count in larger steps than a point (/UserUnit). The preview and the layout work in real points.
+    const userUnit = page.node.lookup(PDFName.of('UserUnit'));
+    const unit = userUnit instanceof PDFNumber && userUnit.asNumber() > 0 ? userUnit.asNumber() : 1;
+    const units = visualSize(box, rotation);
+    const vis = { width: units.width * unit, height: units.height * unit };
     const stamps = layoutStamps(vis, w, h, { rotation: opts.rotation, layout: opts.layout, position: opts.position });
 
     const gs = page.node.newExtGState('WM', gsRef);
     const fontKey = page.node.newFontDictionary(font.name, font.ref);
-    const ops = [pushGraphicsState(), setGraphicsState(gs), setFillingRgbColor(r, g, b), beginText(), setFontAndSize(fontKey, opts.size)];
+    const ops = [pushGraphicsState(), setGraphicsState(gs), setFillingRgbColor(r, g, b), beginText(), setFontAndSize(fontKey, opts.size / unit)];
     for (const s of stamps) {
       // The layout is in what the viewer sees; map the text origin into the page's own space, turning the text with the page.
       const at = pointToUser(box, rotation, s.x / vis.width, 1 - s.y / vis.height);

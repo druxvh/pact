@@ -6,6 +6,9 @@ import { GifPicker } from '@/features/community/GifPicker';
 import { cn } from '@/lib/cn';
 import { GifOffButton, useFlag } from '@/lib/flags';
 
+/** What is left in the box once `sent` has gone out: anything typed after it while it was on its way. */
+export const typedSince = (sent: string, now: string): string => (now.startsWith(sent) ? now.slice(sent.length).trimStart() : now);
+
 /**
  * How every message box in Direct messages looks: the bar on top, the rounded field with an emoji button, the text, a count of what is
  * left near the limit, and the round send button; a hint line underneath. The simulated chats' composer (drafts, replies, pictures) and a

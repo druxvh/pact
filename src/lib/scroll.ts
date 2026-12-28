@@ -31,7 +31,11 @@ export function scrollParent(el: HTMLElement): HTMLElement | null {
   return null;
 }
 
-const reduced = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/** Settings → Animations (on <html>, see lib/motion): "Reduced" always, "Full" never, else what the OS asks for. */
+const reduced = () => {
+  const motion = document.documentElement.dataset.motion;
+  return motion === 'reduced' || (motion !== 'full' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+};
 
 export function scrollToElement(el: HTMLElement | null | undefined, opts: { block?: ScrollBlock; behavior?: 'auto' | 'smooth'; offset?: number } = {}): void {
   if (!el) return;

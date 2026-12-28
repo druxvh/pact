@@ -77,3 +77,9 @@ describe('linkLabel', () => {
     expect(linkLabel({ kind: 'website', url: 'https://www.alice.dev/blog' })).toBe('alice.dev');
   });
 });
+
+describe('a link kind that is really a word every object knows', () => {
+  it('is dropped, not a crash of the page that shows the profile', () => {
+    for (const kind of ['toString', 'constructor', '__proto__']) expect(sanitizeLinks([{ kind, url: 'https://x.com/a' }])).toEqual([]);
+  });
+});

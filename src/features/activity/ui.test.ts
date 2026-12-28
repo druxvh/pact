@@ -12,9 +12,10 @@ import type { Track } from '@/features/nowplaying/track';
 import { connectivity } from '@/lib/offline';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useUserStore } from '@/store/useUserStore';
-import { click, mount, run, type as typeInto } from '@/test/render';
+import { click, mount, press, run, type as typeInto } from '@/test/render';
 import { ActivityFeed } from './ActivityFeed';
 import { ActivitySettings } from './ActivitySettings';
+import { CommentThread } from './CommentThread';
 import { HeartButton } from './HeartButton';
 import { setActivityApiForTesting, useActivityStore } from './hooks';
 import { MemoryActivityServer } from './memoryApi';
@@ -643,6 +644,29 @@ describe('the Home feed', () => {
   });
 });
 
+describe('a comment that cannot be posted', () => {
+  it('comes back into the field, together with what was typed since', async () => {
+    const { ref } = otherNote('hello');
+    let refuse = () => {};
+    setActivityApiForTesting({
+      ...server.api(ME),
+      addComment: () =>
+        new Promise((_, no) => {
+          refuse = () => no(new ActivityError('network'));
+        }),
+    });
+    const c = await show(createElement(CommentThread, { subject: ref, context: { kind: 'note' } }));
+    await wait();
+    const input = c.querySelector('input') as HTMLInputElement;
+    await typeInto(input, 'first');
+    await press(input, 'Enter');
+    await typeInto(input, 'second');
+    await run(() => refuse());
+    await wait();
+    expect(input.value).toBe('first second');
+  });
+});
+
 describe('the note composer', () => {
   const open = async () => {
     const c = await show(createElement(NoteComposerHost));
@@ -682,6 +706,29 @@ describe('the note composer', () => {
     expect(share().disabled).toBe(true);
     await typeInto(field(), 'something');
     expect(share().disabled).toBe(false);
+  });
+
+  it('keeps the audience you picked when your setting arrives a moment later', async () => {
+    let answer = () => {};
+    const real = server.api(ME);
+    setActivityApiForTesting({
+      ...real,
+      getNotesVisibility: async () => {
+        await new Promise<void>((r) => {
+          answer = r;
+        });
+        return 'everyone';
+      },
+    });
+    await open();
+    const picker = document.body.querySelector('[aria-label="Who can see your note"]') as HTMLElement;
+    // (the list itself needs a real pointer: the choice is made through the field a browser's autofill would use)
+    await typeInto(picker.parentElement?.querySelector('input[aria-hidden="true"]') as HTMLInputElement, 'off');
+    await wait();
+    expect(picker.textContent).toContain('Nobody');
+    await run(() => answer());
+    await wait();
+    expect(picker.textContent).toContain('Nobody');
   });
 
   it('explains calmly when notes aren’t available on this server yet', async () => {

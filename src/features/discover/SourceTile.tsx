@@ -72,7 +72,9 @@ export function Cover({
   imgClassName?: string;
   priority?: boolean;
 }) {
-  const [state, setState] = useState<'loading' | 'ok' | 'failed'>('loading');
+  // What is known is about ONE address: the reader (and the top story) show the next story in the same place, and its picture starts over.
+  const [seen, setSeen] = useState<{ src: string | null; state: 'ok' | 'failed' } | null>(null);
+  const state = seen?.src === src ? seen.state : 'loading';
   return (
     <div className={cn('relative overflow-hidden bg-muted', className)}>
       {(!src || state === 'failed') && <CoverPlaceholder source={source} className="absolute inset-0" />}
@@ -84,10 +86,10 @@ export function Cover({
           decoding="async"
           referrerPolicy="no-referrer"
           draggable={false}
-          onLoad={() => setState('ok')}
-          onError={() => setState('failed')}
+          onLoad={() => setSeen({ src, state: 'ok' })}
+          onError={() => setSeen({ src, state: 'failed' })}
           className={cn(
-            'size-full object-cover transition-[opacity,transform] duration-500 ease-out-expo',
+            'size-full object-cover transition-[opacity,scale] duration-500 ease-out-expo',
             state === 'ok' ? 'opacity-100' : 'opacity-0',
             imgClassName,
           )}

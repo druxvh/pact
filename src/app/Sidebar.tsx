@@ -110,7 +110,7 @@ export function MobileNav({ badges = {} }: { badges?: Badges }) {
             key={item.id}
             type="button"
             data-tour={`nav-${item.id}`}
-            aria-label={item.label}
+            aria-label={typeof badge === 'number' ? `${item.label}, ${badge > 99 ? '99+' : badge} unread` : item.label}
             aria-current={active ? 'page' : undefined}
             onClick={() => go(item.id)}
             className={cn(

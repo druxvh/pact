@@ -492,6 +492,7 @@ describe('surviving a service-worker restart', () => {
     hub = new NowPlayingHub(deps(), state);
     hub.setConfig(SHARING);
     expect(last()).toMatchObject({ track: { title: 'Night Drive' } });
+    await flush(); // (its own first publish is answered; stopping in the middle of one is tested below)
     hub.tabClosed(1); // the tab closed while the worker slept
     await flush();
     expect(cleared).toBe(1);
@@ -515,5 +516,22 @@ describe('surviving a service-worker restart', () => {
     expect(out.tabs.map(([id]) => id)).toEqual([1]);
     expect(out.tabs[0]?.[1].track.artworkUrl).toBeNull(); // re-validated
     expect(out.held).toBe(true);
+  });
+});
+
+describe('stopping while a publish is on its way', () => {
+  it('removes the track the late answer says was published', async () => {
+    let answerNow: (r: PublishResult) => void = () => {};
+    hub = new NowPlayingHub({ ...deps(), publish: () => new Promise((r) => (answerNow = r)) });
+    hub.setConfig(SHARING);
+    hub.report(1, SPOTIFY, report());
+    await wait(PUBLISH_DELAY_MS);
+    hub.setConfig({ ...SHARING, paused: true });
+    await flush();
+    const before = cleared;
+    answerNow('ok'); // the row was written after our delete
+    await flush();
+    expect(cleared).toBe(before + 1);
+    expect(hub.holdsPublication).toBe(false);
   });
 });

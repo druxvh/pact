@@ -69,7 +69,10 @@ export function RectBox({
     const delta = d[e.key];
     if (!delta) return;
     e.preventDefault();
-    onChange(resizeRect(rect, e.altKey ? 'se' : 'move', delta[0], delta[1], { aspect: lockAspect, minW: 0.03, minH: 0.02 }));
+    let [dx, dy] = delta;
+    // a locked shape follows the larger of the two movements, so shrinking needs both to go inwards
+    if (e.altKey && lockAspect) [dx, dy] = dx !== 0 ? [dx, dx / lockAspect] : [dy * lockAspect, dy];
+    onChange(resizeRect(rect, e.altKey ? 'se' : 'move', dx, dy, { aspect: lockAspect, minW: 0.03, minH: 0.02 }));
   };
 
   return (

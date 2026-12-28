@@ -65,6 +65,8 @@ function styleEl(): HTMLStyleElement {
 }
 
 let lastFontCss = '';
+/** Which call to `applyAppearance` is the latest: only its fonts may write the first-paint cache (an older one's can take longer to load). */
+let turn = 0;
 
 function writeBoot(css: string, mode: string, icon: string, style: string, tone: string) {
   try {
@@ -100,6 +102,7 @@ export function applyAppearance(s: Snapshot): void {
   const icon = currentFaviconHref(s.accent);
   setFavicon(icon);
   writeBoot(css, mode, icon, style, tone);
+  const mine = ++turn;
 
   // Fonts load lazily; once their @font-face CSS is known, cache it for the next boot too. A style's display font comes along.
   const wanted = [s.font, s.monoFont, ...themeStyleById(style).fonts].map((id) => fontById(id)).filter((f) => f && !f.builtIn);
@@ -109,10 +112,14 @@ export function applyAppearance(s: Snapshot): void {
       await ensureFont(f.id);
       return fontCss(f);
     }),
-  ).then((faces) => {
-    lastFontCss = faces.join('');
-    writeBoot(css, mode, icon, style, tone);
-  });
+  ).then(
+    (faces) => {
+      if (mine !== turn) return;
+      lastFontCss = faces.join('');
+      writeBoot(css, mode, icon, style, tone);
+    },
+    () => {}, // a font that didn't load: the page keeps its fallback face
+  );
 }
 
 let started = false;

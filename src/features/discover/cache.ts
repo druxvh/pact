@@ -3,6 +3,7 @@
  * (stale-while-revalidate). It is a cache, not data: it holds no article bodies (they're large and untrusted), is capped,
  * is not part of backups, and is wiped when a different account signs in (see lib/supabase/owner.ts).
  */
+import { persistenceFrozen } from '@/lib/persist';
 import { toArticle } from './logic';
 import type { Article } from './types';
 
@@ -73,6 +74,7 @@ export function loadCache(): SlotMap {
 }
 
 export function saveCache(slots: SlotMap): void {
+  if (persistenceFrozen()) return; // this device's data is being wiped or replaced: a save still on its way must not bring the old account's feeds back
   try {
     localStorage.setItem(DISCOVER_CACHE_KEY, JSON.stringify({ v: VERSION, feeds: trimForCache(slots) }));
   } catch {

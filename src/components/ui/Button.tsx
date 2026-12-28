@@ -8,7 +8,7 @@ export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'icon-xs' | 'icon-sm' | 'ic
 
 const base =
   'relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap font-medium ' +
-  'transition-[background-color,color,border-color,box-shadow,transform,opacity,filter] duration-150 ease-out-quart ' +
+  'transition-[background-color,color,border-color,box-shadow,translate,scale,opacity,filter] duration-150 ease-out-quart ' +
   'active:scale-[0.97] disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg]:size-4';
 
 const variants: Record<ButtonVariant, string> = {

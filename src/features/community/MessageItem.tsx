@@ -152,6 +152,7 @@ export function MessageItem({
       title: 'Hide this message?',
       description: 'Members will see that a moderator hid it. You and other moderators can still read and restore it.',
       label: 'Reason (optional)',
+      optional: true,
       maxLength: 200,
       confirmLabel: 'Hide message',
     });
@@ -197,8 +198,9 @@ export function MessageItem({
             maxLength={4000}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
+              if (isImeEvent(e.nativeEvent)) return; // Escape and Enter are the input method's while it is composing
               if (e.key === 'Escape') setEditing(false);
-              if (e.key === 'Enter' && !e.shiftKey && !isImeEvent(e.nativeEvent)) {
+              if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
                 if (draft.trim())
                   void run(async () => {
@@ -228,8 +230,9 @@ export function MessageItem({
             <Link2Off className="size-3" aria-hidden="true" /> A moderator removed links from this message.
           </p>
         )}
-        {m.attachments.map((a) => (
-          <AttachmentView key={a.path} attachment={a} />
+        {m.attachments.map((a, i) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the same picture twice in one message is one stored file, so the path alone isn't unique
+          <AttachmentView key={`${a.path}#${i}`} attachment={a} />
         ))}
         {urls.map((u) => (
           <LinkPreviewCard key={u} url={u} />

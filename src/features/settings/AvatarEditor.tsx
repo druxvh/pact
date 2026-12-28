@@ -34,14 +34,18 @@ import { useUserStore } from '@/store/useUserStore';
 
 /** Drag to position, slide to zoom, save a 256×256 WebP. */
 export function CropDialog({ file, onClose }: { file: File; onClose: () => void }) {
-  const [url] = useState(() => URL.createObjectURL(file));
+  const [url, setUrl] = useState<string>();
   const imgRef = useRef<HTMLImageElement>(null);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [crop, setCrop] = useState<Crop>({ zoom: 1, x: 0, y: 0 });
   const [busy, setBusy] = useState(false);
   const drag = useRef<{ px: number; py: number; x: number; y: number } | null>(null);
 
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  useEffect(() => {
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
 
   const apply = (next: Crop) => size && setCrop(clampCrop(size.w, size.h, next));
   const scale = size ? coverScale(size.w, size.h) * crop.zoom : 1;
@@ -105,6 +109,10 @@ export function CropDialog({ file, onClose }: { file: File; onClose: () => void 
               alt=""
               draggable={false}
               onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+              onError={() => {
+                notify.error('Couldn’t open that photo', 'The file may be damaged. Try a different image.');
+                onClose();
+              }}
               className="pointer-events-none absolute left-1/2 top-1/2 max-w-none"
               style={{
                 width: size ? size.w : undefined,

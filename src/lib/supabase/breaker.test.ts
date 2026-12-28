@@ -206,3 +206,14 @@ describe('a missing migration', () => {
     expect(upstream).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('a remembered "not in the database" from a clock that was ahead', () => {
+  it('is not believed for longer than it could have been set for', async () => {
+    const s = setup(() => json(200, []));
+    s.store.setItem(
+      MISSING_KEY,
+      JSON.stringify({ 'GET /rest/v1/things?select=': { status: 404, body: { code: 'PGRST205' }, until: 1_000_000 + 365 * 86_400_000 } }),
+    );
+    expect((await s.b.fetch(`${URL_BASE}/things`, withAuth('t'))).status).toBe(200);
+  });
+});

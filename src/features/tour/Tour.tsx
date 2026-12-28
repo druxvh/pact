@@ -183,12 +183,13 @@ function TourOverlay() {
   const next = useCallback(() => (at >= last ? finish() : goTo(at + 1)), [at, last, finish, goTo]);
   const back = useCallback(() => goTo(Math.max(0, at - 1)), [at, goTo]);
 
-  // Keyboard: Esc skips, ←/→ move, Tab stays inside the card. Capture phase, so nothing underneath (g-chords, ⌘K…) also fires.
+  // Keyboard: Esc skips, ←/→ move, Tab stays inside the card. Capture phase and stopped here, so nothing underneath (`/`, `e`, g-chords, ⌘K…) also fires.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.altKey || e.metaKey || e.ctrlKey) return; // the browser's own (Alt+← is Back)
       if (e.key === 'Escape') {
         e.preventDefault();
-        e.stopPropagation();
         finish();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();

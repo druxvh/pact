@@ -90,7 +90,8 @@ const firstGrapheme = (s: string): string => {
 /** The first emoji in the text, or null when it holds none (so a stray letter can't become an "icon"). */
 export function emojiOf(text: string): string | null {
   const g = firstGrapheme(text);
-  return g && /\p{Extended_Pictographic}/u.test(g) ? g : null;
+  // (a flag is a pair of regional indicators and a keycap ends in U+20E3: neither is "pictographic")
+  return g && /\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|\u20e3/u.test(g) ? g : null;
 }
 
 export const emojiIcon = (emoji: string) => `${EMOJI_PREFIX}${emoji}`;
@@ -102,7 +103,7 @@ export function resolveIcon(icon: string): ResolvedIcon {
     const e = emojiOf(icon.slice(EMOJI_PREFIX.length));
     if (e) return { kind: 'emoji', emoji: e };
   }
-  return { kind: 'lucide', Icon: (PRESET_ICONS as Record<string, LucideIcon>)[icon] ?? Timer };
+  return { kind: 'lucide', Icon: (Object.hasOwn(PRESET_ICONS, icon) && (PRESET_ICONS as Record<string, LucideIcon>)[icon]) || Timer };
 }
 
 /** Clean up user input (and anything read back from storage): trimmed name, whole minutes in range, a known icon. */
@@ -116,7 +117,7 @@ export function sanitizePreset(input: { id: string; name: unknown; icon: unknown
     ? emojiOf(raw.slice(EMOJI_PREFIX.length))
       ? emojiIcon(emojiOf(raw.slice(EMOJI_PREFIX.length)) as string)
       : 'timer'
-    : raw in PRESET_ICONS
+    : Object.hasOwn(PRESET_ICONS, raw)
       ? raw
       : 'timer';
   return { id: input.id, name, icon, minutes };

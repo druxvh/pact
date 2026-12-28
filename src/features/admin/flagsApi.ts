@@ -42,8 +42,8 @@ export function createFlagsAdminApi(client: () => RpcClient | null): FlagsAdminA
   const rpc = async (fn: string, args?: Record<string, unknown>) => {
     const c = client();
     if (!c) throw new AdminError('unavailable', 'Accounts aren’t set up in this build.');
-    const { data, error } = await c.rpc(fn, args);
-    if (error) throw toAdminError(error);
+    const { data, error, status } = await c.rpc(fn, args);
+    if (error) throw toAdminError({ status, ...error });
     return data;
   };
   return {

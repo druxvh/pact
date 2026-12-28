@@ -130,6 +130,20 @@ describe('the tour overlay', () => {
     opener.remove();
   });
 
+  it('keeps every key to itself: nothing on the page underneath hears it, and the browser keeps its own', async () => {
+    const heard = vi.fn();
+    window.addEventListener('keydown', heard);
+    useTourStore.getState().start('full');
+    view = await mount(createElement(Tour));
+    await press(document.body, '/');
+    await press(document.body, 'e');
+    const back = new KeyboardEvent('keydown', { key: 'ArrowLeft', altKey: true, bubbles: true, cancelable: true });
+    await run(() => void document.body.dispatchEvent(back));
+    window.removeEventListener('keydown', heard);
+    expect(heard).not.toHaveBeenCalled();
+    expect(back.defaultPrevented).toBe(false);
+  });
+
   it('with the target hidden (a phone has no sidebar rail) it still works, as a centred card', async () => {
     for (const a of anchors.splice(0)) a.remove();
     anchor('sections', { top: 0, left: 0, width: 0, height: 0 }); // display:none measures as 0 × 0

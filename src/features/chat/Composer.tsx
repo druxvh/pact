@@ -2,7 +2,7 @@ import { ImagePlus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IconButton } from '@/components/ui';
-import { ComposerFrame } from '@/features/chat/ComposerFrame';
+import { ComposerFrame, typedSince } from '@/features/chat/ComposerFrame';
 import { putBlob } from '@/features/chat/idb';
 import { useChatStore } from '@/features/chat/store';
 import { type Attachment, MAX_ATTACHMENT_BYTES, MAX_MESSAGE_LENGTH } from '@/features/chat/types';
@@ -48,6 +48,9 @@ export function Composer({
   const saveTimer = useRef<number | undefined>(undefined);
   /** Typed but not yet saved to the store (the save is debounced). */
   const unsaved = useRef<string | null>(null);
+  /** What the box holds now — a send that takes a while (a picture being shrunk) looks here for what was typed meanwhile. */
+  const latest = useRef({ text, pending });
+  latest.current = { text, pending };
 
   // New conversation → load its draft; focus the box.
   useEffect(() => {
@@ -64,6 +67,7 @@ export function Composer({
     () => () => {
       window.clearTimeout(saveTimer.current);
       if (unsaved.current !== null) useChatStore.getState().setDraft(conversationId, unsaved.current);
+      for (const x of latest.current.pending) URL.revokeObjectURL(x.url);
     },
     [conversationId],
   );
@@ -151,10 +155,12 @@ export function Composer({
       if (pending.length > 0 && attachments.length === 0 && text.trim().length === 0) return;
       sendMessage({ conversationId, body: text, attachments, replyTo: replyId ?? undefined });
       for (const p of pending) URL.revokeObjectURL(p.url);
-      setPending([]);
-      setText('');
+      setPending((cur) => cur.filter((x) => !pending.includes(x)));
+      const rest = typedSince(text, latest.current.text);
+      setText(rest);
       window.clearTimeout(saveTimer.current);
       unsaved.current = null;
+      if (rest) setDraft(conversationId, rest);
     } catch {
       notify.error('Couldn’t send', 'Your browser blocked storing the attachment.');
     } finally {

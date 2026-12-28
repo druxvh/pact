@@ -74,11 +74,12 @@ export function prepareBundle(bundle: Bundle, now: string): PreparedBundle {
       warnings.push(
         `${counter.dropped} unreadable ${counter.dropped === 1 ? 'entry' : 'entries'} in ${spec.label} ${counter.dropped === 1 ? 'was' : 'were'} skipped.`,
       );
+    const normalize = spec.normalize ?? ((x: Rec) => x);
     areas.push({
       spec,
       version: env.version,
       strict,
-      state: strict ? (spec.normalize ?? ((x: Rec) => x))(spec.repair ? spec.repair(parsed, now) : parsed) : parsed,
+      state: normalize(strict && spec.repair ? spec.repair(parsed, now) : parsed),
       dropped: counter.dropped,
     });
   }

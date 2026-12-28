@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ClockFrame } from '@/features/home/ClockFrame';
-import { useHomeLayoutStore } from '@/features/home/layout';
+import { useClockLook } from '@/features/home/clockLook';
 import { dayState, formatLeft } from '@/lib/dayClock';
 import { useAppearanceStore } from '@/store/useAppearanceStore';
 
@@ -75,7 +75,7 @@ function DayBar() {
  */
 export function GrindDayBar() {
   const grind = useAppearanceStore((s) => s.style === 'grind');
-  const clock = useHomeLayoutStore((s) => s.layout.clockStyle);
+  const clock = useClockLook().clockStyle;
   if (!grind || clock === 'none') return null;
   return (
     // its labels are 10–12px at Medium: the strip shrinks no further than 90%, so Small keeps them readable

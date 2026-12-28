@@ -125,6 +125,7 @@ export default function PdfPagesTool() {
                   draggable
                   onDragStart={() => setDragFrom(idx)}
                   onDragOver={(e) => {
+                    if (dragFrom === null) return; // a file from outside, not a row of this list
                     e.preventDefault();
                     setDragOver(idx);
                   }}
@@ -132,7 +133,8 @@ export default function PdfPagesTool() {
                     setDragFrom(null);
                     setDragOver(null);
                   }}
-                  onDrop={() => {
+                  onDrop={(e) => {
+                    e.preventDefault();
                     if (dragFrom !== null) setItems((c) => moveItem(c, dragFrom, idx));
                     setDragFrom(null);
                     setDragOver(null);

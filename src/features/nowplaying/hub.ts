@@ -257,6 +257,7 @@ export class NowPlayingHub {
     }
     this.published = result === 'ok' ? track : null;
     if (result === 'ok') {
+      this.held = true; // also when sharing was stopped meanwhile: the row was written after that delete, so `update` removes it again
       this.failures = 0;
       this.blockedUntil = 0;
     } else if (result === 'error' || result === 'signed-out' || result === 'rate-limited') {

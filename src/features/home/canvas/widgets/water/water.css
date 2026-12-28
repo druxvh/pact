@@ -1,0 +1,131 @@
+/* Water's own colour, in each style's hand: blue where the style has colour, ink where it has none. Text is written over it, so it stays a wash. */
+[data-water] {
+  --water: oklch(0.7 0.13 235);
+  --water-back: color-mix(in oklab, var(--water) 34%, transparent);
+  --water-front: color-mix(in oklab, var(--water) 62%, transparent);
+  --water-line: oklch(0.55 0.13 240);
+}
+.dark [data-water] {
+  --water: oklch(0.62 0.14 240);
+  --water-line: oklch(0.76 0.12 230);
+}
+html[data-style='ultramarine'] [data-water] {
+  --water: var(--brand);
+  --water-line: var(--brand-text);
+  --water-back: color-mix(in oklab, var(--water) 20%, transparent);
+  --water-front: color-mix(in oklab, var(--water) 36%, transparent);
+}
+html.dark[data-style='ultramarine'] [data-water] {
+  --water-back: color-mix(in oklab, var(--water) 45%, transparent);
+  --water-front: color-mix(in oklab, var(--water) 80%, transparent);
+}
+html[data-style='dusk'] [data-water] {
+  --water: var(--du-foam);
+  --water-line: var(--du-pine);
+}
+html.dark[data-style='dusk'] [data-water] {
+  --water: var(--du-pine);
+  --water-line: var(--du-foam);
+  --water-front: color-mix(in oklab, var(--water) 82%, transparent);
+}
+html[data-style='petal'] [data-water] {
+  --water: #8cc4f2;
+  --water-line: #3d78b8;
+}
+html.dark[data-style='petal'] [data-water] {
+  --water: #5f93d6;
+  --water-line: var(--pt-blue);
+}
+html:is([data-style='stark'], [data-style='grind'], [data-style='dotmatrix']) [data-water] {
+  --water: var(--foreground);
+  --water-line: var(--foreground);
+  --water-back: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --water-front: color-mix(in oklab, var(--foreground) 20%, transparent);
+}
+/* Dot Matrix: a screen of dots with a level, not a wash */
+html[data-style='dotmatrix'] [data-water] [data-water-body] {
+  --water-back: color-mix(in oklab, var(--foreground) 34%, transparent);
+  --water-front: color-mix(in oklab, var(--foreground) 34%, transparent);
+  -webkit-mask-image: radial-gradient(circle at center, #000 1.3px, transparent 1.7px);
+  mask-image: radial-gradient(circle at center, #000 1.3px, transparent 1.7px);
+  -webkit-mask-size: 6px 6px;
+  mask-size: 6px 6px;
+}
+/* …and the number written over it clears its own space, dots on dots being unreadable */
+html[data-style='dotmatrix'] button [data-water-number] {
+  padding: 0.06em 0.14em;
+  border-radius: var(--radius-sm);
+  background: var(--card);
+}
+
+/* Two waves pass each other; only `transform` moves, so the compositor does all the work. */
+@keyframes water-drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes water-slosh {
+  0% {
+    transform: scaleY(1);
+  }
+  25% {
+    transform: scaleY(2.4);
+  }
+  60% {
+    transform: scaleY(1.6);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+@keyframes water-drop {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scaleY(0.8);
+  }
+  20% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(var(--fall)) scaleY(1.25);
+  }
+}
+@keyframes water-bubble {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.5);
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(var(--rise)) scale(1);
+  }
+}
+[data-water-level] {
+  transition: transform 0.9s cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+[data-water-wave] {
+  animation: water-drift 7s linear infinite;
+}
+[data-water-wave='back'] {
+  animation-duration: 11s;
+  animation-direction: reverse;
+}
+[data-water-slosh] {
+  transform-origin: 50% 100%;
+  animation: water-slosh 1.5s cubic-bezier(0.3, 0.6, 0.3, 1);
+}
+[data-water-drop] {
+  opacity: 0;
+  animation: water-drop 0.42s cubic-bezier(0.5, 0, 0.9, 0.6);
+}
+[data-water-bubble] {
+  opacity: 0;
+  animation: water-bubble 2.6s ease-out var(--wait) 2;
+}

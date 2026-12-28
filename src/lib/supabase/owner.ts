@@ -14,6 +14,7 @@
  */
 import { clearCaptures } from '@/features/camera/gallery';
 import { clearBlobs } from '@/features/chat/idb';
+import { clearWidgetAssets } from '@/lib/assets';
 import { clearSnapshots, idbSnapshotDb } from '@/lib/backup/db';
 import { freezePersistence, listenForDeviceWipe } from '@/lib/persist';
 import { AUTH_STORAGE_KEY } from '@/lib/supabase/client';
@@ -32,6 +33,10 @@ const PERSONAL_KEYS = [
   'pact-timer',
   'pact-chat',
   'pact-home-layout',
+  'pact-home-canvas',
+  'pact-widget-data', // habits, moods, lists, sticky notes
+  'pact-widget-keys', // API keys the previous account attached
+  'pact-widget-cache', // answers fetched for their places, coins, repositories
   'pact-main-focus',
   'pact-discover',
   'pact-discover-cache',
@@ -98,23 +103,31 @@ export async function wipePersonalData(): Promise<void> {
   } catch {
     /* storage unavailable */
   }
-  await Promise.all([clearBlobs().catch(() => {}), clearSnapshots().catch(() => {}), clearCaptures()]);
+  await Promise.all([clearBlobs().catch(() => {}), clearSnapshots().catch(() => {}), clearCaptures(), clearWidgetAssets().catch(() => {})]);
 }
 
 /**
- * What this device holds that is NOT in anyone's account: notes sync, so a wipe loses nothing of them, but tasks, focus history, chats and the
- * snapshots a person made (or that sign-out left for them) exist only here.
+ * What this device holds that is NOT in anyone's account: notes sync, so a wipe loses nothing of them, but tasks, focus history, chats, what
+ * widgets hold (habits, lists, sticky notes), custom commands, saved articles and the snapshots a person made (or that sign-out left for them) exist only here.
  */
-export type DeviceOnlyData = { tasks: number; sessions: number; messages: number; snapshots: number };
+export type DeviceOnlyData = {
+  tasks: number;
+  sessions: number;
+  messages: number;
+  snapshots: number;
+  widgets: number;
+  commands: number;
+  articles: number;
+};
 
-export const hasDeviceOnlyData = (d: DeviceOnlyData): boolean => d.tasks + d.sessions + d.messages + d.snapshots > 0;
+export const hasDeviceOnlyData = (d: DeviceOnlyData): boolean => Object.values(d).some((n) => n > 0);
 
 /** How many items a persisted store holds in `field` — read from the stored JSON, without loading the store. */
 function storedCount(key: string, field: string): number {
   try {
     const raw = localStorage.getItem(key);
     const list = raw ? (JSON.parse(raw) as { state?: Record<string, unknown> } | null)?.state?.[field] : undefined;
-    return Array.isArray(list) ? list.length : 0;
+    return list && typeof list === 'object' ? Object.keys(list).length : 0;
   } catch {
     return 0;
   }
@@ -131,6 +144,9 @@ export async function deviceOnlyData(): Promise<DeviceOnlyData> {
     sessions: storedCount('pact-timer', 'sessions'),
     messages: storedCount('pact-chat', 'messages'),
     snapshots,
+    widgets: storedCount('pact-widget-data', 'data'),
+    commands: storedCount('pact-commands', 'items'),
+    articles: storedCount('pact-discover', 'saved'),
   };
 }
 

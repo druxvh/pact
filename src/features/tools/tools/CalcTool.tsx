@@ -63,7 +63,7 @@ export function CalcTool() {
       const before = expr.slice(0, s);
       const open = (before.match(/\(/g) ?? []).length;
       const close = (before.match(/\)/g) ?? []).length;
-      t = open > close && /[\d)πe]$/.test(before) ? ')' : '(';
+      t = open > close && /[\d.)πe%!]$/.test(before) ? ')' : '(';
     }
     setExpr(expr.slice(0, s) + t + expr.slice(e));
     requestAnimationFrame(() => {

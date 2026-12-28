@@ -1,0 +1,39 @@
+/* The moon keeps its own light in both modes; styles with one ink draw it in theirs. */
+.sky-moon {
+  --moon-lit: oklch(0.94 0.025 90);
+  --moon-edge: oklch(0.8 0.035 80);
+  --moon-sea: oklch(0.7 0.03 75);
+  --moon-dark: oklch(0.36 0.025 275);
+  --moon-glow: oklch(0.9 0.05 90 / 55%);
+}
+.dark .sky-moon {
+  --moon-dark: oklch(0.27 0.02 275);
+}
+html[data-style='stark'] .sky-moon,
+html[data-style='dotmatrix'] .sky-moon {
+  --moon-lit: oklch(0.97 0 0);
+  --moon-edge: oklch(0.86 0 0);
+  --moon-sea: oklch(0.72 0 0);
+  --moon-dark: oklch(0.3 0 0);
+  --moon-glow: transparent;
+}
+html[data-style='ultramarine'] .sky-moon {
+  --moon-dark: color-mix(in oklab, var(--brand) 78%, black);
+  --moon-glow: transparent;
+}
+html[data-style='grind'] .sky-moon {
+  --moon-dark: oklch(0.24 0.005 90);
+  --moon-glow: transparent;
+}
+html[data-style='dusk'] .sky-moon {
+  --moon-lit: oklch(0.95 0.03 70);
+  --moon-edge: oklch(0.85 0.055 55);
+  --moon-sea: oklch(0.74 0.05 40);
+  --moon-dark: oklch(0.36 0.05 310);
+}
+html[data-style='petal'] .sky-moon {
+  --moon-lit: oklch(0.96 0.025 60);
+  --moon-edge: oklch(0.88 0.06 20);
+  --moon-sea: oklch(0.8 0.07 10);
+  --moon-dark: oklch(0.45 0.07 330);
+}

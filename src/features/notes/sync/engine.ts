@@ -7,7 +7,9 @@
  * size limits) and `uploader.ts` (how a batch is sent); this file is the I/O around them.
  *
  * Only ONE tab runs the engine (a Web Lock), otherwise several new-tab pages would upload the same edits at once.
- * Edits made in other tabs reach the leader through the store's cross-tab rehydrate, so nothing is missed.
+ * Edits made in other tabs reach the leader through the store's cross-tab rehydrate; the tab that made them also writes them down in the
+ * bookkeeping, in case there is no leader left to see them. A tab that is being looked at asks the leader (often in the background, with
+ * Realtime closed) to read what is new.
  *
  * Account safety: before every request and every merge the engine checks that the signed-in account still owns the
  * data on this device (`isAccountCurrent`). If another tab signed in as someone else, the engine stops dead — it never
@@ -22,6 +24,7 @@
  */
 
 import { create } from 'zustand';
+import { savePendingEdits } from '@/features/notes/pendingEdits';
 import { useNotesStore } from '@/features/notes/store';
 import {
   type Conflict,
@@ -50,6 +53,7 @@ import { isQuotaError, reportStorageFull, reportStorageOk } from '@/lib/storageF
 import { supabase } from '@/lib/supabase/client';
 import { isAccountCurrent } from '@/lib/supabase/owner';
 import { realtimeHub } from '@/lib/supabase/realtimeGate';
+import { storedSessionUserId } from '@/lib/supabase/stored';
 import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -69,6 +73,10 @@ const STORED_COLS = 'id, modified_at, server_modified_at';
 export const PULL_OVERLAP_MS = 15_000;
 /** Everything is read again this often, even when each start only reads what changed. */
 export const FULL_PULL_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+/** An upload overwrites what the server has, so one that comes this long after the last read reads first (Realtime may be closed or broken). */
+const READ_BEFORE_SEND_MS = 30_000;
+/** A page that is being looked at reads again when the last read is older than this. */
+const REFRESH_MS = 120_000;
 
 export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
 /** A note or notebook that stays on this device because the server can't take it. */
@@ -196,7 +204,9 @@ function stopForAccountChange() {
 
 function onOffline(err: unknown) {
   if (err instanceof AccountChanged) {
-    stopForAccountChange();
+    // Signed out (or the server ended the session) is not another account: stop, but let the same person sign in again in this page.
+    if (userId && storedSessionUserId() !== null) stopForAccountChange();
+    else disconnect();
     return;
   }
   // a network failure is expected whenever the person is offline: a quiet debug line, not a warning three times a run
@@ -291,7 +301,7 @@ const isMissingColumn = (e: { code?: string; message?: string } | null | undefin
 type Reply = { data: unknown; error: { code?: string; message?: string } | null; status: number };
 
 /** Run a write. With the server's own clock it asks the stored stamps back; if the server turns out not to have one, it asks again without. */
-async function send(op: (askStamps: boolean) => PromiseLike<Reply>): Promise<SendOutcome> {
+async function write(op: (askStamps: boolean) => PromiseLike<Reply>): Promise<SendOutcome> {
   let res = await op(serverStamps);
   if (serverStamps && isMissingColumn(res.error)) {
     serverStamps = false;
@@ -318,12 +328,12 @@ async function upload(): Promise<void> {
     ownWrites,
     onQuarantine: announceLocalOnly,
     upsert: (table, rows) =>
-      send((ask) => {
+      write((ask) => {
         const q = client.from(table).upsert(rows, { onConflict: 'owner_id,id' });
         return ask ? q.select(STORED_COLS) : q;
       }),
     softDelete: (table, ids, stamp) =>
-      send((ask) => {
+      write((ask) => {
         const q = client.from(table).update({ deleted_at: stamp, modified_at: stamp }).eq('owner_id', owner).in('id', ids);
         return ask ? q.select(STORED_COLS) : q;
       }),
@@ -351,7 +361,13 @@ function flush(): Promise<void> {
   return flushing;
 }
 
-const flushSoon = createCoalescer(() => void flush(), { wait: FLUSH_WAIT_MS, maxWait: FLUSH_MAX_MS });
+/** Upload what is pending — after reading what changed elsewhere, unless that was done just now (see READ_BEFORE_SEND_MS). */
+function send(): Promise<void> {
+  if (pendingCount(state) > 0 && Date.now() - lastPull > READ_BEFORE_SEND_MS) return run(false);
+  return flush();
+}
+
+const flushSoon = createCoalescer(() => void send(), { wait: FLUSH_WAIT_MS, maxWait: FLUSH_MAX_MS });
 function scheduleFlush(ms = FLUSH_WAIT_MS) {
   flushSoon.schedule(ms);
 }
@@ -414,6 +430,7 @@ const needsFullPull = (): boolean =>
 /** Merge server rows into the store — synchronously, so nothing can slip in between reading local state and writing it. */
 function mergeAndApply(remote: { notebooks: NotebookRow[]; notes: NoteRow[] }, full: boolean, advanceCursor = true) {
   guard();
+  savePendingEdits(); // (what is being typed right now is an edit too)
   const merged = mergeRemote(localNow(), state, remote, { full, now: nowIso(), ownWrites, label: dayLabel, advanceCursor });
   state = merged.state;
   if (merged.changed) applyLocal(merged.local);
@@ -523,7 +540,7 @@ export function haltNotesSync(): void {
 /** Upload everything pending now (used before signing out). Resolves when done or failed. */
 export async function flushNotesNow(): Promise<void> {
   flushSoon.cancel();
-  if (leader) await flush();
+  if (leader) await send();
 }
 
 /** Wait (up to `ms`) for the leader tab to report nothing pending; returns what is still pending. */
@@ -556,9 +573,56 @@ function runEngine() {
     scheduleFlush();
   });
 
+  const refresh = () => {
+    if (userId && Date.now() - lastPull > REFRESH_MS) void run(false);
+  };
   window.addEventListener('online', () => void run(false));
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && userId && Date.now() - lastPull > 120_000) void run(false);
+    if (document.visibilityState === 'visible') refresh();
+  });
+  tabs?.addEventListener('message', refresh);
+}
+
+// ── tabs that don't run the engine ───────────────────────────────────────────
+
+const tabs = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('pact-notes-sync');
+
+/** A tab that waits to become the leader: while it is being looked at, the leader is asked to read what is new. */
+function askLeaderToRefresh() {
+  const ask = () => {
+    if (!leader && !halted && document.visibilityState === 'visible') tabs?.postMessage('refresh');
+  };
+  ask();
+  document.addEventListener('visibilitychange', ask);
+  const timer = window.setInterval(() => (leader ? window.clearInterval(timer) : ask()), REFRESH_MS);
+}
+
+/**
+ * Edits the engine isn't watching — made in a tab that doesn't run it, or while nobody is signed in — go straight into the bookkeeping of
+ * the account that owns the notes. A leader that is there sees the same edit itself and writes its own record over this one; without
+ * one (the browser was closed right after typing) this is what the next start finds. What is merely read back from another tab is not an edit.
+ */
+function recordUnwatchedEdits() {
+  let rehydrating = false;
+  useNotesStore.persist.onHydrate(() => {
+    rehydrating = true;
+    queueMicrotask(() => {
+      rehydrating = false; // (localStorage is synchronous: by now it has been read, or has failed to be)
+    });
+  });
+  useNotesStore.persist.onFinishHydration(() => {
+    rehydrating = false;
+  });
+  useNotesStore.subscribe((s, prev) => {
+    if ((leader && userId) || rehydrating || halted || persistenceFrozen()) return;
+    if (s.notes === prev.notes && s.notebooks === prev.notebooks) return;
+    const saved = readSyncState();
+    if (!saved?.owner) return; // never synced: the first read finds everything here by itself
+    try {
+      localStorage.setItem(SYNC_STATE_KEY, JSON.stringify(trackChanges(saved, prev, s, nowIso())));
+    } catch {
+      /* storage full: the note itself could not be saved either */
+    }
   });
 }
 
@@ -581,6 +645,7 @@ export function startNotesSync(): void {
   started = true;
   onDeviceWiped(haltNotesSync); // another tab signed out / erased everything: send nothing more from here
   watchBookkeeping();
+  recordUnwatchedEdits();
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
   if (!locks) {
     runEngine();
@@ -591,4 +656,5 @@ export function startNotesSync(): void {
     runEngine();
     return new Promise<void>(() => {});
   });
+  if (!leader) askLeaderToRefresh();
 }

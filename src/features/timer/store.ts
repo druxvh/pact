@@ -38,6 +38,8 @@ type TimerState = {
   endsAt: number | null;
   /** Remaining ms while idle/paused. */
   remainingMs: number;
+  /** How long the running or paused phase is in all: changing the lengths in Settings applies from the next one. `null` while idle. */
+  sessionMs: number | null;
   /** Focus sessions completed since the last long break. */
   cycle: number;
   longEvery: number;
@@ -70,7 +72,7 @@ type TimerState = {
   clearHistory: () => void;
 };
 
-const MAX_SESSIONS = 500;
+const MAX_SESSIONS = 2000; // breaks count too: about a year of steady use, which the activity map shows
 const minutesToMs = (m: number) => Math.round(m * 60_000);
 
 const DEFAULTS: Durations = { focus: 25, short: 5, long: 15 };
@@ -91,6 +93,7 @@ export const useTimerStore = create<TimerState>()(
       durations: DEFAULTS,
       endsAt: null,
       remainingMs: minutesToMs(DEFAULTS.focus),
+      sessionMs: null,
       cycle: 0,
       longEvery: 4,
       autoStart: false,
@@ -105,7 +108,7 @@ export const useTimerStore = create<TimerState>()(
         set((s) => {
           if (s.status === 'running') return s;
           const ms = s.remainingMs > 0 ? s.remainingMs : minutesToMs(s.durations[s.phase]);
-          return { status: 'running', endsAt: Date.now() + ms, remainingMs: ms };
+          return { status: 'running', endsAt: Date.now() + ms, remainingMs: ms, sessionMs: totalMs(s) };
         }),
 
       pause: () =>
@@ -114,15 +117,22 @@ export const useTimerStore = create<TimerState>()(
           return { status: 'paused', endsAt: null, remainingMs: Math.max(0, s.endsAt - Date.now()) };
         }),
 
-      reset: () => set((s) => ({ status: 'idle', endsAt: null, remainingMs: minutesToMs(s.durations[s.phase]) })),
+      reset: () => set((s) => ({ status: 'idle', endsAt: null, remainingMs: minutesToMs(s.durations[s.phase]), sessionMs: null })),
 
       skip: () =>
         set((s) => {
           const next: Phase = s.phase === 'focus' ? 'short' : 'focus';
-          return { phase: next, status: 'idle', endsAt: null, remainingMs: minutesToMs(s.durations[next]) };
+          return {
+            phase: next,
+            status: 'idle',
+            endsAt: null,
+            remainingMs: minutesToMs(s.durations[next]),
+            sessionMs: null,
+            cycle: s.phase === 'long' ? 0 : s.cycle, // (a long break that was skipped was still offered: the next four sessions start over)
+          };
         }),
 
-      setPhase: (phase) => set((s) => ({ phase, status: 'idle', endsAt: null, remainingMs: minutesToMs(s.durations[phase]) })),
+      setPhase: (phase) => set((s) => ({ phase, status: 'idle', endsAt: null, remainingMs: minutesToMs(s.durations[phase]), sessionMs: null })),
 
       setDurations: (patch) =>
         set((s) => {
@@ -166,21 +176,23 @@ export const useTimerStore = create<TimerState>()(
             endsAt: null,
             durations: { ...s.durations, focus: preset.minutes },
             remainingMs: minutesToMs(preset.minutes),
+            sessionMs: null,
           };
         }),
 
       complete: () => {
         const s = get();
         if (s.status !== 'running' || s.endsAt === null) return null;
+        const minutes = totalMs(s) / 60_000;
         const finishedAt = Math.min(s.endsAt, Date.now());
         const record: SessionRecord = {
           id: uid('ses'),
           phase: s.phase,
-          minutes: s.durations[s.phase],
+          minutes,
           completedAt: new Date(finishedAt).toISOString(),
           intent: s.intent.trim() || null,
           taskId: s.linkedTaskId,
-          presetId: s.phase === 'focus' ? (activePreset(s)?.id ?? null) : null,
+          presetId: s.phase === 'focus' ? (activePreset({ ...s, durations: { ...s.durations, focus: minutes } })?.id ?? null) : null,
         };
         const { next, cycle } = nextAfter(s.phase, s.cycle, s.longEvery);
         const ms = minutesToMs(s.durations[next]);
@@ -197,6 +209,7 @@ export const useTimerStore = create<TimerState>()(
           status: s.autoStart ? 'running' : 'idle',
           endsAt: s.autoStart ? Date.now() + ms : null,
           remainingMs: ms,
+          sessionMs: s.autoStart ? ms : null,
           sessions: [record, ...s.sessions].slice(0, MAX_SESSIONS),
           lastCompleted: completion,
         });
@@ -228,6 +241,7 @@ export function remainingNow(s: Pick<TimerState, 'status' | 'endsAt' | 'remainin
   return s.status === 'running' && s.endsAt !== null ? Math.max(0, s.endsAt - now) : s.remainingMs;
 }
 
-export function totalMs(s: Pick<TimerState, 'phase' | 'durations'>): number {
-  return minutesToMs(s.durations[s.phase]);
+/** The length of the phase on the dial: the one it was started with, or what it would be if it were started now. */
+export function totalMs(s: Pick<TimerState, 'status' | 'phase' | 'durations' | 'sessionMs'>): number {
+  return (s.status === 'idle' ? null : s.sessionMs) ?? minutesToMs(s.durations[s.phase]);
 }

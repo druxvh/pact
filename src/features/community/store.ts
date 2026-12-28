@@ -135,6 +135,20 @@ function upsert(list: CommunityMessage[], m: CommunityMessage): CommunityMessage
   return [...list, m].sort(byTime);
 }
 
+/**
+ * A page of messages as the server had it, with what happened live while it was on its way (a new message, an edit, a deletion) kept on
+ * top: `before` is what we had when we asked, `now` what we have; anything in `now` that is not that same object arrived since.
+ */
+function withLive(page: CommunityMessage[], before: readonly CommunityMessage[], now: readonly CommunityMessage[]): CommunityMessage[] {
+  const known = new Set(before);
+  const oldest = page[0];
+  const live = now.filter((m) => !known.has(m) && (!oldest || byTime(m, oldest) >= 0));
+  if (!live.length) return page;
+  const merged = new Map(page.map((m) => [m.id, m]));
+  for (const m of live) merged.set(m.id, m);
+  return [...merged.values()].sort(byTime);
+}
+
 /** The Communities state, parameterised over the data layer so it can be tested (and demoed) without a backend. */
 export function createCommunityStore(
   getApi: () => CommunityApi,
@@ -168,6 +182,8 @@ export function createCommunityStore(
   const authors = new Map<string, string | null>();
   /** Bumped by `reset()`: an answer that arrives after an account switch must not land in the new account's state. */
   let epoch = 0;
+  /** Bumped by everything that opens or closes the view or a community: a load that finds it changed was overtaken, and must not subscribe or select. */
+  let opening = 0;
 
   return create<CommunityState>()((set, get) => {
     const api = () => getApi();
@@ -177,9 +193,14 @@ export function createCommunityStore(
       // (a message of a deleted account has no author: '' is not an id to look up)
       const missing = [...new Set(ids)].filter((id) => id && !known[id]);
       if (!missing.length) return;
+      const era = epoch;
       const found = await api().getProfiles(missing);
+      if (era !== epoch) return;
       set((s) => ({ profiles: { ...s.profiles, ...Object.fromEntries(found.map((p) => [p.id, p])) } }));
     }
+
+    /** Names and pictures are a nicety: a failed lookup (offline) is tried again with the next message, and is never an unhandled rejection. */
+    const fillProfiles = (ids: string[]) => ensureProfiles(ids).catch(() => {});
 
     async function loadReactions(ids: string[]) {
       if (!ids.length) return;
@@ -246,9 +267,10 @@ export function createCommunityStore(
         const joined = reached(fetched, last);
         set((s) => {
           const have = s.messages[channelId] ?? [];
-          if (!joined) return { messages: { ...s.messages, [channelId]: fetched }, hasMore: { ...s.hasMore, [channelId]: true } };
+          const fresh = withLive(fetched, known, have);
+          if (!joined) return { messages: { ...s.messages, [channelId]: fresh }, hasMore: { ...s.hasMore, [channelId]: true } };
           const merged = new Map(have.map((m) => [m.id, m]));
-          for (const m of fetched) merged.set(m.id, m);
+          for (const m of fresh) merged.set(m.id, m);
           return { messages: { ...s.messages, [channelId]: [...merged.values()].sort(byTime) } };
         });
         await Promise.all([ensureProfiles(fetched.map((m) => m.authorId)), loadReactions(fetched.map((m) => m.id))]);
@@ -286,7 +308,7 @@ export function createCommunityStore(
             typing: typers && m.authorId in typers ? { ...s.typing, [m.channelId]: rest } : s.typing,
           };
         });
-        void ensureProfiles([m.authorId]);
+        void fillProfiles([m.authorId]);
       } else if (e.type === 'reaction-added') {
         set((s) => {
           const cur = s.reactions[e.reaction.messageId] ?? [];
@@ -490,9 +512,12 @@ export function createCommunityStore(
       async init() {
         viewOpen = true;
         startRecovery();
+        const era = epoch;
+        const turn = ++opening;
         set({ loading: true, error: null, loadFailure: null });
         try {
           await withTimeout(get().refreshCommunities(), LOAD_TIMEOUT_MS);
+          if (era !== epoch) return; // signed out (or another account) meanwhile
           const communities = get().communities;
           let last: string | null = null;
           try {
@@ -506,8 +531,10 @@ export function createCommunityStore(
           void get()
             .startActivity()
             .catch(() => {});
-          if (first) await get().select(first.id);
+          // (the view closed, or the person picked a community, while the list was on its way: nothing to open)
+          if (first && turn === opening) await get().select(first.id);
         } catch (err) {
+          if (era !== epoch) return;
           loadFailed('communities', err);
           throw err;
         }
@@ -518,9 +545,9 @@ export function createCommunityStore(
           void get().refreshUnread();
           return;
         }
-        set({ activityOn: true });
         // The stream closes while the page has been hidden for a minute; coming back, `onResume` re-reads the unread counts once.
         unsubscribeActivity = api().subscribeActivity(onActivity, () => void get().refreshUnread());
+        set({ activityOn: true });
         // Coming back online re-syncs too (Realtime only pushes what arrives while it is connected).
         const online = () => void get().refreshUnread();
         window.addEventListener('online', online);
@@ -532,7 +559,7 @@ export function createCommunityStore(
             : get()
                 .refreshCommunities()
                 .catch(() => {}),
-          ensureProfiles([api().me]).catch(() => {}),
+          fillProfiles([api().me]),
         ]);
       },
 
@@ -548,6 +575,7 @@ export function createCommunityStore(
         stopReactionSync();
         endRecovery();
         epoch++;
+        opening++;
         get().stopActivity();
         unsubscribe?.();
         unsubscribe = null;
@@ -561,7 +589,9 @@ export function createCommunityStore(
       },
 
       async refreshCommunities() {
+        const era = epoch;
         const communities = await api().listCommunities();
+        if (era !== epoch) return;
         set((s) => ({ communities, activeId: s.activeId && communities.some((c) => c.id === s.activeId) ? s.activeId : null }));
       },
 
@@ -571,6 +601,7 @@ export function createCommunityStore(
         unsubscribe = null;
         typingChannel?.stop();
         typingChannel = null;
+        const turn = ++opening;
         set({ activeId: communityId, activeChannelId: null, replyTo: null, loadFailure: null });
         if (!communityId) return;
         try {
@@ -580,16 +611,16 @@ export function createCommunityStore(
         }
         try {
           const [channels, members] = await withTimeout(Promise.all([api().listChannels(communityId), api().listMembers(communityId)]), LOAD_TIMEOUT_MS);
-          if (get().activeId !== communityId) return; // switched away while loading
+          if (turn !== opening) return; // switched away, opened again or closed while loading
           set((s) => ({ channels: { ...s.channels, [communityId]: channels }, members: { ...s.members, [communityId]: members } }));
-          void ensureProfiles(members.map((m) => m.userId));
+          void fillProfiles(members.map((m) => m.userId));
           unsubscribe = api().subscribe(communityId, applyEvent);
           typingChannel = api().subscribeTyping(communityId, (t) => get().noteTyping(t.channelId, t.userId));
           startReactionSync();
           const first = channels.find((c) => c.name === 'general') ?? channels[0];
           if (first) await get().selectChannel(first.id);
         } catch (err) {
-          if (get().activeId === communityId) loadFailed('community', err);
+          if (turn === opening) loadFailed('community', err);
         }
       },
 
@@ -597,11 +628,15 @@ export function createCommunityStore(
         set({ activeChannelId: channelId, replyTo: null, loadFailure: null });
         const era = epoch;
         const asked = resyncAsked;
+        const before = get().messages[channelId] ?? [];
         try {
           const page = await withTimeout(api().listMessages(channelId, { limit: PAGE }), LOAD_TIMEOUT_MS);
           if (era !== epoch || get().activeChannelId !== channelId) return;
           const asc = [...page].sort(byTime);
-          set((s) => ({ messages: { ...s.messages, [channelId]: asc }, hasMore: { ...s.hasMore, [channelId]: page.length === PAGE } }));
+          set((s) => ({
+            messages: { ...s.messages, [channelId]: withLive(asc, before, s.messages[channelId] ?? []) },
+            hasMore: { ...s.hasMore, [channelId]: page.length === PAGE },
+          }));
           // The live stream came up while this page was on its way: anything written between the read and the stream's start is in neither.
           if (resyncAsked !== asked) void resyncActive();
         } catch (err) {
@@ -610,7 +645,7 @@ export function createCommunityStore(
         }
         // (names and reactions are a nicety: the messages are already on screen, and the next catch-up asks for them again)
         const shown = get().messages[channelId] ?? [];
-        await Promise.all([ensureProfiles(shown.map((m) => m.authorId)).catch(() => {}), loadReactions(shown.map((m) => m.id)).catch(() => {})]);
+        await Promise.all([fillProfiles(shown.map((m) => m.authorId)), loadReactions(shown.map((m) => m.id)).catch(() => {})]);
         get().markActiveRead();
       },
 
@@ -636,6 +671,8 @@ export function createCommunityStore(
         const oldest = get().messages[channelId]?.[0];
         if (!oldest) return;
         const page = await api().listMessages(channelId, { before: { createdAt: oldest.createdAt, id: oldest.id }, limit: PAGE });
+        // (asked twice, or the list started again from the newest page meanwhile: this page no longer continues it)
+        if (get().messages[channelId]?.[0]?.id !== oldest.id) return;
         set((s) => {
           const cur = s.messages[channelId] ?? [];
           const have = new Set(cur.map((m) => m.id));
@@ -644,7 +681,7 @@ export function createCommunityStore(
             hasMore: { ...s.hasMore, [channelId]: page.length === PAGE },
           };
         });
-        await Promise.all([ensureProfiles(page.map((m) => m.authorId)), loadReactions(page.map((m) => m.id))]);
+        await Promise.all([fillProfiles(page.map((m) => m.authorId)), loadReactions(page.map((m) => m.id)).catch(() => {})]);
       },
 
       async send(body, attachments) {
@@ -666,8 +703,9 @@ export function createCommunityStore(
         patchMessage(m);
         const gap = get().channels[activeId]?.find((c) => c.id === activeChannelId)?.slowmodeSeconds ?? 0;
         if (gap > 0) set((s) => ({ cooldownUntil: { ...s.cooldownUntil, [activeChannelId]: Date.now() + gap * 1000 } }));
-        set({ replyTo: null });
-        await ensureProfiles([m.authorId]);
+        // (a reply picked while this one was on its way is for the next message)
+        set((s) => (s.replyTo?.id === replyTo?.id ? { replyTo: null } : s));
+        void fillProfiles([m.authorId]); // (not awaited: it is sent, whether or not we can read a name)
       },
 
       setReplyTo: (m) => set({ replyTo: m }),
@@ -701,23 +739,27 @@ export function createCommunityStore(
       async refreshMembers() {
         const id = get().activeId;
         if (!id) return;
+        const era = epoch;
+        /** Not in it any more? Then drop back to the community list — unless another community has been opened since. */
+        const leftIt = async () => {
+          await get().refreshCommunities();
+          const s = get();
+          if (era !== epoch || s.communities.some((c) => c.id === id)) return false;
+          if (s.activeId === null || s.activeId === id) void s.select(null);
+          return true;
+        };
         try {
           const members = await api().listMembers(id);
+          if (era !== epoch) return;
           // Removed or banned: the database then simply shows us nobody (it doesn't error), which used to leave a blank pane
-          // until a reload. Not being in the list ourselves means we're out — drop back to the community list.
-          if (!members.some((m) => m.userId === api().me)) {
-            await get().refreshCommunities();
-            if (!get().communities.some((c) => c.id === id)) {
-              void get().select(null);
-              return;
-            }
-          }
+          // until a reload. Not being in the list ourselves means we're out.
+          if (!members.some((m) => m.userId === api().me) && (await leftIt())) return;
           set((s) => ({ members: { ...s.members, [id]: members } }));
-          void ensureProfiles(members.map((m) => m.userId));
+          void fillProfiles(members.map((m) => m.userId));
           await get().refreshCommunities(); // my own role may have changed
         } catch {
-          await get().refreshCommunities(); // we may have been removed
-          if (!get().communities.some((c) => c.id === id)) void get().select(null);
+          // we may have been removed; or there is no connection, which is not worth an unhandled rejection (called with `void` from live events)
+          await leftIt().catch(() => {});
         }
       },
 
@@ -727,6 +769,7 @@ export function createCommunityStore(
         try {
           const channels = await api().listChannels(id);
           set((s) => ({ channels: { ...s.channels, [id]: channels } }));
+          if (get().activeId !== id) return; // another community has been opened since
           const cur = get().activeChannelId;
           if (!cur || !channels.some((c) => c.id === cur)) {
             const first = channels[0];
@@ -748,6 +791,9 @@ export function createCommunityStore(
           set({ unread: next });
           // read on another device (or here): the notification entries for those channels are done
           for (const [channelId, u] of Object.entries(before)) if (!next[channelId]) sink.resolve(channelKey(u.communityId, channelId));
+          // counted before the open channel was marked read: it is on screen, so it is read
+          const open = get().activeChannelId;
+          if (open && next[open] && get().messages[open] && looking(open)) get().markActiveRead();
         } catch {
           /* badges are a nicety — never surface an error for them */
         }
@@ -802,6 +848,7 @@ export function createCommunityStore(
       },
 
       dispose() {
+        opening++;
         stopReactionSync();
         endRecovery();
         unsubscribe?.();

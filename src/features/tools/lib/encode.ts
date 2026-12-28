@@ -84,7 +84,7 @@ export function base64Decode(s: string): Result {
     .replace(/\s+/g, '')
     .replace(/-/g, '+')
     .replace(/_/g, '/');
-  const bad = /[^A-Za-z0-9+/=]/.exec(clean);
+  const bad = /[^A-Za-z0-9+/=]/u.exec(clean);
   if (bad) return { ok: false, error: `Not Base64: “${bad[0]}” is not in the Base64 alphabet (A–Z, a–z, 0–9, + / or - _ , and = at the end)` };
   const body = clean.replace(/=+$/, '');
   if (body.includes('=')) return { ok: false, error: 'Not Base64: “=” padding can only come at the very end' };

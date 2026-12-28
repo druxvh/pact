@@ -16,6 +16,7 @@ import {
 } from '@/lib/appearance/themeStyle';
 import { type Dim, defaultDim, NO_WALLPAPER, uniformDim, type Wallpaper } from '@/lib/appearance/wallpaper';
 import { syncAcrossTabs } from '@/lib/persist';
+import { safeJSONStorage } from '@/lib/storageFull';
 
 export type AppearanceState = {
   /** The whole look next to Light/Dark (see lib/appearance/themeStyle). `default` is the stock pact. */
@@ -86,6 +87,8 @@ export const APPEARANCE_DEFAULTS = {
 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(n)));
 
+const isKind = (v: unknown): v is { kind: string } => typeof (v as { kind?: unknown } | null)?.kind === 'string';
+
 export const useAppearanceStore = create<AppearanceState>()(
   persist(
     (set) => ({
@@ -117,6 +120,7 @@ export const useAppearanceStore = create<AppearanceState>()(
     }),
     {
       name: 'pact-appearance',
+      storage: safeJSONStorage(),
       version: 5,
       // v1 kept one dim for both themes; v2 had no roundness setting (everyone had the stock one); v3 had no style and no
       // search bar effect (everyone had the default look and a plain box); v4 had no style tone (every style had its one look —
@@ -144,6 +148,12 @@ export const useAppearanceStore = create<AppearanceState>()(
           ...p,
           ...(successor ? styleBundle(successor) : {}),
           style,
+          ...(isKind(p.accent) || successor ? {} : { accent: current.accent }),
+          wallpaper: isKind(p.wallpaper) ? p.wallpaper : NO_WALLPAPER,
+          dim: {
+            light: clamp(Number(p.dim?.light) || 0, 0, 80),
+            dark: clamp(Number(p.dim?.dark) || 0, 0, 80),
+          },
           // (the successor's roundness too: the persisted one belonged to the style it replaces)
           radius: coerceRadius(successor ? styleBundle(successor).radius : p.radius),
           omniEffect: coerceOmniEffect(p.omniEffect),

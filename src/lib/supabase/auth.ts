@@ -32,6 +32,9 @@ export function describeDeviceOnly(d: DeviceOnlyData): string {
     ...part(d.sessions, 'focus session', 'focus sessions'),
     ...part(d.messages, 'chat message', 'chat messages'),
     ...part(d.snapshots, 'saved snapshot', 'saved snapshots'),
+    ...part(d.widgets, 'filled-in widget', 'filled-in widgets'),
+    ...part(d.commands, 'custom command', 'custom commands'),
+    ...part(d.articles, 'saved article', 'saved articles'),
   ];
   if (parts.length < 2) return parts.join('');
   return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
@@ -50,8 +53,22 @@ const whenVisible = (): Promise<void> =>
         document.addEventListener('visibilitychange', on);
       });
 
-/** A different account is signing in on a device that still holds the previous person's data that exists nowhere else: ask before removing it. */
-async function confirmSwitch(what: DeviceOnlyData): Promise<boolean> {
+/** Calls that overlap share one run and its result. */
+function shared<A extends unknown[], T>(fn: (...args: A) => Promise<T>): (...args: A) => Promise<T> {
+  let running: Promise<T> | null = null;
+  return (...args) => {
+    running ??= fn(...args).finally(() => {
+      running = null;
+    });
+    return running;
+  };
+}
+
+/**
+ * A different account is signing in on a device that still holds the previous person's data that exists nowhere else: ask before removing it.
+ * One question at a time: the client reports the sign-in again whenever the tab is shown again, and a second dialog answers the first with "no".
+ */
+const confirmSwitch = shared(async (what: DeviceOnlyData): Promise<boolean> => {
   await whenVisible();
   const { confirm } = await import('@/components/ui'); // (loaded on demand: the auth code is needed long before any dialog is)
   return confirm({
@@ -61,10 +78,10 @@ async function confirmSwitch(what: DeviceOnlyData): Promise<boolean> {
     cancelLabel: 'Keep it, stay signed out',
     destructive: true,
   });
-}
+});
 
 /** The person chose to keep what is on the device: undo this sign-in on THIS device only (the account's other devices stay signed in), and touch nothing. */
-async function stepBackFrom(): Promise<void> {
+const stepBackFrom = shared(async (): Promise<void> => {
   try {
     await supabase?.auth.signOut({ scope: 'local' });
   } catch {
@@ -76,7 +93,7 @@ async function stepBackFrom(): Promise<void> {
     'You’re still signed out',
     'Nothing on this device was changed. Export a backup from Settings → Data if you want to keep it, then sign in again.',
   );
-}
+});
 
 /**
  * Make `user` the signed-in account of this tab — after making sure this device's data is theirs. If it belonged to

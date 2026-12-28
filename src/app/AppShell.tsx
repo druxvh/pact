@@ -51,13 +51,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const setShortcutsOpen = useUiStore((s) => s.setShortcutsOpen);
   const setCaptureOpen = useUiStore((s) => s.setCaptureOpen);
   const tourActive = useTourStore((s) => s.active);
+  const commandDialogOpen = useCommandsUi((s) => s.dialog !== null);
   // While the first-run tour (or any of these) is up, the page's own hotkeys stay quiet.
-  const overlayOpen = useUiStore((s) => s.paletteOpen || s.shortcutsOpen || s.captureOpen || s.cameraOpen) || tourActive;
+  const overlayOpen = useUiStore((s) => s.paletteOpen || s.shortcutsOpen || s.captureOpen || s.cameraOpen || s.signInOpen) || commandDialogOpen || tourActive;
   const signedIn = useAuthStore(selectSignedIn);
   const paletteOpen = useUiStore((s) => s.paletteOpen);
   const shortcutsOpen = useUiStore((s) => s.shortcutsOpen);
   const captureOpen = useUiStore((s) => s.captureOpen);
-  const commandDialogOpen = useCommandsUi((s) => s.dialog !== null);
   // Chat badge = direct-message unread + community unread (muted communities excluded). The community feed runs for the
   // whole signed-in app, not just while the Chat tab is open.
   useCommunityBackground();

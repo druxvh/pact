@@ -15,8 +15,10 @@ type Source<P> = {
 function LazyView<P extends object>({ source, props }: { source: Source<P>; props: P }) {
   const [, setArrivals] = useState(0);
   const [failure, setFailure] = useState<{ error: unknown } | null>(null);
+  const View = source.view;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only what the first render found matters
   useEffect(() => {
-    if (source.view) return;
+    if (View) return; // (what was RENDERED: a chunk that arrived since then still needs its render)
     let alive = true;
     source.preload().then(
       () => alive && setArrivals((n) => n + 1),
@@ -27,7 +29,6 @@ function LazyView<P extends object>({ source, props }: { source: Source<P>; prop
     };
   }, [source]);
   if (failure) throw failure.error;
-  const View = source.view;
   return View ? <View {...props} /> : source.fallback;
 }
 

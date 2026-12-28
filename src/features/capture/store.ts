@@ -27,7 +27,7 @@ import type { Note } from '@/features/notes/types';
 import { track } from '@/lib/analytics';
 import { uid } from '@/lib/format';
 import { syncAcrossTabs } from '@/lib/persist';
-import { safeJSONStorage } from '@/lib/storageFull';
+import { safeJSONStorage, useStorageFull } from '@/lib/storageFull';
 
 type CaptureState = CaptureTarget & {
   /** Last kind used — the sheet opens on it. */
@@ -80,6 +80,14 @@ export const useCaptureStore = create<CaptureState>()(
 
 syncAcrossTabs(CAPTURE_KEY, useCaptureStore);
 
+/**
+ * Start from what is stored: another extension page may have written since this one loaded. Not while the store could not be saved for want of
+ * room, though — what is stored is then OLDER than what is on screen, and reading it back would throw the unsaved edits away.
+ */
+async function freshen(store: { persist: { getOptions: () => { name?: string }; rehydrate: () => Promise<void> | void } }): Promise<void> {
+  if (!useStorageFull.getState().keys.includes(store.persist.getOptions().name ?? '')) await store.persist.rehydrate();
+}
+
 /** Where a capture would go right now: remembered choices that still exist, else the app's own defaults. */
 export function currentTarget(): { notebookId: string | null; boardId: string | null; columnId: ColumnId } {
   const prefs = useCaptureStore.getState();
@@ -123,9 +131,8 @@ async function writeCapture(input: SaveInput): Promise<SaveResult> {
   if (!text) return { ok: false, reason: 'empty' };
   if (text.length > MAX_CAPTURE_CHARS) return { ok: false, reason: 'too-long' };
 
-  // Another extension page (the popup, or a pact tab) may have written since this page loaded — start from what's stored.
   if (!input.account) {
-    await useHomeLayoutStore.persist.rehydrate();
+    await freshen(useHomeLayoutStore);
     const next = appendToDraft(useHomeLayoutStore.getState().draft, text);
     if (next === null) return { ok: false, reason: 'too-long' };
     useHomeLayoutStore.getState().setDraft(next);
@@ -134,7 +141,7 @@ async function writeCapture(input: SaveInput): Promise<SaveResult> {
   }
 
   if (input.kind === 'task') {
-    await useKanbanStore.persist.rehydrate();
+    await freshen(useKanbanStore);
     const kanban = useKanbanStore.getState();
     const board = kanban.boards.find((b) => b.id === pickId(kanban.boards, input.boardId, kanban.activeBoardId));
     if (!board) return { ok: false, reason: 'no-destination' };
@@ -145,7 +152,7 @@ async function writeCapture(input: SaveInput): Promise<SaveResult> {
     return { ok: true, kind: 'task', id, where: describeWhere({ board: board.name, column: columnTitle(input.columnId) }) };
   }
 
-  await useNotesStore.persist.rehydrate();
+  await freshen(useNotesStore);
   const notes = useNotesStore.getState();
   const nb = notes.notebooks.find((b) => b.id === pickId(notes.notebooks, input.notebookId, notes.activeNotebookId));
   if (!nb) return { ok: false, reason: 'no-destination' };

@@ -246,6 +246,11 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
     const likes = new Map<string, { base: Engagement; wanted: boolean; running: boolean }>();
     /** When a heart on this subject was last pressed or finished: an answer that was REQUESTED before that is older than what the person did. */
     const heartTouched = new Map<string, number>();
+    /** Bumped when I write my note or its setting (before and after): an answer asked for in between is older than what I did. */
+    let mineEdits = 0;
+    /** The same for the comments under a subject, by its key. */
+    const commentEdits = new Map<string, number>();
+    const commentsEdited = (k: string) => commentEdits.set(k, (commentEdits.get(k) ?? 0) + 1);
     const staleFor = (k: string, requestedAt: number) => likes.has(k) || (heartTouched.get(k) ?? 0) >= requestedAt;
 
     const me = (): string | null => getApi()?.me ?? null;
@@ -383,9 +388,21 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
       const wanted = mine ? messagesWithout(incoming, mine, hiddenNow()) : incoming;
       set((s) => {
         const byId = new Map(s.messages.map((m) => [m.id, m]));
-        for (const m of wanted) byId.set(m.id, byId.has(m.id) ? { ...(byId.get(m.id) as ActivityMessage), ...m } : m);
-        return { messages: [...byId.values()].sort(newestFirst).slice(0, MESSAGES_KEPT) };
+        for (const m of wanted) {
+          const had = byId.get(m.id);
+          // (read stays read: an answer asked for before the thread was opened still says "unread")
+          byId.set(m.id, had ? { ...had, ...m, readAt: m.readAt ?? had.readAt } : m);
+        }
+        // the open thread is kept whole, so that it can be paged back as far as it goes
+        const keep = (m: ActivityMessage, i: number) => i < MESSAGES_KEPT || (mine !== null && counterpart(m, mine) === s.viewing);
+        return { messages: [...byId.values()].sort(newestFirst).filter(keep) };
       });
+    };
+
+    /** Messages were read from the server: those of the thread on screen are being looked at (it may have been opened before they were here). */
+    const readOnScreen = () => {
+      const { viewing } = get();
+      if (viewing && visible()) void get().markThreadRead(viewing);
     };
 
     async function announce(m: ActivityMessage) {
@@ -461,6 +478,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
      */
     const poll = () => {
       if (!getApi()) return;
+      recover();
       if (get().feedStatus === 'ready') void get().refreshFeed();
       const t = now();
       const due = [...wanted.values()].map((w) => w.ref).filter((r) => t - (engagementAt.get(refKey(r)) ?? 0) >= ENGAGEMENT_STALE_MS);
@@ -483,7 +501,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
       stopNet = null;
     };
 
-    /** The connection is back: read again what gave up while it was gone — only that; nothing that loaded is asked twice. */
+    /** The connection is back (or it is time for another look): read again what gave up — only that; nothing that loaded is asked twice. */
     const recover = () => {
       if (!getApi()) return;
       const s = get();
@@ -519,8 +537,10 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
         const api = getApi();
         if (!api) return;
         const era = epoch;
+        const edits = mineEdits;
         const [note, visibility] = await Promise.allSettled([api.getMyNote(), api.getNotesVisibility()]);
         if (era !== epoch) return;
+        if (edits !== mineEdits) return get().loadMine();
         const unavailable = [note, visibility].some((r) => r.status === 'rejected' && (r.reason as { code?: string })?.code === 'unavailable');
         mineFailed = [note, visibility].some((r) => r.status === 'rejected') && !unavailable;
         set((s) => {
@@ -538,11 +558,14 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
       async postNote({ text, track, visibility }) {
         const api = requireApi();
         const era = epoch;
+        mineEdits++;
         if (visibility && visibility !== get().mine.visibility) {
           await api.setNotesVisibility(visibility);
+          mineEdits++;
           if (era === epoch) set((s) => ({ mine: { ...s.mine, visibility } }));
         }
         const note = await api.postNote({ text, track });
+        mineEdits++;
         if (era !== epoch) return note;
         const item: FeedItem = { kind: 'note', ref: refOfNote(note), at: note.createdAt, note, engagement: NO_ENGAGEMENT };
         set((s) => ({ mine: { ...s.mine, note, loaded: true } }));
@@ -552,14 +575,22 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
 
       async deleteNote() {
         const api = requireApi();
+        const era = epoch;
+        mineEdits++;
         await api.deleteMyNote();
+        mineEdits++;
+        if (era !== epoch) return;
         set((s) => ({ mine: { ...s.mine, note: null } }));
         applyFeed(get().feed.filter((i) => !(i.kind === 'note' && i.ref.ownerId === api.me)));
       },
 
       async setVisibility(v) {
         const api = requireApi();
+        const era = epoch;
+        mineEdits++;
         await api.setNotesVisibility(v);
+        mineEdits++;
+        if (era !== epoch) return;
         set((s) => ({ mine: { ...s.mine, visibility: v, note: v === 'off' ? null : s.mine.note } }));
         if (v === 'off') applyFeed(get().feed.filter((i) => !(i.kind === 'note' && i.ref.ownerId === api.me)));
       },
@@ -593,7 +624,8 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
             const full = raw.length >= FEED_PAGE; // (a page is full by what the server sent, not by what is left after hiding)
             const page = feedWithout(raw, hiddenNow());
             const merged = mergeFeedHead(get().feed, page, full);
-            applyFeed(merged, { feedStatus: 'ready', hasMore: full || merged.length > page.length }, requestedAt);
+            // (older pages were loaded already: whether there is more after them is known, and this page says nothing about it)
+            applyFeed(merged, { feedStatus: 'ready', hasMore: merged.length > page.length ? get().hasMore : full }, requestedAt);
             void get().loadPeers();
           } catch (err) {
             if (era !== epoch) return;
@@ -688,6 +720,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
             const target = st.wanted;
             if (target) await api.like(ref, context);
             else await api.unlike(ref);
+            if (era !== epoch) return; // signed out meanwhile: what is left would be sent as the next account
             serverLiked = target;
             st.base = { ...st.base, likedByMe: target, likes: Math.max(0, st.base.likes + (target ? 1 : -1)) };
           }
@@ -695,8 +728,10 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
           if (era === epoch) setEngagement(k, st.base); // what the server last confirmed
           throw err;
         } finally {
-          likes.delete(k);
-          heartTouched.set(k, now());
+          if (era === epoch) {
+            likes.delete(k);
+            heartTouched.set(k, now());
+          }
         }
       },
 
@@ -706,11 +741,13 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
         const k = refKey(ref);
         const era = epoch;
         if (isHiddenId(ref.ownerId)) return; // someone I muted or blocked: nothing under their note is shown (or asked for)
+        const edits = commentEdits.get(k);
         const had = get().comments[k];
         set((s) => ({ comments: { ...s.comments, [k]: { ...(had ?? NO_COMMENTS), status: had?.status === 'ready' ? 'ready' : 'loading' } } }));
         try {
           const raw = await apiFor(ref.ownerId).comments(ref, { limit: COMMENTS_PAGE });
           if (era !== epoch) return;
+          if (edits !== commentEdits.get(k)) return get().loadComments(ref); // I wrote or deleted one meanwhile: this answer is older than that
           const page = commentsWithout(raw, hiddenNow()); // (a page is full by what the server sent, not by what is left after hiding)
           set((s) => {
             const cur = s.comments[k] ?? NO_COMMENTS;
@@ -736,7 +773,14 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
           });
         } catch (err) {
           if (era === epoch)
-            set((s) => ({ comments: { ...s.comments, [k]: { ...(s.comments[k] ?? NO_COMMENTS), status: statusOf(err), loadingMore: false } } }));
+            set((s) => {
+              const cur = s.comments[k] ?? NO_COMMENTS;
+              const status = statusOf(err);
+              // (a refresh that failed leaves the thread as it was, so the poll goes on trying)
+              return {
+                comments: { ...s.comments, [k]: { ...cur, status: cur.status === 'ready' && status === 'error' ? 'ready' : status, loadingMore: false } },
+              };
+            });
         }
       },
 
@@ -786,9 +830,11 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
           return { comments: { ...s.comments, [k]: { ...cur, items: [...cur.items, pending] } } };
         });
         bump(1);
+        commentsEdited(k);
         try {
           const saved = await api.addComment(ref, body, context);
           if (era !== epoch) return;
+          commentsEdited(k);
           set((s) => {
             const cur = s.comments[k] ?? NO_COMMENTS;
             const items = [...cur.items.filter((c) => c.id !== pending.id && c.id !== saved.id), saved].sort(
@@ -816,13 +862,23 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
         if (!before || !removed) return;
         set((s) => ({ comments: { ...s.comments, [k]: { ...before, items: before.items.filter((c) => c.id !== id) } } }));
         setEngagement(k, { ...(get().engagement[k] ?? NO_ENGAGEMENT), comments: Math.max(0, (get().engagement[k] ?? NO_ENGAGEMENT).comments - 1) });
+        commentsEdited(k);
         try {
           if (!id.startsWith('pending:')) await apiFor(ref.ownerId).deleteComment(id);
+          if (era !== epoch) return;
+          commentsEdited(k);
+          // (a refresh that was answered before the server let go of it may have brought it back)
+          set((s) => {
+            const cur = s.comments[k];
+            return cur ? { comments: { ...s.comments, [k]: { ...cur, items: cur.items.filter((c) => c.id !== id) } } } : s;
+          });
         } catch (err) {
           if (era === epoch) {
             set((s) => {
               const cur = s.comments[k] ?? before;
-              const items = [...cur.items, removed].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+              const items = [...cur.items.filter((c) => c.id !== id), removed].sort(
+                (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+              );
               return { comments: { ...s.comments, [k]: { ...cur, items } } };
             });
             setEngagement(k, { ...(get().engagement[k] ?? NO_ENGAGEMENT), comments: (get().engagement[k] ?? NO_ENGAGEMENT).comments + 1 });
@@ -843,6 +899,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
           if (era !== epoch) return;
           putMessages(page);
           set({ messagesStatus: 'ready' });
+          readOnScreen();
         } catch (err) {
           if (era === epoch) set({ messagesStatus: statusOf(err) });
         }
@@ -857,6 +914,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
         if (era !== epoch) return 0;
         const have = new Set(get().messages.map((m) => m.id));
         putMessages(page);
+        readOnScreen();
         return page.filter((m) => !have.has(m.id)).length;
       },
 
@@ -966,6 +1024,7 @@ export function createActivityStore(getApi: () => ActivityApi | null, deps: Acti
         engagementAt.clear();
         likes.clear();
         heartTouched.clear();
+        commentEdits.clear();
         clearTimeout(engagementTimer);
         engagementTimer = undefined;
         feedPromise = null;

@@ -10,8 +10,11 @@ export function openOriginal(entry: Pick<Entry, 'id' | 'url'>): void {
 
 export const copyLink = (entry: Pick<Entry, 'url'>) => void copyText(entry.url, 'Link copied');
 
-/** The save/unsave toggle every card, hero and the reader share. */
-export const toggleSaved = (entry: Entry | SavedArticle): boolean => useDiscoverStore.getState().toggleSaved(entry);
+/** Undo of "Removed from reading list": put it back where it was in the list — and nothing at all if it has been saved again meanwhile. */
+export function restoreSaved(item: SavedArticle): void {
+  const s = useDiscoverStore.getState();
+  if (!s.saved.some((x) => x.id === item.id)) s.toggleSaved(item, item.savedAt);
+}
 
 /**
  * A plain click on a story opens the reader; a modified click (⌘/Ctrl/Shift, middle button) is left to the browser so it opens

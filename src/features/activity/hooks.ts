@@ -48,9 +48,11 @@ async function nameOf(id: string): Promise<string> {
 async function peersOf(): Promise<string[]> {
   const api = getCommunityApi();
   const communities = await api.listCommunities();
-  const lists = await Promise.all(communities.slice(0, 12).map((c) => api.listMembers(c.id).catch(() => [])));
+  const lists = await Promise.all(communities.slice(0, 12).map((c) => api.listMembers(c.id).catch(() => null)));
+  // (not one of them could be read: that is a failure, asked again with the next look at the feed — not "nobody", which is kept for the session)
+  if (lists.length > 0 && lists.every((l) => l === null)) throw new ActivityError('network');
   const mine = api.me;
-  return [...new Set(lists.flat().map((m) => m.userId))].filter((id) => id !== mine && isUserId(id)).slice(0, 200);
+  return [...new Set(lists.flatMap((l) => l ?? []).map((m) => m.userId))].filter((id) => id !== mine && isUserId(id)).slice(0, 200);
 }
 
 /** The app's notification centre and toasts, as the activity store sees them. */

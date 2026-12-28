@@ -81,7 +81,7 @@ export const CATEGORIES: Category[] = [
       u('ms', 'Metres / second', 'm/s', 1),
       u('kmh', 'Kilometres / hour', 'km/h', 1 / 3.6),
       u('mph', 'Miles / hour', 'mph', 0.44704),
-      u('kn', 'Knots', 'kn', 0.514444444),
+      u('kn', 'Knots', 'kn', 1852 / 3600),
       u('fts', 'Feet / second', 'ft/s', 0.3048),
     ],
   },
@@ -144,7 +144,8 @@ export function formatUnit(n: number): string {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** `1,234,567` or `1.234.567`: groups of exactly three digits after a first group of one to three. */
-const grouped = (s: string, sep: string) => new RegExp(`^\\d{1,3}(?:${escapeRe(sep)}\\d{3})+$`).test(s);
+const grouped = (s: string, sep: string) =>
+  new RegExp(`^\\d{1,3}(?:${escapeRe(sep)}\\d{3})+$`).test(s) || (sep === ',' && /^\d{1,2}(?:,\d{2})+,\d{3}$/.test(s)); // 12,34,567: Indian grouping, which is also how en-IN prints a result
 
 /**
  * A number as people type it, anywhere in the world: `1,234.5`, `1.234,5`, `1 234,5`, `1'234`, a comma as the decimal mark (`3,5`), a real

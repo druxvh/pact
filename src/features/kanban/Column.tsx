@@ -71,7 +71,14 @@ export function KanbanColumn({ column, index, boardId, ids, tasksById, memberByI
         <span className={cn('size-2 rounded-full', DOT[column.id])} aria-hidden="true" />
         <h2 className="text-[13px] font-semibold tracking-tight">{column.title}</h2>
         <Badge mono>{ids.length}</Badge>
-        <IconButton label={adding ? 'Cancel adding' : `Add task to ${column.title}`} size="icon-xs" className="ml-auto" onClick={() => setAdding((v) => !v)}>
+        <IconButton
+          label={adding ? 'Cancel adding' : `Add task to ${column.title}`}
+          size="icon-xs"
+          className="ml-auto"
+          // Pressing it takes the focus from the empty field, which closes the composer — and the click would then open it again.
+          onMouseDown={(e) => adding && e.preventDefault()}
+          onClick={() => setAdding((v) => !v)}
+        >
           {adding ? <X /> : <Plus />}
         </IconButton>
       </header>

@@ -1,5 +1,11 @@
 const SEPARATOR = /[\s\-_/.:@#]/;
 
+/** Lower case, one unit for one: "İ" lower-cases to two, which would shift every position after it (and hide "istanbul" from "İstanbul"). */
+const lower = (s: string): string => {
+  const l = s.toLowerCase();
+  return l.length === s.length ? l : Array.from(s, (c) => c.toLowerCase().slice(0, c.length)).join('');
+};
+
 /** A fuzzy score plus the character positions of `text` that matched (for highlighting). */
 export type FuzzyMatch = { score: number; indices: number[] };
 
@@ -12,7 +18,7 @@ const range = (from: number, length: number): number[] => Array.from({ length },
  * "kan" no longer finds "Mar**k** **a**ll **n**otifications" — the kind of hit that looks like a bug in a result list.
  */
 function scan(q: string, text: string, strict = false): FuzzyMatch {
-  const t = text.toLowerCase();
+  const t = lower(text);
   if (t === q) return { score: 1000, indices: range(0, q.length) };
   if (t.startsWith(q)) return { score: 900 - Math.min(t.length, 100) * 0.1, indices: range(0, q.length) };
 
@@ -51,7 +57,7 @@ function scan(q: string, text: string, strict = false): FuzzyMatch {
  *   exact > prefix > word-start substring > substring > in-order subsequence
  */
 export function fuzzyScore(query: string, text: string): number {
-  const q = query.trim().toLowerCase();
+  const q = lower(query.trim());
   if (!q) return 1;
   return scan(q, text).score;
 }
@@ -62,7 +68,7 @@ export function fuzzyScore(query: string, text: string): number {
  * a contiguous match.
  */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch {
-  const q = query.trim().toLowerCase();
+  const q = lower(query.trim());
   if (!q) return { score: 1, indices: [] };
   const whole = scan(q, text, true);
   if (whole.score > 0 || !/\s/.test(q)) return whole;

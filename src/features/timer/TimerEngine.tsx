@@ -5,6 +5,7 @@ import { type Completion, PHASE_LABEL, useTimerStore } from '@/features/timer/st
 import { clearAlarm, scheduleAlarm } from '@/lib/ext';
 import { formatClock } from '@/lib/format';
 import { playChime } from '@/lib/sound';
+import { useStorageFull } from '@/lib/storageFull';
 import { notify } from '@/lib/toast';
 import { useNavStore } from '@/store/useNavStore';
 import { useNotificationStore } from '@/store/useNotificationStore';
@@ -19,13 +20,14 @@ export const ALARM_PREFIX = 'pact-timer:';
  */
 export async function completeOnce(): Promise<void> {
   const run = async () => {
-    await useTimerStore.persist.rehydrate();
+    // (on a full disk the running timer could not be saved: what is stored is from before it was started)
+    if (!useStorageFull.getState().keys.includes('pact-timer')) await useTimerStore.persist.rehydrate();
     const s = useTimerStore.getState();
     if (s.status !== 'running' || s.endsAt === null || Date.now() < s.endsAt - 200) return;
     const done = s.complete();
     if (done) addInAppNotification(done);
   };
-  if (typeof navigator !== 'undefined' && 'locks' in navigator) {
+  if (typeof navigator !== 'undefined' && navigator.locks) {
     await navigator.locks.request('pact-timer-complete', run);
   } else {
     await run();

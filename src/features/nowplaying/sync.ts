@@ -11,7 +11,7 @@ import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { canDetect, hasMusicAccess, onConfigChanged, onPermissionsChanged, writeConfig } from './extension';
 import { getNowPlayingApi, useNowPlayingStore } from './hooks';
 import { startLocalNowSync } from './localNow';
-import { useNowPlayingPrefs } from './prefs';
+import { currentShareChoice, useNowPlayingPrefs } from './prefs';
 import type { NowPlayingConfig } from './protocol';
 
 /** Coming back to the page re-reads the sharing setting, but not more often than this (it only changes if you change it on another device). */
@@ -31,8 +31,11 @@ export function effectiveConfig(
 /** Read who may see the track from the account (it may have been changed on another device). Quietly keeps the copy if that fails. */
 export async function refreshShare(): Promise<void> {
   try {
-    const share = await getNowPlayingApi()?.getVisibility();
-    if (share) useNowPlayingPrefs.setState({ share });
+    const api = getNowPlayingApi();
+    const choice = currentShareChoice();
+    const share = await api?.getVisibility();
+    // not if the person chose something else, or another account signed in, while this was on its way
+    if (share && choice === currentShareChoice() && api === getNowPlayingApi()) useNowPlayingPrefs.setState({ share });
   } catch {
     /* offline, or the database update isn't applied yet: keep what we have */
   }
@@ -57,12 +60,15 @@ export async function stopSharingNow(): Promise<void> {
 export function useNowPlayingSync(): void {
   const signedIn = useAuthStore(selectSignedIn);
   const userId = useAuthStore((s) => (s.status === 'signedIn' ? (s.user?.id ?? null) : null));
+  const checking = useAuthStore((s) => s.status === 'loading');
   const enabled = useFlag('nowPlaying');
 
   // The service worker follows the preference.
   useEffect(() => {
     let last = '';
     const push = () => {
+      // A stored session still being checked is not "signed out": saying "off" now would delete the shared track on every new tab.
+      if (checking && enabled) return;
       const config = effectiveConfig(useNowPlayingPrefs.getState(), signedIn, enabled);
       const key = JSON.stringify(config);
       if (key === last) return;
@@ -80,7 +86,7 @@ export function useNowPlayingSync(): void {
       off();
       offConfig();
     };
-  }, [signedIn, enabled]);
+  }, [signedIn, checking, enabled]);
 
   // The browser permission is the truth: if it is gone, so is "detect".
   useEffect(() => {

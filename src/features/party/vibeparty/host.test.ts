@@ -259,3 +259,19 @@ describe('who the host page joins parties as', () => {
     expect(currentIdentity(null)).toBeNull();
   });
 });
+
+describe('after the computer slept', () => {
+  it('no tab is dropped for having been silent while nothing ran; one that stays silent still is', () => {
+    const { host } = makeHost();
+    host.start();
+    host.handle({ type: 'vibeparty-host:join-tab', tabId: 4, room: ROOM });
+    host.handle({ type: 'vibeparty-host:join-tab', tabId: 5, room: ROOM });
+    vi.setSystemTime(Date.now() + 60 * 60_000); // the clock moved on, no timer ran
+    host.handle({ type: 'vibeparty-host:content', tabId: 5, message: { type: 'vibeparty:ping', room: ROOM } });
+    vi.advanceTimersByTime(1_000);
+    expect(host.controller.appStatus().rooms[0]?.tabs).toEqual([4, 5]);
+    vi.advanceTimersByTime(75_000);
+    expect(host.controller.appStatus().rooms).toEqual([]);
+    host.stop();
+  });
+});

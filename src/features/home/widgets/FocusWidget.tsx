@@ -1,5 +1,7 @@
 import { Flame, Timer } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { useWidgetPlace } from '@/features/home/canvas/frame';
+import { FocusCanvas } from '@/features/home/widgets/FocusCanvas';
 import { OpenLink, WidgetCard } from '@/features/home/widgets/WidgetCard';
 import { streak, todayStats } from '@/features/timer/stats';
 import { useTimerStore } from '@/features/timer/store';
@@ -8,6 +10,10 @@ import { useNavStore } from '@/store/useNavStore';
 
 /** Focus time so far today, the current streak, and a way into the timer. */
 export function FocusWidget() {
+  return useWidgetPlace().canvas ? <FocusCanvas /> : <FocusSimple />;
+}
+
+function FocusSimple() {
   const sessions = useTimerStore((s) => s.sessions);
   const status = useTimerStore((s) => s.status);
   const go = useNavStore((s) => s.go);

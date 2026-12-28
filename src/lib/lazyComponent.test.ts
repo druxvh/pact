@@ -1,4 +1,4 @@
-import { Component, type ComponentType, createElement, type ReactNode } from 'react';
+import { Component, type ComponentType, createElement, type ReactNode, useLayoutEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mount, run } from '@/test/render';
 import { lazyComponent } from './lazyComponent';
@@ -85,5 +85,33 @@ describe('lazyComponent', () => {
     await run(() => Promise.resolve());
     expect(second.container.querySelector('[data-testid="hello"]')?.textContent).toBe('Hello y');
     expect(load).toHaveBeenCalledTimes(2);
+  });
+});
+
+function Landing({ land, children }: { land: () => void; children?: ReactNode }) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, right after the first render
+  useLayoutEffect(() => land(), []);
+  return children;
+}
+
+describe('a chunk that arrives between the first render and its effect', () => {
+  it('is still shown (the fallback used to stay for good)', async () => {
+    let land = () => {};
+    // a stand-in promise the test settles at once, from a layout effect: after the render, before the passive effect
+    const chunk = {
+      // biome-ignore lint/suspicious/noThenProperty: a hand-settled thenable is the point
+      then: (ok: (m: { default: typeof Hello }) => void) =>
+        new Promise<void>((done) => {
+          land = () => {
+            ok({ default: Hello });
+            done();
+          };
+        }),
+    } as unknown as Promise<{ default: typeof Hello }>;
+    const Lazy = lazyComponent(() => chunk, createElement('span', null, 'loading'));
+    void Lazy.preload();
+    const m = await mount(createElement(Landing, { land: () => land() }, createElement(Lazy, { name: 'Ada' })));
+    unmount = m.unmount;
+    expect(m.container.textContent).toBe('Hello Ada');
   });
 });

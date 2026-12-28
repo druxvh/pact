@@ -100,6 +100,8 @@ export function StyleTab() {
     return () => {
       gsap.ticker.remove(tick);
       split.revert();
+      // (written by hand above: without motion the clothes hang straight, in an ordinary row)
+      for (const e of [track, ...items]) e.style.transform = '';
     };
   });
 

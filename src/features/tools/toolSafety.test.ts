@@ -179,6 +179,22 @@ describe('ToolBoundary', () => {
 });
 
 describe('Tools page routing', () => {
+  it('a file let go beside a drop target is refused, not opened by the browser in place of the page', async () => {
+    const { ToolsView } = await import('./ToolsView');
+    const { useNavStore } = await import('@/store/useNavStore');
+    useNavStore.setState({ section: 'tools', sub: 'calc' });
+    await act(async () => root.render(createElement(TooltipProvider, null, createElement(ToolsView))));
+    const drop = (types: string[]) => {
+      const e = Object.assign(new Event('drop', { bubbles: true, cancelable: true }), { dataTransfer: { types, dropEffect: 'copy' } });
+      host.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(drop(['Files'])).toBe(true);
+    expect(drop(['text/plain'])).toBe(false); // text dragged into a field is the browser's business
+    await act(async () => root.render(createElement('div')));
+    expect(drop(['Files'])).toBe(false);
+  });
+
   it('shows the gallery (not a crash) for a hand-typed #/tools/constructor or #/tools/__proto__', async () => {
     const { ToolsView } = await import('./ToolsView');
     const { useNavStore } = await import('@/store/useNavStore');

@@ -1,5 +1,7 @@
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ConfirmHost } from '@/components/ui';
+import { notify } from '@/lib/toast';
 import { useAuthStore } from '@/store/useAuthStore';
 import { click, type Mounted, mount, press, run } from '@/test/render';
 import { BlockedPeopleRow } from './BlockedPeople';
@@ -125,6 +127,27 @@ describe('the person safety menu', () => {
     await mounted.unmount(); // a card that goes away with its menu open must not leave it "open" for good
     mounted = await mount(createElement(OpenProbe));
     expect(menuOpen).toBe(false);
+  });
+});
+
+describe('Undo after Block', () => {
+  it('goes back to how it was: someone who was muted is muted again, not let back in', async () => {
+    const undo = vi.spyOn(notify, 'undo').mockReturnValue('t');
+    vi.spyOn(notify, 'error').mockReturnValue('t');
+    server.seed(ME, ALEX, 'mute', 'Alex');
+    await useBlocksStore.getState().load();
+    mounted = await mount(createElement('div', null, createElement(PersonSafetyMenu, { userId: ALEX, name: 'Alex' }), createElement(ConfirmHost)));
+    await click(trigger() as HTMLElement);
+    await settle();
+    await click([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((e) => e.textContent?.trim() === 'Block') as HTMLElement);
+    await settle();
+    await click([...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')].find((e) => e.textContent?.trim() === 'Block') as HTMLElement);
+    await settle();
+    expect(server.lists.get(ME)?.get(ALEX)?.kind).toBe('block');
+    await run(() => undo.mock.calls[0]?.[1]());
+    await settle();
+    expect(server.lists.get(ME)?.get(ALEX)?.kind).toBe('mute');
+    vi.restoreAllMocks();
   });
 });
 

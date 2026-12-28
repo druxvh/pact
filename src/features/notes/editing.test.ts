@@ -66,3 +66,20 @@ describe('continueList', () => {
     expect(continueList('just text', 9)).toBeNull();
   });
 });
+
+describe('the edges of a note', () => {
+  it('prefixes the empty first line, not the one after it', () => {
+    expect(prefixLine('\nsecond', 0, 0, '## ')).toEqual({ value: '## \nsecond', selectionStart: 3, selectionEnd: 3 });
+  });
+  it('Enter in front of an item’s text starts a new item; it does not take the bullet away', () => {
+    expect(continueList('- hello', 2)?.value).toBe('- \n- hello');
+    expect(continueList('- [ ] hello\n- [ ] next', 6)?.value).toBe('- [ ] \n- [ ] hello\n- [ ] next');
+    expect(continueList('- one\n- \nafter', 8)?.value).toBe('- one\n\nafter'); // (an item that really is empty still ends the list)
+  });
+  it('ticks a task inside a quote or behind another marker', () => {
+    expect(toggleTaskOnLine('> - [ ] quoted', 1)).toBe('> - [x] quoted');
+    expect(toggleTaskOnLine('> > 1. [x] deeper', 1)).toBe('> > 1. [ ] deeper');
+    expect(toggleTaskOnLine('- - [ ] nested', 1)).toBe('- - [x] nested');
+    expect(toggleTaskOnLine('> not a task [ ]', 1)).toBe('> not a task [ ]');
+  });
+});

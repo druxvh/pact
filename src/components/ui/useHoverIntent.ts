@@ -15,10 +15,11 @@ import { createDismissStack, createHoverIntent, HOVER_TIMING, type HoverIntent, 
 /** Mounted state of a hover thing: it stays in the page while it plays its exit animation, then goes. */
 export type Presence = 'closed' | 'open' | 'closing';
 
-/** Animations are off when the person chose "Reduced" in Settings (`data-motion` on <html>) or the OS asks for less motion. */
+/** Animations are off when the person chose "Reduced" in Settings (`data-motion` on <html>) or, unless they chose "Full", the OS asks for less motion. */
 export function motionReduced(): boolean {
   if (typeof document === 'undefined') return false;
-  if (document.documentElement.dataset.motion === 'reduced') return true;
+  const chosen = document.documentElement.dataset.motion;
+  if (chosen === 'reduced' || chosen === 'full') return chosen === 'reduced';
   try {
     return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true;
   } catch {

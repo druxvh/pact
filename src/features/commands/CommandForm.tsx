@@ -162,6 +162,7 @@ function IconPicker({ value, onChange, idPrefix }: { value: string; onChange: (v
             setEmojiText(e.target.value);
             const em = emojiOf(e.target.value);
             if (em) onChange(emojiValue(em));
+            else if (emoji && !e.target.value.trim()) onChange(''); // emptied: back to the site's icon
           }}
           placeholder="🚀"
           aria-invalid={emojiInvalid || undefined}

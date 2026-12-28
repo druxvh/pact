@@ -1,5 +1,7 @@
+import { keyToken } from '@/lib/hotkeys';
+
 /** Key combos for omnibox actions, in the same notation as `useHotkeys`: `mod+enter`, `mod+c`, `mod+shift+backspace`. */
-export type KeyLike = { key: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
+export type KeyLike = { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean };
 
 const KEY_ALIASES: Record<string, string> = { enter: 'enter', return: 'enter', backspace: 'backspace', delete: 'delete', escape: 'escape', esc: 'escape' };
 
@@ -15,7 +17,13 @@ export function matchesHotkey(spec: string, e: KeyLike, isMac: boolean): boolean
   const hasMod = isMac ? e.metaKey : e.ctrlKey;
   // on a Mac a stray Ctrl, elsewhere a stray Meta, means a different shortcut
   const strayMod = isMac ? e.ctrlKey : e.metaKey;
-  return wantMod === hasMod && !strayMod && parts.includes('shift') === e.shiftKey && parts.includes('alt') === e.altKey && normKey(e.key) === key;
+  return (
+    wantMod === hasMod &&
+    !strayMod &&
+    parts.includes('shift') === e.shiftKey &&
+    parts.includes('alt') === e.altKey &&
+    normKey(keyToken({ key: e.key, code: e.code ?? '' })) === key
+  );
 }
 
 const GLYPH: Record<string, string> = {

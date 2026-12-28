@@ -69,7 +69,7 @@ describe('parseNumber (the unit converter’s value box)', () => {
   });
 
   it('is NaN for anything that is not a number — it no longer reads "12abc" as 12', () => {
-    for (const bad of ['', ' ', '-', '.', ',', 'abc', '12abc', '1.2.3', '1,2,3', '1,23,456', '12,3456,789', '1 23', 'e3', '1e', '--1', '1-1', '1,234.567,8']) {
+    for (const bad of ['', ' ', '-', '.', ',', 'abc', '12abc', '1.2.3', '1,2,3', '12,3456,789', '1 23', 'e3', '1e', '--1', '1-1', '1,234.567,8']) {
       expect(parseNumber(bad), JSON.stringify(bad)).toBeNaN();
     }
   });

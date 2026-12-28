@@ -202,6 +202,12 @@ export const useChatStore = create<ChatState>()(
         drafts: s.drafts,
         recentEmoji: s.recentEmoji,
       }),
+      // Another tab's write is read back here (syncAcrossTabs): which chat is open belongs to each tab, so ours stays — unless it is gone.
+      merge: (persisted, current) => {
+        const next = { ...current, ...(persisted as Partial<ChatState> | undefined) };
+        const mine = current.activeId;
+        return mine && next.conversations.some((c) => c.id === mine) ? { ...next, activeId: mine } : next;
+      },
       migrate: (persisted) => {
         // v1: `isSpace`/`spaceName`, attachments with dead blob:/remote URLs, no read state.
         const p = (persisted ?? {}) as {

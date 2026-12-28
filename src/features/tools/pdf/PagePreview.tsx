@@ -55,6 +55,7 @@ export function PagePreview({
     };
   }, [doc, index]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `failed` takes the canvas away; when it is back (the next page) it has to be drawn on
   useEffect(() => {
     const el = canvas.current;
     if (!width || !el) return;
@@ -67,7 +68,7 @@ export function PagePreview({
       el.width = 0; // give the bitmap back when the preview closes or is replaced
       el.height = 0;
     };
-  }, [doc, index, width]);
+  }, [doc, index, width, failed]);
 
   return (
     <div ref={outer} className={cn('flex w-full justify-center', className)}>

@@ -93,8 +93,11 @@ export class PartyController {
   private readonly pending = new Map<number, Pending>();
   private unsent: UnsentChat[] = [];
   private latencyMs = 0;
+  private prunedAt: number;
 
-  constructor(private readonly deps: ControllerDeps) {}
+  constructor(private readonly deps: ControllerDeps) {
+    this.prunedAt = deps.now();
+  }
 
   /** Where a room's connection stands. */
   linkOf(roomId: string): LinkStatus {
@@ -124,9 +127,9 @@ export class PartyController {
   handleContent(tabId: number, raw: unknown): void {
     const msg = parseContentMessage(raw);
     if (!msg) return;
-    this.prune();
     const member = this.members.get(tabId);
-    if (member) member.lastSeen = this.deps.now();
+    if (member) member.lastSeen = this.deps.now(); // before pruning: a tab that speaks is not a silent one
+    this.prune();
 
     switch (msg.type) {
       case 'vibeparty:hello':
@@ -398,6 +401,9 @@ export class PartyController {
   /** Drop tabs that stopped pinging (navigated away from YouTube, crashed…) so they don't haunt the room. */
   prune(): void {
     const now = this.deps.now();
+    // The host looks every 30 s. If nobody looked for this long, the computer slept and the tabs could not ping either: they get a new chance.
+    if (now - this.prunedAt > STALE_MEMBER_MS) for (const m of this.members.values()) m.lastSeen = now;
+    this.prunedAt = now;
     for (const [tabId, m] of [...this.members]) {
       if (now - m.lastSeen > STALE_MEMBER_MS) this.leaveTab(tabId, true);
     }

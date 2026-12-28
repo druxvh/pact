@@ -1,5 +1,5 @@
 import { MessageCircleMore, UserPlus, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, EmptyState } from '@/components/ui';
 import { threadFromSub, threadLink } from '@/features/activity/describe';
 import { useThreads, useUnreadActivity } from '@/features/activity/hooks';
@@ -144,6 +144,9 @@ function readTab(): Tab {
 export function ChatView() {
   const [tab, setTab] = useState<Tab>(readTab);
   const sub = useNavStore((s) => s.sub);
+  const go = useNavStore((s) => s.go);
+  /** The conversation that was linked to when the Direct messages tab was left. */
+  const lastDm = useRef<string | null>(null);
   const conversations = useChatStore((s) => s.conversations);
   const unread = useChatStore(selectTotalUnread) + useUnreadActivity();
   const communityUnread = useCommunityUnreadTotal();
@@ -156,6 +159,12 @@ export function ChatView() {
   }, [sub, conversations]);
 
   const choose = (next: Tab) => {
+    // The link belongs to the tab it opened: left in place, the effect above would pull you back to that tab with the next message, and
+    // following the same link again would do nothing.
+    if (next !== tab) {
+      if (tab === 'dms') lastDm.current = sub;
+      go('chat', next === 'dms' ? lastDm.current : null, { replace: true });
+    }
     setTab(next);
     try {
       localStorage.setItem(TAB_KEY, next);

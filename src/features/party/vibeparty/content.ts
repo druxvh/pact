@@ -84,6 +84,8 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
   let startedRoom: string | null = null;
   let startedAt = 0;
   let people = 0;
+  /** An invite offered before we knew which party this tab is in (the host's answer to our hello comes a moment later). */
+  let earlyInvite: string | null = null;
   /** The signed-in account, as published by pact (null = signed out, or pact hasn't published it yet). Only decides what the panel offers. */
   let identity: Identity | null = null;
   let roomVideoId: string | null = null;
@@ -93,6 +95,7 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
 
   const send = (message: ContentToBackground) => {
     if (dead) return;
+    if (message.type === 'vibeparty:join') earlyInvite = null; // they chose a party themselves
     try {
       void browser.runtime.sendMessage(message).catch(() => {});
     } catch {
@@ -230,6 +233,8 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
           applyMedia(msg.state.media);
         }
         if (msg.intent) overlay.reveal(); // someone asked for this tab to join (popup, pact's page): show it
+        if (earlyInvite) overlay.setInvite(earlyInvite); // we were in another party all along: ask before leaving it
+        earlyInvite = null;
         syncButton();
         startPing();
         return;
@@ -271,6 +276,7 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
           overlay.openJoin();
           return;
         }
+        if (!joinedRoom) overlay.openJoin(); // with no panel open there would be nowhere to read it
         overlay.flash('error', msg.message);
         return;
       default:
@@ -294,7 +300,9 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
     const code = readInviteCode(getHref());
     if (!code) return;
     replaceHref(withoutInvite(getHref())); // a room code is a password: don't leave it in history
-    if (code !== joinedRoom) overlay.setInvite(code);
+    if (code === joinedRoom) return;
+    if (!joinedRoom) earlyInvite = code;
+    overlay.setInvite(code);
   };
 
   // YouTube is a single-page app: moving between videos doesn't reload this script.
@@ -321,6 +329,7 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
   overlay.setStartable(videoId() !== null);
   button.mount();
   document.addEventListener('yt-navigate-finish', onNavigate);
+  window.addEventListener('hashchange', checkInvite); // an invite for the video already open here changes nothing but the fragment
   checkInvite();
 
   void browser.storage.local
@@ -340,6 +349,7 @@ export function initVibeParty(ctx?: ContentScriptContext, hooks: ContentHooks = 
     browser.runtime.onMessage.removeListener(onMessage);
     browser.storage.onChanged.removeListener(onStorage);
     document.removeEventListener('yt-navigate-finish', onNavigate);
+    window.removeEventListener('hashchange', checkInvite);
     stopPing();
     engine.dispose();
     button.unmount();

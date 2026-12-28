@@ -1,0 +1,46 @@
+/* Decide for me: dice tumbling in the tray, the coin's flight, the answer arriving. All of it only while something is being decided. */
+.decide-die[data-rolling] {
+  animation: decide-tumble 0.34s linear infinite;
+}
+.decide-toss[data-flying] {
+  animation: decide-toss 1.15s cubic-bezier(0.3, 0, 0.7, 1);
+}
+.decide-answer {
+  animation: decide-answer 0.42s cubic-bezier(0.2, 1.5, 0.4, 1);
+}
+@keyframes decide-tumble {
+  0% {
+    transform: translateY(0) rotate(0);
+  }
+  25% {
+    transform: translateY(-9%) rotate(-13deg);
+  }
+  50% {
+    transform: translateY(0) rotate(4deg);
+  }
+  75% {
+    transform: translateY(-6%) rotate(14deg);
+  }
+  100% {
+    transform: translateY(0) rotate(0);
+  }
+}
+@keyframes decide-toss {
+  45% {
+    transform: translateY(-14%) scale(1.16);
+  }
+}
+@keyframes decide-answer {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.92);
+  }
+}
+html[data-motion='reduced'] :is(.decide-die, .decide-toss, .decide-answer) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-motion='full']) :is(.decide-die, .decide-toss, .decide-answer) {
+    animation: none;
+  }
+}

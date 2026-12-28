@@ -15,8 +15,12 @@ export function relativeTime(input: string | number | Date, now = Date.now()): s
   const diff = Math.round((t - now) / 1000); // negative = past
   const abs = Math.abs(diff);
   if (abs < 45) return 'now';
-  for (const [unit, secs] of UNITS) {
-    if (abs >= secs) return rtf.format(Math.round(diff / secs), unit);
+  for (const [i, [unit, secs]] of UNITS.entries()) {
+    if (!(abs >= secs)) continue; // (also a date that is none)
+    const n = Math.round(diff / secs);
+    const bigger = UNITS[i - 1];
+    // 59 min 40 s rounds to an hour, not to "60m"
+    return bigger && Math.abs(n) * secs >= bigger[1] ? rtf.format(Math.sign(n), bigger[0]) : rtf.format(n, unit);
   }
   return 'now';
 }

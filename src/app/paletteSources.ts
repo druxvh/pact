@@ -8,6 +8,7 @@ import {
   FilePlus2,
   FileText,
   Keyboard,
+  LayoutDashboard,
   LayoutList,
   Link2,
   ListPlus,
@@ -32,6 +33,7 @@ import { adminProvider } from '@/features/admin/palette';
 import { useChatStore } from '@/features/chat/store';
 import { commandsProvider } from '@/features/commands/provider';
 import { openCreateCommand, openManageCommands } from '@/features/commands/ui';
+import { useEditor } from '@/features/home/canvas/editor';
 import { COLUMNS, useKanbanStore } from '@/features/kanban/store';
 import { excerpt, useNotesStore } from '@/features/notes/store';
 import { useTimerStore } from '@/features/timer/store';
@@ -259,6 +261,18 @@ export function staticActions(): StaticAction[] {
       keywords: 'quicklinks snippets aliases custom edit delete import export',
       icon: LayoutList,
       run: openManageCommands,
+    },
+    {
+      id: 'customize-home',
+      title: 'Customise Home',
+      subtitle: 'Move, resize and add widgets',
+      keywords: 'customize edit layout widgets arrange canvas grid drag resize home',
+      icon: LayoutDashboard,
+      account: true,
+      run: () => {
+        useNavStore.getState().go('home');
+        useEditor.getState().start({ panel: 'widgets' });
+      },
     },
     {
       id: 'read',
@@ -577,14 +591,16 @@ function shortcutsProvider(o: SourceOptions): Provider {
     const seen = new Set<string>();
     for (const l of o.links) {
       const host = hostnameOf(l.url);
-      if (seen.has(host)) continue;
-      seen.add(host);
-      if (!q && !ctx.pinned.includes(`site:${host}`)) continue; // Home already shows them as tiles
+      // One row per most-visited site; but two shortcuts the person made on one site (two documents, two repositories) are two shortcuts.
+      if (seen.has(host) && (l.id.startsWith('top-') || seen.has(l.url))) continue;
+      const id = `site:${seen.has(host) ? l.url : host}`;
+      seen.add(host).add(l.url);
+      if (!q && !ctx.pinned.includes(id)) continue; // Home already shows them as tiles
       const { score, matches } = scoreFields(q, l.title, [host]);
       if (score <= 0) continue;
       const { primary, actions } = linkActions(l.url, 'Open');
       out.push({
-        id: `site:${host}`,
+        id,
         group: 'shortcuts',
         title: l.title,
         subtitle: host,
@@ -659,7 +675,12 @@ function suggestionsProvider(o: SourceOptions): Provider {
 function createNote(text: string): string {
   const single = !text.includes('\n') && text.length <= 80;
   const first = text.split('\n')[0] ?? text;
-  const title = single ? text : `${first.slice(0, 60).trimEnd()}${first.length > 60 ? '…' : ''}`;
+  const title = single
+    ? text
+    : `${first
+        .slice(0, 60)
+        .replace(/[\ud800-\udbff]$/, '')
+        .trimEnd()}${first.length > 60 ? '…' : ''}`;
   return useNotesStore.getState().addNote({ title, body: single ? '' : text });
 }
 

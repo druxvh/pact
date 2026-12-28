@@ -345,6 +345,15 @@ describe('when the page closes', () => {
     expect(h.engine.pending()).toBe(0); // a page restored from the back/forward cache must not send them twice
   });
 
+  it('keeps the rest at once, not after the request answers (a closing page never gets that far)', () => {
+    const h = harness();
+    h.engine.start();
+    for (let i = 0; i < 30; i++) h.engine.track('tool_used', { tool: `t${i}` });
+    h.pagehide(); // …and nothing after this turn runs any more
+    expect(h.sent[0]).toHaveLength(MAX_PER_REQUEST);
+    expect(JSON.parse(h.store.get(QUEUE_KEY) ?? '{}').e).toHaveLength(5);
+  });
+
   it('while offline (or before it could send) everything is kept for the next page instead', async () => {
     const h = harness();
     h.engine.start();

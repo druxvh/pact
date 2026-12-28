@@ -107,7 +107,12 @@ export class PdfRunner {
     const worker = this.unavailable ? null : this.ensureWorker();
     if (!worker) return void this.runOnMainThread(item);
     this.active = { item, mode: 'worker' };
-    worker.postMessage({ type: 'run', id: item.id, job: item.job });
+    try {
+      worker.postMessage({ type: 'run', id: item.id, job: item.job });
+    } catch {
+      // copying the files into the worker ran out of memory: this job fails, the ones after it still get their turn
+      this.finish(item, () => item.reject(new Error('These files are too large for this device to work on at once.')));
+    }
   }
 
   private finish(item: Item, settle: () => void): void {

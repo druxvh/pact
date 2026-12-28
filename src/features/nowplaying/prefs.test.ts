@@ -248,4 +248,29 @@ describe('useNowPlayingSync', () => {
     expect(prefs().share).toBe('off');
     await unmount();
   });
+
+  it('opening a new tab does not stop the sharing while the stored session is still being checked', async () => {
+    useNowPlayingPrefs.setState({ detect: true, share: 'everyone' });
+    server.visibility.set(ME, 'everyone');
+    useAuthStore.setState({ status: 'loading', user: null });
+    const unmount = await mountSync();
+    await act(async () => signIn());
+    await flush();
+    const told = ext.write.mock.calls.map(([c]) => (c as { share: string }).share);
+    expect(told).not.toContain('off'); // "off" makes the worker delete the published track
+    expect(prefs().share).toBe('everyone');
+    await unmount();
+  });
+
+  it('a slow answer about the old setting does not undo a choice made meanwhile', async () => {
+    let answer: (v: 'everyone') => void = () => {};
+    const api = server.api(ME);
+    setNowPlayingApiForTesting({ ...api, getVisibility: () => new Promise((r) => (answer = r)) });
+    useNowPlayingPrefs.setState({ share: 'everyone' });
+    const reading = refreshShare();
+    await prefs().setShare('off');
+    answer('everyone');
+    await reading;
+    expect(prefs().share).toBe('off');
+  });
 });

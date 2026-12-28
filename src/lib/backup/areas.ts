@@ -51,6 +51,8 @@ export type AreaId =
   | 'user'
   | 'home'
   | 'homeLayout'
+  | 'homeCanvas'
+  | 'widgetData'
   | 'mainFocus'
   | 'capture'
   | 'omnibox'
@@ -96,6 +98,12 @@ const nowIso = () => new Date().toISOString();
 const id64 = str({ min: 1, max: 64 });
 const text = (max: number) => field(str({ max, truncate: true }), () => '');
 const stamp = () => field(iso, nowIso);
+/**
+ * Longer than anything the app syncs or suggests: a note over the sync limits lives only on this device and in its snapshots, so a restore
+ * must not cut it (the size of the whole file is what is bounded, see KEY_MAX_CHARS).
+ */
+const TITLE_MAX = 10_000;
+const BODY_MAX = 12 * 1024 * 1024;
 const hex = /^#[0-9a-fA-F]{6}$/;
 
 /** Build a state parser from per-field parsers (all optional: a missing/invalid field leaves the store's default). */
@@ -174,8 +182,8 @@ const notes: AreaSpec = {
         id: required(id64),
         notebookId: field(str({ max: 64 }), () => ''),
         number: field(num({ int: true, min: 0, max: 1e9 }), () => 0),
-        title: text(500),
-        body: text(500_000),
+        title: text(TITLE_MAX),
+        body: text(BODY_MAX),
         pinned: field(bool, () => false),
         assigneeId: field(nullable(str({ max: 64 })), () => null),
         createdAt: stamp(),
@@ -234,7 +242,7 @@ const kanban: AreaSpec = {
         boardId: field(str({ max: 64 }), () => ''),
         columnId: field(oneOf('todo', 'in_progress', 'done'), () => 'todo'),
         number: field(num({ int: true, min: 0, max: 1e9 }), () => 0),
-        title: text(500),
+        title: text(TITLE_MAX),
         description: text(20_000),
         assigneeId: field(nullable(str({ max: 64 })), () => null),
         priority: field(oneOf('none', 'low', 'medium', 'high'), () => 'none'),
@@ -302,12 +310,11 @@ const timer: AreaSpec = {
     return {
       phase: oneOf(...PHASES),
       status: oneOf('idle', 'running', 'paused'),
-      durations: (v, c) => {
-        const r = obj({ focus: field(dur), short: field(dur), long: field(dur) }, false)(v, c);
-        return r;
-      },
+      // (all three, always: the store takes this object as it is, and a missing length would be a timer of no length at all)
+      durations: obj({ focus: field(dur, () => 25), short: field(dur, () => 5), long: field(dur, () => 15) }, true),
       endsAt: nullable(num()),
       remainingMs: num({ min: 0, max: 1e10 }),
+      sessionMs: nullable(num({ min: 0, max: 1e10 })),
       cycle: num({ int: true, min: 0, max: 1000 }),
       longEvery: num({ int: true, min: 1, max: 100 }),
       autoStart: bool,
@@ -324,7 +331,7 @@ const timer: AreaSpec = {
     const d = isRecord(state.durations) ? state.durations : {};
     const phase = typeof state.phase === 'string' && (PHASES as readonly string[]).includes(state.phase) ? state.phase : 'focus';
     const minutes = typeof d[phase] === 'number' ? (d[phase] as number) : 25;
-    return { ...state, status: 'idle', endsAt: null, remainingMs: minutes * 60_000, lastCompleted: null };
+    return { ...state, status: 'idle', endsAt: null, remainingMs: minutes * 60_000, sessionMs: null, lastCompleted: null };
   },
 };
 
@@ -491,6 +498,33 @@ const homeLayout: AreaSpec = {
     countdown: jsonObject(1000),
     draft: str({ max: 20_000, truncate: true }),
   })),
+};
+
+/** The custom Home. Its store rebuilds everything from this through `cleanCanvas`; here size and type are bounded. */
+const homeCanvas: AreaSpec = {
+  id: 'homeCanvas',
+  label: 'Custom Home',
+  key: 'pact-home-canvas',
+  version: 1,
+  mergeable: false,
+  colls: [],
+  parse: stateParser(() => ({
+    mode: oneOf('simple', 'custom'),
+    started: bool,
+    canvas: jsonObject(1_000_000),
+    removed: arr(jsonObject(60_000), { max: 40 }),
+  })),
+};
+
+/** What the widgets on it hold (habits, lists, moods…). A photo widget's pictures are too big for a backup: it comes back empty on another device. */
+const widgetData: AreaSpec = {
+  id: 'widgetData',
+  label: 'Widget contents',
+  key: 'pact-widget-data',
+  version: 1,
+  mergeable: false,
+  colls: [],
+  parse: stateParser(() => ({ data: jsonObject(4_000_000) })),
 };
 
 // Small stores added by other features. Each one coerces whatever it loads, so here we only bound type and size.
@@ -830,6 +864,8 @@ export const AREAS: readonly AreaSpec[] = [
   user,
   home,
   homeLayout,
+  homeCanvas,
+  widgetData,
   mainFocus,
   capture,
   omnibox,
@@ -863,6 +899,8 @@ export const NOT_BACKED_UP: Readonly<Record<string, string>> = {
   'pact-account-deleted': 'a one-shot note (kept for one page load, in sessionStorage) that the account was just deleted — never worth keeping',
   'pact-api-missing': 'which backend endpoints answered “not in the database”, for about a minute — a cache of the server, not the person’s data',
   'pact-community-prefs': 'which communities are muted on this device — community ids belong to the account on the server',
+  'pact-widget-keys': 'API keys attached to widgets — secrets, and a backup is a file people send around',
+  'pact-widget-cache': 'the last answers of online widgets (weather, prices…) — a cache, fetched again on the next visit',
   'pact-party-client': 'this browser’s VibeParty identity — per device',
   'pact-party-identity': 'a copy of the signed-in account’s name, @username and picture for the VibeParty host — rebuilt from the account on every load',
   'pact-party-host': 'live VibeParty room state — ephemeral',

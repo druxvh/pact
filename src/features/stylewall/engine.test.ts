@@ -461,3 +461,52 @@ describe('a change of pixel density with the same CSS size', () => {
     expect(canvas.width).toBe(1); // zeroed by dispose, never re-sized
   });
 });
+
+describe('a scene that runs slowly on purpose, and a plate that arrives late', () => {
+  it('a 4 fps scene’s time keeps up with the clock (its normal gap is not a "slow frame")', () => {
+    expect(frameDt(1250, 1000, 4)).toBeCloseTo(0.25, 6);
+    expect(frameDt(1267, 1000, 4)).toBeCloseTo(0.267, 6);
+    expect(frameDt(60_000, 1000, 4)).toBeCloseTo(0.25, 6);
+    const { host, canvas } = makeHost();
+    const { factory, log } = makeFactory({ fps: 4 });
+    mount(host, canvas, { factory, ...base });
+    raf.run(60 * 10); // ten seconds at 60 Hz
+    expect(must(log.frames.at(-1)).t).toBeGreaterThan(9);
+    expect(must(log.frames.at(-1)).t).toBeLessThanOrEqual(10.1);
+  });
+
+  it('under reduced motion a plate picked later is drawn once it is decoded', async () => {
+    const { host, canvas } = makeHost();
+    let frames = 0;
+    let ready = Promise.resolve();
+    let decoded: () => void = () => {};
+    let plate = '';
+    const factory: SceneFactory = ({ options }) => ({
+      fps: 30,
+      stillTime: 1,
+      get ready() {
+        return ready;
+      },
+      size: (vw, vh) => ({ w: vw, h: vh, smooth: true }),
+      resize: () => {},
+      frame: () => {
+        frames++;
+        if (options.plate === plate) return;
+        plate = options.plate;
+        ready = new Promise<void>((r) => {
+          decoded = r;
+        });
+      },
+      dispose: () => {},
+    });
+    const m = mount(host, canvas, { factory, ...base, still: true });
+    decoded();
+    await Promise.resolve();
+    m.setPlate('rose');
+    const before = frames;
+    decoded();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(frames).toBe(before + 1);
+  });
+});

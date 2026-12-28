@@ -43,6 +43,8 @@ let timer: ReturnType<typeof setTimeout> | undefined;
 /** Accounts whose lookup failed for a reason that may pass, and how many lookups in a row have failed (the pause before the next grows with it). */
 const deferredIds = new Set<string>();
 let failures = 0;
+/** Bumped by `reset`: an answer asked for by the account before this one is not about what this one may read. */
+let era = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let offNet: (() => void) | null = null;
 
@@ -90,8 +92,10 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
       const batch = [...new Set(ids)].filter((id) => isUserId(id) && !get().people[id]).slice(0, 100);
       if (batch.length === 0) return;
       for (const id of batch) asked.add(id);
+      const mine = era;
       try {
         const found = await getCommunityApi().getProfiles(batch);
+        if (mine !== era) return;
         const got = new Set(found.map((p) => p.id));
         failures = 0;
         for (const id of batch) deferredIds.delete(id);
@@ -107,7 +111,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
                 found.map((p) => [
                   p.id,
                   {
-                    name: cleanText(p.displayName || p.username, 60),
+                    name: cleanText(p.displayName, 60) || cleanText(p.username, 60) || 'Someone',
                     username: cleanText(p.username, 30) || undefined,
                     avatarUrl: p.avatarUrl,
                     designation: p.designation || undefined,
@@ -123,6 +127,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
           };
         });
       } catch (err) {
+        if (mine !== era) return;
         // The question could not be asked (offline, a server error, an expired session): nothing is known about these people yet, and
         // what we already know stays. They are not "unreadable" — that would hide them until the page is reloaded — but asked again.
         for (const id of batch) deferredIds.add(id);
@@ -144,6 +149,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     },
 
     reset() {
+      era++;
       asked.clear();
       queue = new Set();
       clearTimeout(timer);

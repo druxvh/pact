@@ -45,8 +45,9 @@ export function MessagePane({
 
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const lastId = useRef<string | null>(null);
+  const firstId = useRef<string | null>(null);
   const height = useRef(0);
+  const content = useRef<HTMLDivElement>(null);
 
   const memberOf = useMemo(() => new Map((members ?? []).map((m) => [m.userId, m])), [members]);
   const byId = useMemo(() => new Map((messages ?? []).map((m) => [m.id, m])), [messages]);
@@ -55,19 +56,33 @@ export function MessagePane({
   // biome-ignore lint/correctness/useExhaustiveDependencies: the channel is the trigger
   useLayoutEffect(() => {
     stick.current = true;
-    lastId.current = null;
+    firstId.current = null;
   }, [channelId]);
 
   // Keep the newest message in view if you were already at the bottom; keep your place when older ones load above.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el || !messages) return;
-    const newest = messages.at(-1)?.id ?? null;
-    if (stick.current && newest !== lastId.current) el.scrollTop = el.scrollHeight;
-    else if (height.current && el.scrollHeight > height.current && newest === lastId.current) el.scrollTop += el.scrollHeight - height.current;
-    lastId.current = newest;
+    const oldest = messages[0]?.id ?? null;
+    if (stick.current) el.scrollTop = el.scrollHeight;
+    // The browser keeps your place by itself (scroll anchoring) — except at the very top, where "Load older messages" is.
+    else if (firstId.current !== null && oldest !== firstId.current && el.scrollTop === 0) el.scrollTop = el.scrollHeight - height.current;
+    firstId.current = oldest;
     height.current = el.scrollHeight;
   }, [messages]);
+
+  // The newest message also stays in view when something grows after it was drawn (a GIF, a link's card, a reaction) or the box below does.
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el || !content.current || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+      height.current = el.scrollHeight;
+    });
+    observer.observe(el);
+    observer.observe(content.current);
+    return () => observer.disconnect();
+  }, []);
 
   const onScroll = useCallback(() => {
     const el = scroller.current;
@@ -142,73 +157,80 @@ export function MessagePane({
       </header>
 
       <div ref={scroller} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto py-2" aria-live="polite" aria-relevant="additions">
-        {!messages ? (
-          loadFailure && loadFailure.scope !== 'communities' ? (
-            // never a skeleton that waits for ever: what failed, and a way to try again
-            <LoadError
-              title={loadFailure.scope === 'channel' ? 'Couldn’t load this channel' : 'Couldn’t load this community'}
-              message={loadFailure.message}
-              offline={offline}
-              onRetry={retry}
-            />
-          ) : !channelId && channelsLoaded ? (
-            <EmptyState icon={Hash} title="No channels yet" description="This community has no channels to read." className="mx-auto mt-10 max-w-sm border-0" />
-          ) : (
-            <div className="space-y-4 p-4" role="status" aria-label="Loading messages">
-              {[0, 1, 2].map((i) => (
-                <div key={i} className="flex gap-3">
-                  <Skeleton className="size-10" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-3 w-32" />
-                    <Skeleton className="h-3 w-3/4" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          )
-        ) : (
-          <>
-            {loadFailure?.scope === 'channel' && <LoadErrorLine message={`Couldn’t refresh this channel. ${loadFailure.message}`} onRetry={retry} />}
-            {hasMore && (
-              <div className="flex justify-center py-2">
-                <Button variant="ghost" size="sm" onClick={() => void loadOlder().catch(olderFailed)}>
-                  Load older messages
-                </Button>
-              </div>
-            )}
-            {messages.length === 0 && (
+        <div ref={content}>
+          {!messages ? (
+            loadFailure && loadFailure.scope !== 'communities' ? (
+              // never a skeleton that waits for ever: what failed, and a way to try again
+              <LoadError
+                title={loadFailure.scope === 'channel' ? 'Couldn’t load this channel' : 'Couldn’t load this community'}
+                message={loadFailure.message}
+                offline={offline}
+                onRetry={retry}
+              />
+            ) : !channelId && channelsLoaded ? (
               <EmptyState
-                icon={MessageCircleMore}
-                title={`Welcome to #${channel?.name ?? 'the channel'}`}
-                description="Nothing here yet. Say hello, or share a meme."
+                icon={Hash}
+                title="No channels yet"
+                description="This community has no channels to read."
                 className="mx-auto mt-10 max-w-sm border-0"
               />
-            )}
-            {messages.map((m, i) => {
-              const prev = messages[i - 1] ?? null;
-              const replied = m.replyTo ? (byId.get(m.replyTo) ?? null) : undefined;
-              return (
-                <div key={m.id}>
-                  {(!prev || !sameDay(prev.createdAt, m.createdAt)) && <DayDivider iso={m.createdAt} />}
-                  <MessageItem
-                    message={m}
-                    previous={prev && sameDay(prev.createdAt, m.createdAt) ? prev : null}
-                    replied={replied}
-                    author={profiles[m.authorId]}
-                    repliedAuthor={replied ? profiles[replied.authorId] : undefined}
-                    authorMember={memberOf.get(m.authorId)}
-                    repliedMember={replied ? memberOf.get(replied.authorId) : undefined}
-                    reactions={reactions[m.id] ?? []}
-                    me={me}
-                    myRole={community.role}
-                    timedOut={timedOut}
-                    onJumpTo={jumpTo}
-                  />
+            ) : (
+              <div className="space-y-4 p-4" role="status" aria-label="Loading messages">
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="flex gap-3">
+                    <Skeleton className="size-10" />
+                    <div className="flex-1 space-y-2">
+                      <Skeleton className="h-3 w-32" />
+                      <Skeleton className="h-3 w-3/4" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
+          ) : (
+            <>
+              {loadFailure?.scope === 'channel' && <LoadErrorLine message={`Couldn’t refresh this channel. ${loadFailure.message}`} onRetry={retry} />}
+              {hasMore && (
+                <div className="flex justify-center py-2">
+                  <Button variant="ghost" size="sm" onClick={() => void loadOlder().catch(olderFailed)}>
+                    Load older messages
+                  </Button>
                 </div>
-              );
-            })}
-          </>
-        )}
+              )}
+              {messages.length === 0 && (
+                <EmptyState
+                  icon={MessageCircleMore}
+                  title={`Welcome to #${channel?.name ?? 'the channel'}`}
+                  description="Nothing here yet. Say hello, or share a meme."
+                  className="mx-auto mt-10 max-w-sm border-0"
+                />
+              )}
+              {messages.map((m, i) => {
+                const prev = messages[i - 1] ?? null;
+                const replied = m.replyTo ? (byId.get(m.replyTo) ?? null) : undefined;
+                return (
+                  <div key={m.id}>
+                    {(!prev || !sameDay(prev.createdAt, m.createdAt)) && <DayDivider iso={m.createdAt} />}
+                    <MessageItem
+                      message={m}
+                      previous={prev && sameDay(prev.createdAt, m.createdAt) ? prev : null}
+                      replied={replied}
+                      author={profiles[m.authorId]}
+                      repliedAuthor={replied ? profiles[replied.authorId] : undefined}
+                      authorMember={memberOf.get(m.authorId)}
+                      repliedMember={replied ? memberOf.get(replied.authorId) : undefined}
+                      reactions={reactions[m.id] ?? []}
+                      me={me}
+                      myRole={community.role}
+                      timedOut={timedOut}
+                      onJumpTo={jumpTo}
+                    />
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </div>
       </div>
 
       {channel && <TypingLine channelId={channel.id} />}

@@ -19,3 +19,7 @@ describe('parseTitle', () => {
     expect(parseTitle('<title>x&#99999999999;y - YouTube</title>')).toContain('x');
   });
 });
+
+it('decodes an escaped ampersand once: a title that talks about entities stays as written', () => {
+  expect(parseTitle('<title>What is &amp;lt;div&amp;gt;? - YouTube</title>')).toBe('What is &lt;div&gt;?');
+});

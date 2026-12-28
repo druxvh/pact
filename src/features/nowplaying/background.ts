@@ -57,8 +57,7 @@ export function initNowPlayingBackground(host: NowPlayingHost, registrar: Script
   };
 
   /** What the config means right now: asking to detect isn't enough, the browser must also have granted the player pages. */
-  const apply = async (config: NowPlayingConfig) => {
-    raw = config;
+  const run = async (config: NowPlayingConfig) => {
     const access = config.detect ? await registrar.hasAccess() : false;
     const effective = { ...config, detect: config.detect && access };
     hub?.setConfig(effective);
@@ -68,6 +67,13 @@ export function initNowPlayingBackground(host: NowPlayingHost, registrar: Script
     } catch {
       /* retried on the next start / change */
     }
+  };
+  /** One at a time, in order: "off" must not be overtaken by an "on" that was still waiting for the browser. */
+  let applying: Promise<void> = Promise.resolve();
+  const apply = (config: NowPlayingConfig): Promise<void> => {
+    raw = config;
+    applying = applying.catch(() => {}).then(() => run(config));
+    return applying;
   };
 
   const ready = (async () => {

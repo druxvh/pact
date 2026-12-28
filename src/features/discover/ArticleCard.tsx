@@ -175,7 +175,7 @@ export function ArticleRow(p: CardProps) {
         <h3 className="line-clamp-2 text-balance text-[15px] font-semibold leading-snug tracking-tight">
           <TitleLink entry={entry} onOpen={p.onOpen} />
         </h3>
-        {entry.summary && <p className="line-clamp-2 hidden text-[13px] leading-relaxed text-muted-foreground sm:block">{entry.summary}</p>}
+        {entry.summary && <p className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground max-sm:hidden">{entry.summary}</p>}
         <div className="mt-auto flex items-center gap-2 pt-1">
           <ReadTime words={entry.words} />
           <div className="relative z-10 ml-auto flex items-center gap-0.5">

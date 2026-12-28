@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, ChevronDown, SlidersHorizontal } from 'lucide-react
 import type { ReactNode } from 'react';
 import { Button, GroupLabel, IconButton, Input, Popover, PopoverTrigger, Segmented, Switch } from '@/components/ui';
 import { activityFeedVisible } from '@/features/activity/feedPref';
+import { useCustomHome } from '@/features/home/canvas/store';
 import { HOME_SIZE_LABEL, HOME_SIZES, type HomeSize } from '@/features/home/homeSize';
 import { type ClockStyle, orderedWidgets, selectClockSize, selectSearchSize, useHomeLayoutStore, WIDGET_INFO } from '@/features/home/layout';
 import { useHomeStore } from '@/features/home/store';
@@ -178,6 +179,7 @@ export function SearchSizeRow() {
 // ── on the page ──────────────────────────────────────────────────────────────
 
 export function PageRow() {
+  const custom = useCustomHome(); // there the search box and the shortcuts are widgets of their own
   const layout = useHomeLayoutStore((s) => s.layout);
   const setLayout = useHomeLayoutStore((s) => s.setLayout);
   const showTopSites = useSettingsStore((s) => s.showTopSites);
@@ -188,50 +190,56 @@ export function PageRow() {
   const hidden = useHomeStore((s) => s.hiddenHosts.length);
   const resetHidden = useHomeStore((s) => s.resetHidden);
 
-  const summary = join([
-    layout.showSearch && 'Search box',
-    layout.showSearch && layout.showHints && 'hints',
-    layout.showShortcuts && 'Shortcuts',
-    layout.showShortcuts && showTopSites && 'most visited',
-    showActivity && 'Activity',
-  ]);
+  const summary = custom
+    ? join([showTopSites && 'Most visited sites', showActivity && 'Activity'])
+    : join([
+        layout.showSearch && 'Search box',
+        layout.showSearch && layout.showHints && 'hints',
+        layout.showShortcuts && 'Shortcuts',
+        layout.showShortcuts && showTopSites && 'most visited',
+        showActivity && 'Activity',
+      ]);
 
   return (
-    <SettingsRow label="On the page" description={summary || 'Nothing but the clock and widgets.'}>
+    <SettingsRow label="On the page" description={summary || (custom ? 'Only your widgets.' : 'Nothing but the clock and widgets.')}>
       <Popover>
         <PopoverTrigger render={<Button variant="outline" size="sm" />}>
           Customize…
           <ChevronDown />
         </PopoverTrigger>
         <Panel align="end" className="w-[min(21rem,calc(100vw-1.5rem))]">
-          <PanelSwitch
-            id="set-search"
-            label="Search box"
-            hint="The web, your notes and tasks, your shortcuts."
-            checked={layout.showSearch}
-            onChange={(v) => setLayout({ showSearch: v })}
-          />
-          <PanelSwitch
-            id="set-hints"
-            label="Keyboard hints"
-            hint="The “Press / to search” line."
-            checked={layout.showHints}
-            disabled={!layout.showSearch}
-            onChange={(v) => setLayout({ showHints: v })}
-          />
-          <PanelSwitch
-            id="set-shortcuts"
-            label="Shortcuts"
-            hint="Your pinned sites as icon tiles."
-            checked={layout.showShortcuts}
-            onChange={(v) => setLayout({ showShortcuts: v })}
-          />
+          {!custom && (
+            <>
+              <PanelSwitch
+                id="set-search"
+                label="Search box"
+                hint="The web, your notes and tasks, your shortcuts."
+                checked={layout.showSearch}
+                onChange={(v) => setLayout({ showSearch: v })}
+              />
+              <PanelSwitch
+                id="set-hints"
+                label="Keyboard hints"
+                hint="The “Press / to search” line."
+                checked={layout.showHints}
+                disabled={!layout.showSearch}
+                onChange={(v) => setLayout({ showHints: v })}
+              />
+              <PanelSwitch
+                id="set-shortcuts"
+                label="Shortcuts"
+                hint="Your pinned sites as icon tiles."
+                checked={layout.showShortcuts}
+                onChange={(v) => setLayout({ showShortcuts: v })}
+              />
+            </>
+          )}
           <PanelSwitch
             id="set-topsites"
             label="Most visited sites"
             hint="Asked of your browser; nothing leaves your device."
             checked={showTopSites}
-            disabled={!layout.showShortcuts}
+            disabled={!custom && !layout.showShortcuts}
             onChange={(v) => set('showTopSites', v)}
           />
           <PanelSwitch

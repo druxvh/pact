@@ -135,3 +135,14 @@ describe('due dates', () => {
     expect(toDateKey(new Date(2026, 0, 5))).toBe('2026-01-05');
   });
 });
+
+describe('undo after the board is gone', () => {
+  beforeEach(reset);
+  it('puts the task on a board that exists, so it can be seen', () => {
+    const other = useKanbanStore.getState().createBoard('Sprint');
+    const task = useKanbanStore.getState().deleteTask(useKanbanStore.getState().addTask(other, 'todo', 'Ship it'));
+    useKanbanStore.getState().deleteBoard(other);
+    if (task) useKanbanStore.getState().restoreTask(task);
+    expect(order('todo')).toEqual(['Ship it']);
+  });
+});

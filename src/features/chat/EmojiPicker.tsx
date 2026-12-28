@@ -18,7 +18,7 @@ function EmojiGrid({ emojis, label, onPick }: { emojis: readonly string[]; label
             key={e}
             type="button"
             onClick={() => onPick(e)}
-            className="grid size-8 place-items-center rounded-lg text-xl transition-[transform,background-color] duration-100 hover:scale-125 hover:bg-accent active:scale-95"
+            className="grid size-8 place-items-center rounded-lg text-xl transition-[transform,translate,scale,background-color] duration-100 hover:scale-125 hover:bg-accent active:scale-95"
             aria-label={e}
           >
             {e}

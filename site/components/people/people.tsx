@@ -5,9 +5,8 @@ import { Clip } from '~/components/ui/clip';
 import { SceneCanvas } from '~/components/ui/scene-canvas';
 import { clamp, seeded } from '~/lib/gl';
 import { gsap } from '~/lib/gsap';
-import { motionIsOff } from '~/lib/prefs';
 import { useScene } from '~/lib/scene';
-import { staged, useTabLive } from '~/lib/stage';
+import { useTabLive } from '~/lib/stage';
 import { Pile, type Pill } from './pile';
 import './people.css';
 
@@ -96,7 +95,6 @@ export function People() {
       dropped.current = true;
     };
     size();
-    if (motionIsOff() || !staged()) return;
     const ro = new ResizeObserver(size);
     ro.observe(yard);
     ro.observe(room);
@@ -139,7 +137,7 @@ export function People() {
       return { x: e.clientX - b.x, y: e.clientY - b.y };
     };
     const down = (e: PointerEvent) => {
-      if (e.pointerType === 'touch' || sort.current > 0.05) return; // on a phone a finger scrolls
+      if (e.pointerType === 'touch' || sort.current > 0.05 || !dropped.current) return; // on a phone a finger scrolls
       const i = els.indexOf((e.target as HTMLElement).closest('.pill') as HTMLElement);
       if (i < 0) return;
       held = pills[i] as Pill;
@@ -183,8 +181,9 @@ export function People() {
   }, []);
 
   useScene(root, LENGTH, ({ el, section, q, tl, arrive, leave, staged: on }) => {
+    dropped.current = false; // (nothing falls before the "rain" below, which only a staged page has)
+    sort.current = 0;
     if (!on) return undefined;
-    dropped.current = false;
     gsap.timeline({ scrollTrigger: { trigger: section, start: 'top 45%', onEnter: () => el.dispatchEvent(new Event('rain')) } });
     gsap.fromTo(
       q('.people-mess'),

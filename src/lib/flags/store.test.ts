@@ -361,3 +361,26 @@ describe('pinned (the dev harness)', () => {
     stop();
   });
 });
+
+describe('the owner flips a switch while a read is under way', () => {
+  it('the older answer, arriving later, does not undo it', async () => {
+    const api = memoryFlagsApi();
+    let arrive = () => {};
+    const read = api.read;
+    api.read = async () => {
+      const answer = await read();
+      await new Promise<void>((r) => {
+        arrive = r;
+      });
+      return answer;
+    };
+    const { useFlags, mem } = setup({ api });
+    const pending = useFlags.getState().refresh(true);
+    await vi.advanceTimersByTimeAsync(0);
+    useFlags.getState().apply({ ...FLAG_DEFAULTS, party: false });
+    arrive();
+    await pending;
+    expect(useFlags.getState().flags.party).toBe(false);
+    expect(JSON.parse(mem.get(FLAGS_CACHE_KEY) as string).flags.party).toBe(false);
+  });
+});

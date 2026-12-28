@@ -130,7 +130,9 @@ export function cleanMediaEvent(v: unknown): MediaEventName | null {
   return v === 'play' || v === 'pause' || v === 'seek' || v === 'ended' ? v : null;
 }
 
-const cleanTimestamp = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+/** The last moment a `Date` can hold: anything later throws in `toISOString()`, wherever the message is shown. */
+const MAX_DATE_MS = 8.64e15;
+const cleanTimestamp = (v: unknown): number | null => (typeof v === 'number' && v >= 0 && v <= MAX_DATE_MS ? v : null);
 
 // ── data shapes ──────────────────────────────────────────────────────────────
 

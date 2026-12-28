@@ -895,3 +895,17 @@ describe('chat typed while the connection is down', () => {
     expect(chatsSent(t).map((m) => `${m.room}: ${m.text}`)).toEqual(['room-two: for two']);
   });
 });
+
+describe('after the computer slept', () => {
+  it('the tab that speaks first keeps its place, and what it says is not lost', () => {
+    const { c, to, advance } = setup();
+    join(c, 1, 'Alex');
+    c.handleContent(1, { type: 'vibeparty:queue:add', url: watchUrlFor(VID), title: 'Song' });
+    const before = to(1, 'vibeparty:joined').at(-1)?.selfId;
+    advance(STALE_MEMBER_MS * 10);
+    c.handleContent(1, { type: 'vibeparty:chat', text: 'back' });
+    expect(to(1, 'vibeparty:chat').at(-1)?.message.text).toBe('back');
+    c.handleContent(1, { type: 'vibeparty:hello' });
+    expect(to(1, 'vibeparty:joined').at(-1)).toMatchObject({ selfId: before, state: { queue: [{ title: 'Song' }] } });
+  });
+});

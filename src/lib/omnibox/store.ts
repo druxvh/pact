@@ -1,9 +1,18 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { forgetUsage, recordUsage, togglePinned } from '@/lib/omnibox/frecency';
-import type { UsageEntry } from '@/lib/omnibox/types';
+import type { Usage, UsageEntry } from '@/lib/omnibox/types';
 import { syncAcrossTabs } from '@/lib/persist';
 import { safeJSONStorage } from '@/lib/storageFull';
+
+function cleanUsage(raw: unknown): Usage {
+  const p = (raw ?? {}) as { entries?: unknown; pinned?: unknown };
+  const entries = Object.entries((p.entries ?? {}) as Record<string, UsageEntry | null>).filter(([, e]) => Number.isFinite(e?.n) && Number.isFinite(e?.t));
+  return {
+    entries: Object.fromEntries(entries) as Record<string, UsageEntry>,
+    pinned: Array.isArray(p.pinned) ? p.pinned.filter((k): k is string => typeof k === 'string') : [],
+  };
+}
 
 type OmniState = {
   entries: Record<string, UsageEntry>;
@@ -26,7 +35,13 @@ export const useOmniStore = create<OmniState>()(
       togglePin: (key) => set((s) => togglePinned(s, key)),
       clear: () => set({ entries: {}, pinned: [] }),
     }),
-    { name: 'pact-omnibox', version: 1, storage: safeJSONStorage() },
+    {
+      name: 'pact-omnibox',
+      version: 1,
+      storage: safeJSONStorage(),
+      // Whatever is in storage (a restored backup, a hand edit) is coerced, never trusted: it is read on every keystroke.
+      merge: (persisted, current) => ({ ...current, ...cleanUsage(persisted) }),
+    },
   ),
 );
 

@@ -473,6 +473,7 @@ html[data-style='stark'] [role='switch'] > span {
   box-shadow: none;
 }
 html[data-style='stark'] [role='switch'][data-checked] > span {
+  translate: 14px 0; /* the frame takes a pixel from each side of the channel */
   background: var(--st-paper);
 }
 

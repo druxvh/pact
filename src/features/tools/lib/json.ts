@@ -41,7 +41,7 @@ export function parseJson(input: string): JsonParse {
   const describe = (c: string | undefined): string => (c === undefined ? 'the end of the text' : `“${c === '\n' ? '⏎' : c}”`);
   const fail = (expected: string): never => {
     if (i >= text.length) throw new JsonSyntaxError(`Unexpected end of JSON — expected ${expected}`);
-    throw new JsonSyntaxError(`Expected ${expected}, found ${describe(text[i])} at ${where(i)}`);
+    throw new JsonSyntaxError(`Expected ${expected}, found ${describe(String.fromCodePoint(text.codePointAt(i) ?? 0))} at ${where(i)}`);
   };
   const skipWs = () => {
     while (i < text.length) {
@@ -73,7 +73,10 @@ export function parseJson(input: string): JsonParse {
             throw new JsonSyntaxError(`A \\u escape needs four hex digits, at ${where(i)}`);
           i += 6;
         } else if (e !== undefined && '"\\/bfnrt'.includes(e)) i += 2;
-        else throw new JsonSyntaxError(`Unknown escape “\\${e ?? ''}” in a string at ${where(i)}`);
+        else
+          throw new JsonSyntaxError(
+            `Unknown escape “\\${e === undefined ? '' : String.fromCodePoint(text.codePointAt(i + 1) ?? 0)}” in a string at ${where(i)}`,
+          );
       } else i++;
     }
   };
@@ -166,7 +169,8 @@ export function parseJson(input: string): JsonParse {
   try {
     const node = value(0);
     skipWs();
-    if (i < text.length) throw new JsonSyntaxError(`Unexpected ${describe(text[i])} after the end of the JSON at ${where(i)}`);
+    if (i < text.length)
+      throw new JsonSyntaxError(`Unexpected ${describe(String.fromCodePoint(text.codePointAt(i) ?? 0))} after the end of the JSON at ${where(i)}`);
     return { ok: true, node, duplicates: [...duplicates] };
   } catch (e) {
     return { ok: false, error: e instanceof JsonSyntaxError ? e.message : 'Invalid JSON' };

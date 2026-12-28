@@ -31,6 +31,19 @@ function tone(c: AudioContext, freq: number, start: number, duration: number, ga
 export function playChime(kind: 'up' | 'down' = 'up'): void {
   const c = getCtx();
   if (!c) return;
+  // A tab nobody has clicked yet may not make a sound. Notes set down now would wait and ring at the first click, minutes later.
+  if (c.state === 'suspended') {
+    const asked = Date.now();
+    void c.resume().then(
+      () => Date.now() - asked < 1000 && chime(c, kind),
+      () => {},
+    );
+    return;
+  }
+  chime(c, kind);
+}
+
+function chime(c: AudioContext, kind: 'up' | 'down'): void {
   const t = c.currentTime + 0.02;
   const notes = kind === 'up' ? [523.25, 659.25, 783.99, 1046.5] : [783.99, 659.25, 523.25];
   notes.forEach((f, i) => {

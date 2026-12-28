@@ -5,10 +5,11 @@ import { useActivityStore, useMyId } from '@/features/activity/hooks';
 import { usePerson } from '@/features/activity/people';
 import { MESSAGES_PAGE } from '@/features/activity/store';
 import { MESSAGE_MAX } from '@/features/activity/types';
+import { useHiddenIds } from '@/features/blocks/hooks';
 import { PersonSafetyMenu } from '@/features/blocks/PersonSafetyMenu';
 import { AccountHover } from '@/features/chat/AccountHover';
 import { ActivityBubble } from '@/features/chat/ActivityBubble';
-import { ComposerFrame } from '@/features/chat/ComposerFrame';
+import { ComposerFrame, typedSince } from '@/features/chat/ComposerFrame';
 import { buildRows } from '@/features/chat/rows';
 import { DateChip, JumpToLatest, ThreadHeader, useStickToBottom } from '@/features/chat/ThreadParts';
 import { groupItems, orderedThread } from '@/features/chat/threadItems';
@@ -16,6 +17,7 @@ import { PersonAvatar } from '@/features/nowplaying/PersonAvatar';
 import { isImeEvent } from '@/lib/hotkeys';
 import { useOnlineEpoch } from '@/lib/offlineHooks';
 import { notify } from '@/lib/toast';
+import { useDayKey } from '@/lib/useDayKey';
 
 /** Text typed to a person and not yet sent, kept while you look at another conversation (this session only, nothing is stored). Per account. */
 const drafts = new Map<string, string>();
@@ -48,7 +50,7 @@ function PersonComposer({ personId, name }: { personId: string; name: string }) 
     setSending(true);
     try {
       await useActivityStore.getState().sendReply(personId, clean, null);
-      change('');
+      change(typedSince(text, drafts.get(key) ?? ''));
     } catch (err) {
       notify.error('Couldn’t send that', explainError(err));
     } finally {
@@ -129,7 +131,9 @@ export function PersonThread({ personId, onBack }: { personId: string; onBack?: 
   const mine = me ?? '';
   const thread = useMemo(() => (me ? orderedThread(messages, me, personId) : []), [messages, me, personId]);
   const items = useMemo(() => groupItems(thread), [thread]);
-  const rows = useMemo(() => buildRows(items, false, (it) => it.senderId === mine), [items, mine]);
+  const today = useDayKey();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `today` is the trigger — “Today” becomes “Yesterday” at midnight
+  const rows = useMemo(() => buildRows(items, false, (it) => it.senderId === mine), [items, mine, today]);
   // the ends of the thread
   const oldest = thread[0];
   const newest = thread.at(-1);
@@ -149,8 +153,11 @@ export function PersonThread({ personId, onBack }: { personId: string; onBack?: 
       .loadThread(personId)
       .catch(() => setFailed(true));
   };
+  // muted or blocked from here: the store has let go of them; taken off the list again (Undo), the conversation is being looked at once more
+  const hidden = useHiddenIds().has(personId);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `load` only reads `personId`
   useEffect(() => {
+    if (hidden) return;
     const store = useActivityStore.getState();
     store.setViewing(personId);
     load();
@@ -163,7 +170,7 @@ export function PersonThread({ personId, onBack }: { personId: string; onBack?: 
       document.removeEventListener('visibilitychange', back);
       useActivityStore.getState().setViewing(null);
     };
-  }, [personId]);
+  }, [personId, hidden]);
 
   // the connection came back while the conversation could not be loaded: try again without waiting for a click
   const online = useOnlineEpoch();

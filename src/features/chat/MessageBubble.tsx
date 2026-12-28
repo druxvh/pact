@@ -5,7 +5,7 @@ import { IconButton, Popover, PopoverContent, PopoverTrigger } from '@/component
 import { AttachmentView } from '@/features/chat/AttachmentView';
 import { BubbleRow, bubbleBox, bubbleSurface, quoteBox, quoteTone } from '@/features/chat/Bubble';
 import { EmojiPicker } from '@/features/chat/EmojiPicker';
-import { QUICK_REACTIONS } from '@/features/chat/emoji-data';
+import { isEmojiOnly, QUICK_REACTIONS } from '@/features/chat/emoji-data';
 import { GifImage } from '@/features/chat/GifImage';
 import { gifUrl, snippet } from '@/features/chat/gif';
 import { Linkified } from '@/features/chat/Linkified';
@@ -52,7 +52,7 @@ export function MessageBubble({ message: m, sender, position, showName, replyTar
   const gif = !m.attachments?.length ? gifUrl(m.body) : null;
   const hasText = m.body.trim().length > 0 && !gif;
   const partyCode = findRoomCode(m.body);
-  const emojiOnly = hasText && !m.attachments?.length && /^(\p{Extended_Pictographic}|\p{Emoji_Component}|\s){1,6}$/u.test(m.body.trim());
+  const emojiOnly = hasText && !m.attachments?.length && isEmojiOnly(m.body);
 
   return (
     <BubbleRow
@@ -200,7 +200,7 @@ export function MessageBubble({ message: m, sender, position, showName, replyTar
               type="button"
               onClick={() => onJoinParty(partyCode)}
               className={cn(
-                'mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[filter,transform] active:scale-[0.97]',
+                'mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-[filter,transform,translate,scale] active:scale-[0.97]',
                 mine ? 'bg-brand-foreground text-brand hover:brightness-125' : 'bg-brand text-brand-foreground hover:brightness-110',
               )}
             >

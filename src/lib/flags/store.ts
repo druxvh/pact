@@ -98,6 +98,8 @@ export function createFlagsStore(deps: FlagsDeps = {}) {
   const restored = pinned ?? fromCache();
 
   let inflight: Promise<void> | null = null;
+  /** Counts what the owner set from this page: a read that was asked before it is older, however late it arrives. */
+  let applied = 0;
 
   const useFlags = create<FlagsState>()((set, get) => {
     const adopt = (flags: Flags, at: number) => {
@@ -118,10 +120,11 @@ export function createFlagsStore(deps: FlagsDeps = {}) {
         if (!force && last > 0 && t - last < FLAGS_REFRESH_MS) return;
         // marked before the request goes out, so a second tab that starts right now sees it and stays quiet
         writeCache({ flags: c?.flags ?? null, at: c?.at ?? 0, tried: t });
+        const asked = applied;
         inflight = (async () => {
           try {
             const raw = await (await loadApi()).read();
-            if (!isFlagsPayload(raw)) return; // not an answer: whatever was known stays
+            if (!isFlagsPayload(raw) || asked !== applied) return; // not an answer: whatever was known stays
             const flags = parseFlags(raw);
             const at = now();
             writeCache({ flags, at, tried: at });
@@ -137,6 +140,7 @@ export function createFlagsStore(deps: FlagsDeps = {}) {
 
       apply(raw) {
         if (pinned || !isFlagsPayload(raw)) return;
+        applied++;
         const flags = parseFlags(raw);
         const at = now();
         writeCache({ flags, at, tried: at });

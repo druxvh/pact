@@ -85,7 +85,14 @@ export function Tools() {
       ease: 'pact',
       scrollTrigger: { trigger: section, start: 'top 35%', toggleActions: 'play none none reverse' },
     });
-    return () => split.revert();
+    return () => {
+      split.revert();
+      // what `place` wrote by hand is not GSAP's to take back: left there, most of the list stays invisible once motion is switched off
+      for (const e of [...rows, ...names, ...strikes]) e.removeAttribute('style');
+      const moved = [...pics, ...pics.map((p) => p.firstElementChild)];
+      gsap.killTweensOf(moved);
+      gsap.set(moved, { clearProps: 'all' });
+    };
   });
 
   return (

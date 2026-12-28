@@ -92,6 +92,9 @@ const PROFILE_BASE = 'id, username, display_name, designation, bio';
 const profileOptional = ['avatar_path', 'links'];
 let missingProfileCols = 0; // how many of `profileOptional`, from the newest, this database doesn't have
 
+/** The ids go into the request's address, which has a limit: a big community's members are asked for this many at a time. */
+const PROFILES_PER_REQUEST = 100;
+
 async function selectProfiles(ids: string[]) {
   for (;;) {
     const cols = [PROFILE_BASE, ...profileOptional.slice(0, profileOptional.length - missingProfileCols)].join(', ');
@@ -145,17 +148,20 @@ export function createSupabaseApi(me: string): CommunityApi {
   /** Remove files from the bucket. Best effort: a file that can't be removed must not block deleting the rows. */
   const removeFiles = (paths: string[]) => removeInBatches((batch) => client().storage.from(MEDIA_BUCKET).remove(batch), paths);
 
-  /** Every file path mentioned by a channel's messages and by their moderation originals. */
-  const channelFilePaths = async (channelId: string): Promise<string[]> => {
+  /** Every file path mentioned by a channel's messages (or, with `others`, by the community's other channels) and by their moderation originals. */
+  const channelFilePaths = async (communityId: string, channelId: string, others = false): Promise<Set<string>> => {
     const paths = new Set<string>();
+    const op = others ? 'neq' : 'eq';
     const PAGE = 1000;
     for (let from = 0; ; from += PAGE) {
       const rows = await ok(
         client()
           .from('messages')
           .select('attachments')
-          .eq('channel_id', channelId)
+          .eq('community_id', communityId)
+          [op]('channel_id', channelId)
           .neq('attachments', '[]')
+          .order('id')
           .range(from, from + PAGE - 1),
       );
       for (const p of attachmentPaths(rows)) paths.add(p);
@@ -166,13 +172,15 @@ export function createSupabaseApi(me: string): CommunityApi {
         client()
           .from('message_originals')
           .select('attachments, messages!inner(channel_id)')
-          .eq('messages.channel_id', channelId)
+          .eq('community_id', communityId)
+          [op]('messages.channel_id', channelId)
+          .order('message_id')
           .range(from, from + PAGE - 1),
       );
       for (const p of attachmentPaths(rows)) paths.add(p);
       if (rows.length < PAGE) break;
     }
-    return [...paths];
+    return paths;
   };
 
   return {
@@ -260,8 +268,14 @@ export function createSupabaseApi(me: string): CommunityApi {
     async deleteChannel(channelId) {
       const ch = await okMaybe(client().from('channels').select('community_id').eq('id', channelId).maybeSingle());
       if (!ch) return;
-      await requireAdmin(ch.community_id as string);
-      await removeFiles(await channelFilePaths(channelId));
+      const communityId = ch.community_id as string;
+      await requireAdmin(communityId);
+      const files = await channelFilePaths(communityId, channelId);
+      if (files.size) {
+        // the same picture posted in two channels is one file (its path comes from its content): the other channel keeps it
+        const kept = await channelFilePaths(communityId, channelId, true);
+        await removeFiles([...files].filter((p) => !kept.has(p)));
+      }
       await okMaybe(client().from('channels').delete().eq('id', channelId));
     },
     async setSlowmode(channelId, seconds) {
@@ -283,9 +297,16 @@ export function createSupabaseApi(me: string): CommunityApi {
     },
     async getProfiles(ids): Promise<Profile[]> {
       if (!ids.length) return [];
-      const { data, error } = await selectProfiles(ids);
-      if (error) throw toCommunityError(error);
-      return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => toProfile(r, avatarUrl));
+      const read = async (from: number) => {
+        const { data, error } = await selectProfiles(ids.slice(from, from + PROFILES_PER_REQUEST));
+        if (error) throw toCommunityError(error);
+        return ((data ?? []) as unknown as Array<Record<string, unknown>>).map((r) => toProfile(r, avatarUrl));
+      };
+      // the first one alone: it may learn that this database lacks a column (see selectProfiles), and the others then know
+      const out = await read(0);
+      const rest: Array<Promise<Profile[]>> = [];
+      for (let from = PROFILES_PER_REQUEST; from < ids.length; from += PROFILES_PER_REQUEST) rest.push(read(from));
+      return out.concat(...(await Promise.all(rest)));
     },
     async setRole(communityId, userId, role) {
       const rows = await ok(client().from('community_members').update({ role }).eq('community_id', communityId).eq('user_id', userId).select('user_id'));

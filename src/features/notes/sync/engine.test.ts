@@ -152,7 +152,8 @@ vi.mock('@/lib/supabase/client', async (orig) => ({
   supabase: { from: (t: 'notes' | 'notebooks') => new Query(t) },
 }));
 vi.mock('@/lib/supabase/realtimeGate', () => ({ realtimeHub: { listen: () => () => {} } }));
-vi.mock('@/lib/supabase/owner', async (orig) => ({ ...(await orig<typeof import('@/lib/supabase/owner')>()), isAccountCurrent: () => true }));
+vi.mock('@/lib/supabase/owner', async (orig) => ({ ...(await orig<typeof import('@/lib/supabase/owner')>()), isAccountCurrent: () => account.current }));
+const account = vi.hoisted(() => ({ current: true }));
 
 const ME = '8c2f7b8e-1d2a-4c3b-9a41-5d6e7f8091a2';
 
@@ -198,6 +199,7 @@ const settled = (page: Awaited<ReturnType<typeof openPage>>) =>
 const notesReads = () => srv.reads.filter((r) => r.table === 'notes');
 
 beforeEach(() => {
+  account.current = true;
   srv.hasStamps = true;
   srv.maxLiveNotes = Number.POSITIVE_INFINITY;
   srv.tables.notes.clear();
@@ -325,5 +327,165 @@ describe('a full account', () => {
     await vi.waitFor(() => expect(stored()).toBe(3));
     expect(again.engine.useNotesSync.getState().localOnly).toEqual([]);
     expect(again.useNotificationStore.getState().notifications.filter((n) => n.key === 'notes-quota')).toHaveLength(0); // the standing notice goes away
+  });
+});
+
+/** Web Locks as the browser has them: the first page to ask becomes the leader, the others wait. */
+function withLocks() {
+  let held = false;
+  Object.defineProperty(navigator, 'locks', {
+    configurable: true,
+    value: {
+      request: (_name: string, cb: () => Promise<void>) => {
+        if (held) return new Promise<void>(() => {});
+        held = true;
+        return cb();
+      },
+    },
+  });
+  return {
+    leaderGone: () => {
+      held = false;
+    },
+    restore: () => Reflect.deleteProperty(navigator, 'locks'),
+  };
+}
+
+/** Another device rewrites a note on the server (its own later edit). */
+const editedElsewhere = (id: string, body: string) => {
+  srv.clock += 3600 * 1_000_000;
+  return serverNote(id, { id, body, modified_at: new Date().toISOString() });
+};
+
+describe('an upload after a long quiet time', () => {
+  it('reads first: an edit made on another device that was never handed to this page is kept, not overwritten', async () => {
+    serverNotebook();
+    serverNote('n1');
+    const page = await openPage();
+    page.start();
+    await settled(page);
+    editedElsewhere('n1', 'written on the other device'); // (Realtime closed: the page was in the background)
+    const real = Date.now;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + 10 * 60_000);
+    try {
+      page.useNotesStore.getState().updateNote('n1', { body: 'written here' });
+      await page.engine.flushNotesNow();
+    } finally {
+      clock.mockRestore();
+    }
+    const bodies = page.useNotesStore.getState().notes.map((n) => n.body);
+    expect(bodies).toContain('written here');
+    expect(bodies).toContain('written on the other device');
+    page.engine.haltNotesSync();
+  });
+});
+
+describe('text still in the editor when another device’s version arrives', () => {
+  it('is handed in first, so both versions are kept', async () => {
+    serverNotebook();
+    serverNote('n1');
+    const page = await openPage();
+    page.start();
+    await settled(page);
+    const { onBeforeRemoteMerge } = await import('@/features/notes/pendingEdits');
+    let typed: string | null = 'still being typed';
+    const off = onBeforeRemoteMerge(() => {
+      if (typed === null) return;
+      page.useNotesStore.getState().updateNote('n1', { body: typed });
+      typed = null;
+    });
+    editedElsewhere('n1', 'written on the other device');
+    window.dispatchEvent(new Event('online')); // a read
+    await vi.waitFor(() => expect(page.useNotesStore.getState().notes).toHaveLength(2));
+    expect(
+      page.useNotesStore
+        .getState()
+        .notes.map((n) => n.body)
+        .sort(),
+    ).toEqual(['still being typed', 'written on the other device']);
+    off();
+    page.engine.haltNotesSync();
+  });
+});
+
+describe('several tabs, one of them syncing', () => {
+  it('an edit made in another tab is written down even if the syncing tab never saw it (the browser was closed right away)', async () => {
+    const locks = withLocks();
+    serverNotebook();
+    serverNote('n1');
+    const leader = await openPage();
+    leader.start();
+    await settled(leader);
+    const other = await openPage();
+    other.start();
+    other.useNotesStore.getState().updateNote('n1', { body: 'typed, then the browser was closed' });
+    leader.engine.haltNotesSync();
+    other.engine.haltNotesSync();
+    locks.leaderGone();
+
+    const next = await openPage();
+    next.start();
+    await settled(next);
+    await vi.waitFor(() => expect(srv.tables.notes.get('n1')?.body).toBe('typed, then the browser was closed'));
+    next.engine.haltNotesSync();
+    locks.restore();
+  });
+
+  it('what the syncing tab merged is not mistaken for an edit of the tab that reads it back', async () => {
+    const locks = withLocks();
+    serverNotebook();
+    serverNote('n1');
+    const leader = await openPage();
+    leader.start();
+    const other = await openPage();
+    other.start();
+    await settled(leader);
+    await other.useNotesStore.persist.rehydrate();
+    expect(other.useNotesStore.getState().notes.map((n) => n.id)).toEqual(['n1']);
+    expect(other.engine.pendingNotesChanges()).toBe(0);
+    leader.engine.haltNotesSync();
+    other.engine.haltNotesSync();
+    locks.restore();
+  });
+
+  it('looking at a tab that does not sync makes the one that does read what is new', async () => {
+    const locks = withLocks();
+    serverNotebook();
+    serverNote('n1');
+    const leader = await openPage();
+    leader.start();
+    await settled(leader);
+    editedElsewhere('n1', 'written on the other device');
+    const real = Date.now;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + 10 * 60_000);
+    const other = await openPage();
+    other.start(); // a new tab is opened; the syncing one is in the background
+    try {
+      await vi.waitFor(() => expect(leader.useNotesStore.getState().notes[0]?.body).toBe('written on the other device'));
+    } finally {
+      clock.mockRestore();
+      leader.engine.haltNotesSync();
+      other.engine.haltNotesSync();
+      locks.restore();
+    }
+  });
+});
+
+describe('a session that ends while a read is under way', () => {
+  it('does not switch sync off for good: signing in again in the same page syncs again', async () => {
+    serverNotebook();
+    serverNote('n1');
+    const page = await openPage();
+    const { useAuthStore } = await import('@/store/useAuthStore');
+    page.start();
+    account.current = false; // the server ended the session: it is gone from storage before the page hears of it
+    await new Promise((r) => setTimeout(r, 20));
+    useAuthStore.setState({ status: 'guest', user: null });
+
+    account.current = true;
+    useAuthStore.setState({ status: 'signedIn', user: { id: ME, email: null, provider: 'github', name: null } });
+    await settled(page);
+    expect(page.useNotesStore.getState().notes.map((n) => n.id)).toEqual(['n1']);
+    page.engine.haltNotesSync();
   });
 });

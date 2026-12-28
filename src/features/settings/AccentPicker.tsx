@@ -24,7 +24,7 @@ function Swatch({ hex, label, selected, onClick, size = 'size-6' }: { hex: strin
       aria-pressed={selected}
       title={label}
       className={cn(
-        'relative grid place-items-center rounded-md outline-offset-2 transition-[transform,box-shadow] duration-150 hover:scale-110 active:scale-95',
+        'relative grid place-items-center rounded-md outline-offset-2 transition-[scale,box-shadow] duration-150 hover:scale-110 active:scale-95',
         size,
         selected ? 'ring-2 ring-foreground ring-offset-2 ring-offset-card' : 'ring-1 ring-black/10 dark:ring-white/15',
       )}

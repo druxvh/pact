@@ -60,6 +60,9 @@ policy and the store's payment fields must change first (`docs/COMPLIANCE.md` �
 >   crop, sign, compress) — they run on your device.
 > - Make it yours: light and dark, several styles with optional animated wallpapers (or your own picture or video, kept on your
 >   device), fonts, accent colours, corner roundness, and layouts from minimal to dashboard.
+> - A Home you arrange yourself (needs an account): drag, resize and place the clock, search and more than 30 widgets, from habits,
+>   calendar and sticky notes to weather, currency and Hacker News. Widgets that go online ask their service directly, and only once
+>   you add them.
 > - A camera studio for photos and short videos that stay on your device.
 > - Discover: news and articles from sources you choose, read inside pact (needs an account).
 >
@@ -148,9 +151,9 @@ turns features on or off — asked for at start-up and at most every 10 minutes 
 | Personally identifiable information | **Yes** | Name (display name), email address (from the sign-in), @username, profile picture, bio and social links — only if you sign in. |
 | Health information | No | — |
 | Financial and payment information | No | — |
-| Authentication information | **Yes** | The sign-in session (access token) of the account, kept by the extension and the account service. No passwords exist. |
+| Authentication information | **Yes** | The sign-in session (access token) of the account, kept by the extension and the account service. No passwords exist. An API key a person attaches to a widget is kept in their browser and sent only to its own service. |
 | Personal communications | **Yes** | Community messages, replies, comments and private replies about notes — needed to deliver them. (The lead brief did not list this, but messages are stored, so it must be ticked.) |
-| Location | `TODO(owner)` — decide | pact never asks for location and does not store IP addresses. The anonymous usage counts include the time-zone **name** (for example `Asia/Kolkata`), which is a coarse region. Either tick this box, or remove the time zone from the counts (`src/lib/analytics`) and leave it unticked. Do not leave it as an unexamined "No". |
+| Location | `TODO(owner)` — decide | pact never asks for location and does not store IP addresses. A weather widget sends the place the person typed in to the weather service (`PRIVACY.md` §3d), which is a reason to tick it. The anonymous usage counts include the time-zone **name** (for example `Asia/Kolkata`), which is a coarse region. Either tick this box, or remove the time zone from the counts (`src/lib/analytics`) and leave it unticked. Do not leave it as an unexamined "No". |
 | Web history | `TODO(owner)` — decide | The "most visited" list stays on the device. A watch-together room shares the title and address of the YouTube video you are watching with the people in that room only while a party runs, and nothing is saved. Recommended: tick it (over-disclosing is not penalised; under-disclosing is). Keep the answer consistent with Firefox (`browsingActivity` is declared there). |
 | User activity | **Yes** | Anonymous counts of which features are used (event names with a few short values from a fixed list; never what you write or search, no IP address). |
 | Website content | **Yes** | The YouTube video's title and playback state in a watch party, and the title/artist/album/cover of the track in a music tab — only when you use those features (the track is sent to the account only if you choose who may see it). |
@@ -237,6 +240,7 @@ text of `PRIVACY.md` into the policy field (AMO asks for the text in the listing
 | --- | --- | --- |
 | `required` | `["none"]` | The guest features run on the device; nothing leaves the browser without a choice. |
 | `optional` | `personallyIdentifyingInfo`, `authenticationInfo`, `personalCommunications` | Signing in; notes and messages the account stores. |
+| `optional` | `locationInfo` | The weather widget: the place typed in by hand, sent to the weather service. |
 | `optional` | `browsingActivity`, `websiteContent`, `websiteActivity` | Watch parties (the YouTube video's id, title and playback state) and Now playing (the track the music tab reports). |
 | `optional` | `technicalAndInteraction` | The anonymous usage counter and error classes. Mozilla only allows this category as optional. |
 

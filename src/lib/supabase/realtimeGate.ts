@@ -194,6 +194,8 @@ class Topic {
   dispose(): void {
     clearTimeout(this.timer);
     this.timer = undefined;
+    clearTimeout(this.rejoinTimer);
+    this.rejoinTimer = undefined;
     this.rows.clear();
     this.resumed.clear();
     this.reconcile();
@@ -294,10 +296,20 @@ class Topic {
   }
 
   private lastRejoin = 0;
+  private rejoinTimer: ReturnType<typeof setTimeout> | undefined;
 
   private rejoined(built: Built): void {
     const t = Date.now();
-    if (t - this.lastRejoin < REJOIN_GAP_MS) return; // a flapping connection must not turn into a re-read per flap
+    const wait = Math.min(REJOIN_GAP_MS, this.lastRejoin + REJOIN_GAP_MS - t);
+    if (wait > 0) {
+      // a flapping connection must not turn into a re-read per flap — but what was written during the last flap is still owed: once, later
+      this.rejoinTimer ??= setTimeout(() => {
+        this.rejoinTimer = undefined;
+        this.lastRejoin = 0;
+        if (this.current) this.rejoined(this.current);
+      }, wait);
+      return;
+    }
     this.lastRejoin = t;
     for (const row of [...built.rows]) {
       if (!this.rows.has(row) || !row.opts.onResume) continue;

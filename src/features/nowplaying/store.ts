@@ -56,6 +56,9 @@ export function createNowPlayingStore(
     /** Bumped by `reset`, so an answer that arrives after it is thrown away. */
     let epoch = 0;
     let unavailableUntil = 0;
+    /** Counts questions and live changes, so an answer can tell which people changed after it was asked for. */
+    let order = 0;
+    const changed = new Map<string, number>();
 
     const ids = (): string[] => [...watchers.keys()].filter(isUserId).slice(0, MAX_WATCHED);
 
@@ -71,6 +74,7 @@ export function createNowPlayingStore(
 
     const apply = (e: RowEvent) => {
       if (!watchers.has(e.userId)) return;
+      changed.set(e.userId, ++order);
       putRows({ [e.userId]: e.type === 'upsert' ? { track: e.track, expiresAt: now() + TTL_MS } : null });
     };
 
@@ -79,6 +83,7 @@ export function createNowPlayingStore(
       const api = getApi();
       if (!api || wanted.length === 0 || now() < unavailableUntil) return;
       const mine = epoch;
+      const asked = ++order;
       let found: RemoteRow[];
       try {
         found = await api.fetch(wanted);
@@ -92,7 +97,7 @@ export function createNowPlayingStore(
       const next: Record<string, Row | null> = {};
       const byId = new Map(found.map((r) => [r.userId, r]));
       for (const id of wanted) {
-        if (!watchers.has(id)) continue;
+        if (!watchers.has(id) || (changed.get(id) ?? 0) > asked) continue; // a live change since we asked is newer than this answer
         const row = byId.get(id);
         next[id] = row ? { track: row.track, expiresAt: received + Math.max(0, TTL_MS - row.ageSeconds * 1000) } : null;
       }
@@ -107,6 +112,7 @@ export function createNowPlayingStore(
       unsubscribe?.();
       unsubscribe = null;
       subscribedKey = '';
+      changed.clear();
     };
 
     const sync = () => {

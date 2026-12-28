@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Segmented, Switch, Textarea } from '@/components/ui';
 import { base64Decode, base64Encode, formatJson, minifyJson, type Result, urlDecode, urlEncode } from '@/features/tools/lib/encode';
+import { dirBeforePaste, textDir } from '@/features/tools/lib/text';
 import { MAX_ENCODE_CHARS, tooLong } from '@/features/tools/limits';
 import { Field, OutputBox } from '@/features/tools/ui';
 
@@ -110,7 +111,8 @@ export function EncodeTool() {
             spellCheck={false}
             placeholder={kind === 'json' ? '{"paste":"JSON here"}' : kind === 'url' ? 'https://example.com/search?q=hello world & more' : 'Text or Base64'}
             aria-label="Input"
-            dir="auto"
+            dir={textDir(input)}
+            onPaste={dirBeforePaste}
             className="min-h-48 font-mono text-[13px]"
           />
         </Field>

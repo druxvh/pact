@@ -1,6 +1,8 @@
 export type ResolvedInput = { kind: 'url'; url: string } | { kind: 'search'; query: string };
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+/** Addresses that run something instead of opening a page: never a link, whatever follows (`javascript://` counts as a scheme like any other). */
+const UNSAFE = /^(javascript|data|vbscript|blob):/i;
 const INTERNAL = /^(chrome|edge|brave|about|file|view-source|chrome-extension|moz-extension):\S*$/i;
 const LOCAL = /^(?:localhost|(?:\d{1,3}\.){3}\d{1,3}|\[[0-9a-f:]+\])(?::\d{2,5})?(?:[/?#]\S*)?$/i;
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+([a-z]{2,})(?::\d{2,5})?(?:[/?#]\S*)?$/i;
@@ -56,6 +58,7 @@ export function resolveInput(raw: string): ResolvedInput {
   if (!text) return { kind: 'search', query: '' };
   if (/\s/.test(text)) return { kind: 'search', query: text };
 
+  if (UNSAFE.test(text)) return { kind: 'search', query: text };
   if (SCHEME.test(text)) {
     try {
       new URL(text);
@@ -65,7 +68,8 @@ export function resolveInput(raw: string): ResolvedInput {
     }
   }
   if (INTERNAL.test(text)) return { kind: 'url', url: text };
-  if (LOCAL.test(text)) return { kind: 'url', url: `http://${text}` };
+  // (999.1.1.1 and localhost:99999 look like addresses and aren't: opening one throws)
+  if (LOCAL.test(text) && URL.canParse(`http://${text}`)) return { kind: 'url', url: `http://${text}` };
 
   const m = HOSTNAME.exec(text);
   if (m && isRealTld(m[1] ?? '')) {
@@ -94,6 +98,7 @@ export function normalizeUrl(raw: string): string | null {
   const r = resolveInput(text);
   if (r.kind !== 'url') {
     // allow bare words like "example.com/path" that failed TLD checks only if URL-parsable with https
+    if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(text)) return null; // another scheme (mailto:…), not a host with a port
     try {
       const u = new URL(`https://${text}`);
       return u.hostname.includes('.') ? u.toString() : null;

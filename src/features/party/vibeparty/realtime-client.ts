@@ -193,6 +193,8 @@ type Link = {
   lastRoster: string;
   suspects: Map<string, number>;
   lastPong: number;
+  /** Pings sent since the last answer. */
+  unanswered: number;
   outbox: Array<{ msg: ClientMessage; at: number }>;
   /** What we sent through our own hub since claiming it: if the claim loses to someone else's, it is sent to the winner. */
   sinceClaim: Array<{ msg: ClientMessage; at: number }>;
@@ -404,6 +406,7 @@ export class RealtimeTransport implements Transport {
       lastRoster: '',
       suspects: new Map(),
       lastPong: now,
+      unanswered: 0,
       outbox: [],
       sinceClaim: [],
       fromClient: new Map(),
@@ -704,6 +707,7 @@ export class RealtimeTransport implements Transport {
   private hubChanged(link: Link): void {
     if (link.hubId === null) return;
     link.lastPong = this.now();
+    link.unanswered = 0;
     if (this.amHub(link)) {
       this.flushOutbox(link);
       return;
@@ -833,19 +837,23 @@ export class RealtimeTransport implements Transport {
   private tickPing(link: Link): void {
     if (link.status.mode !== 'live' || link.hubId === null || this.amHub(link)) return;
     const now = this.now();
-    if (now - link.lastPong > this.t.hubSilenceMs) {
+    // Time alone proves nothing: after a sleep (or with throttled timers) it has passed without a single question being asked.
+    if (now - link.lastPong > this.t.hubSilenceMs && link.unanswered * this.t.pingMs >= this.t.hubSilenceMs) {
       // The hub's Presence entry is still there but it no longer answers: treat it as gone and let someone take over.
       link.suspects.set(link.hubId, now + this.t.suspectMs);
       link.lastPong = now;
+      link.unanswered = 0;
       this.evaluate(link);
       return;
     }
+    link.unanswered += 1;
     this.publishClient(link, { t: 'ping', ts: now });
   }
 
   private onPong(link: Link, ts: number): void {
     const now = this.now();
     link.lastPong = now;
+    link.unanswered = 0;
     if (link.hubId !== null) link.suspects.delete(link.hubId);
     const oneWay = Math.max(0, (now - ts) / 2);
     this.smoothed = this.smoothed === null ? oneWay : this.smoothed * 0.7 + oneWay * 0.3;

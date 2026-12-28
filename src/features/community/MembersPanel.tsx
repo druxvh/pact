@@ -181,6 +181,7 @@ export function MembersPanel({ community, onShowBans }: { community: Community; 
                                   title: `Ban ${name}?`,
                                   description: 'They’re removed and can’t rejoin, even with an invite.',
                                   label: 'Reason (optional)',
+                                  optional: true,
                                   maxLength: 200,
                                   confirmLabel: 'Ban',
                                 });

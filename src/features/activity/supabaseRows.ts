@@ -24,6 +24,15 @@ import {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/**
+ * The server is there but could not answer this time — a statement timeout, no free connection, a restart, a gateway in front of it — as
+ * opposed to a server that lacks the feature. It passes, so it reads as "couldn't reach the server" (asked again), never as "unavailable".
+ */
+export const isTransient = (e: { code?: string; message?: string; status?: number }): boolean =>
+  /^(?:08|40|53|57)\w{3}$|^PGRST00[0-3]$/.test(e.code ?? '') ||
+  (e.status ?? 0) >= 500 ||
+  /bad gateway|gateway time-?out|service unavailable|upstream (?:connect|request)|error code: 5\d\d/i.test(e.message ?? '');
+
 /** An account / row id (a UUID). */
 export const isId = (v: unknown): v is string => typeof v === 'string' && isUserId(v);
 

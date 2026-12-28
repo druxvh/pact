@@ -106,7 +106,7 @@ export function HeartButton({
       aria-label={`Like ${what}${e.likes > 0 ? `, ${hearts(e.likes)}` : ''}`}
       onClick={press}
       className={cn(
-        'inline-flex items-center gap-1 rounded-md px-1.5 font-medium transition-[background-color,color,transform] duration-150 hover:bg-accent active:scale-95',
+        'inline-flex items-center gap-1 rounded-md px-1.5 font-medium transition-[background-color,color,transform,translate,scale] duration-150 hover:bg-accent active:scale-95',
         dim.box,
         liked ? 'text-destructive-text' : 'text-muted-foreground hover:text-foreground',
         className,

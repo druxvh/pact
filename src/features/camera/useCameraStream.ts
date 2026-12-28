@@ -251,18 +251,21 @@ export function useCameraStream(opts: Options): CameraStream {
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const releaseLater = () => {
+      timer = setTimeout(() => {
+        if (latest.current.keepAlive() || !streamRef.current) return;
+        release();
+        setStatus({ phase: 'paused' });
+      }, HIDDEN_RELEASE_MS);
+    };
     const onVisibility = () => {
-      if (document.hidden) {
-        timer = setTimeout(() => {
-          if (latest.current.keepAlive() || !streamRef.current) return;
-          release();
-          setStatus({ phase: 'paused' });
-        }, HIDDEN_RELEASE_MS);
-      } else {
+      if (document.hidden) releaseLater();
+      else {
         clearTimeout(timer);
         if (statusPhase === 'paused') setEpoch((e) => e + 1);
       }
     };
+    if (document.hidden) releaseLater(); // the tab was left while the camera was still starting: there is no event to wait for
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       clearTimeout(timer);

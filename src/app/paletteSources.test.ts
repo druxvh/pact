@@ -245,7 +245,7 @@ describe('Home shortcuts and history', () => {
     surface: 'home',
     links: [
       { id: 'a', title: 'GitHub', url: 'https://github.com/' },
-      { id: 'b', title: 'GitHub Gist', url: 'https://github.com/gist' },
+      { id: 'top-github.com', title: 'GitHub Gist', url: 'https://github.com/gist' },
     ],
   });
 
@@ -253,6 +253,25 @@ describe('Home shortcuts and history', () => {
     const rows = search('gith', home).results.filter((r) => r.group === 'shortcuts');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ id: 'site:github.com', title: 'GitHub', matches: [0, 1, 2, 3], completion: { text: 'GitHub' } });
+  });
+
+  it('finds every shortcut the person made, also two on one site', () => {
+    const docs = opts({
+      surface: 'home',
+      links: [
+        { id: 'sc_1', title: 'Budget', url: 'https://docs.google.com/document/d/1' },
+        { id: 'sc_2', title: 'Holiday plan', url: 'https://docs.google.com/document/d/2' },
+      ],
+    });
+    const hit = search('holiday', docs).results.find((r) => r.group === 'shortcuts');
+    expect(hit).toMatchObject({ id: 'site:https://docs.google.com/document/d/2', title: 'Holiday plan' });
+    expect(find(search('budget', docs).results, 'site:docs.google.com')?.title).toBe('Budget');
+  });
+
+  it('a long note title is never cut through the middle of an emoji (the server refuses half of one)', () => {
+    const r = search(`note: ${'a'.repeat(59)}😀 ${'b'.repeat(40)}`, opts()).results.find((x) => x.id === 'intent:note');
+    r?.primary.run();
+    expect(useNotesStore.getState().notes[0]?.title).toBe(`${'a'.repeat(59)}…`);
   });
 
   it('recent searches: shown when empty, prefix-matched when typing, removable', () => {

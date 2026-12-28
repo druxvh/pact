@@ -43,7 +43,7 @@ const components: Components = {
 export default function Markdown({ source, onToggleLine }: { source: string; onToggleLine: (line: number) => void }) {
   return (
     <ToggleContext.Provider value={onToggleLine}>
-      <div className="prose-pact">
+      <div className="prose-pact" dir="auto">
         <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
           {source}
         </ReactMarkdown>

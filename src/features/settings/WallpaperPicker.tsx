@@ -58,7 +58,7 @@ function Swatch({ background, label, selected, onClick }: { background: string; 
       aria-pressed={selected}
       title={label}
       className={cn(
-        'h-10 rounded-md outline-offset-2 transition-[transform,box-shadow] duration-150 hover:scale-[1.04] active:scale-95',
+        'h-10 rounded-md outline-offset-2 transition-[scale,box-shadow] duration-150 hover:scale-[1.04] active:scale-95',
         selected ? 'ring-2 ring-foreground ring-offset-2 ring-offset-card' : 'ring-1 ring-black/10 dark:ring-white/15',
       )}
       style={{ background }}
@@ -66,8 +66,8 @@ function Swatch({ background, label, selected, onClick }: { background: string; 
   );
 }
 
-/** Object URL for a stored asset (revoked on change/unmount). `rev` re-reads it when the asset under the same id was replaced. */
-export function useAssetUrl(id: string | null, rev = 0): string | null {
+/** Object URL for a stored asset (revoked on change/unmount). A new `rev` (any value) re-reads it: the asset under the same id was replaced. */
+export function useAssetUrl(id: string | null, rev: unknown = 0): string | null {
   const [url, setUrl] = useState<string | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `rev` is the trigger (the asset under `id` was replaced), not a value the effect reads
   useEffect(() => {
@@ -168,7 +168,7 @@ function StylePlates({ def, plate, onPick, dark }: { def: StyleWallpaperDef; pla
                 aria-pressed={selected}
                 onClick={() => onPick(p.id)}
                 className={cn(
-                  'flex min-w-0 flex-col gap-1 rounded-lg border p-1 text-left outline-offset-2 transition-[border-color,transform] duration-150 active:scale-[0.98]',
+                  'flex min-w-0 flex-col gap-1 rounded-lg border p-1 text-left outline-offset-2 transition-[border-color,scale] duration-150 active:scale-[0.98]',
                   selected ? 'border-brand/60 bg-brand-soft' : 'hover:border-foreground/25',
                 )}
               >
@@ -203,7 +203,8 @@ export function WallpaperPicker() {
   const videoFileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const imageUrl = useAssetUrl(wallpaper.kind === 'image' ? wallpaper.id : null);
+  // (every picture is stored under the same id: a new one is a new `wallpaper` object)
+  const imageUrl = useAssetUrl(wallpaper.kind === 'image' ? wallpaper.id : null, wallpaper);
   // The video lives in storage, not in the settings: what the settings keep is a description (name, brightness, a tiny tint). Its poster is the picture.
   const videoV = wallpaper.kind === 'video' ? wallpaper.v : 0;
   const posterUrl = useAssetUrl(wallpaper.kind === 'video' ? VIDEO_POSTER_ASSET_ID : null, videoV);
@@ -265,10 +266,12 @@ export function WallpaperPicker() {
         break;
       case 'image':
         // keep the previously stored image if there is one
-        void getAsset(IMAGE_ASSET_ID).then((blob) => {
-          if (blob) choose({ kind: 'image', id: IMAGE_ASSET_ID, name: 'Wallpaper' });
-          else fileRef.current?.click();
-        });
+        void getAsset(IMAGE_ASSET_ID)
+          .catch(() => undefined)
+          .then((blob) => {
+            if (blob) choose({ kind: 'image', id: IMAGE_ASSET_ID, name: 'Wallpaper' });
+            else fileRef.current?.click();
+          });
         break;
       case 'video':
         // a video already saved on this device is chosen again at once (its description is stored beside it)
@@ -614,7 +617,8 @@ function Thumb({ style }: { style: StyleWallpaperDef | null }) {
   const wallpaper = useAppearanceStore((s) => s.wallpaper);
   const plate = useAppearanceStore((s) => s.plate);
   const dark = useThemeStore((s) => s.resolved) === 'dark';
-  const imageUrl = useAssetUrl(wallpaper.kind === 'image' ? wallpaper.id : null);
+  // (every picture is stored under the same id: a new one is a new `wallpaper` object)
+  const imageUrl = useAssetUrl(wallpaper.kind === 'image' ? wallpaper.id : null, wallpaper);
   const posterUrl = useAssetUrl(wallpaper.kind === 'video' ? VIDEO_POSTER_ASSET_ID : null, wallpaper.kind === 'video' ? wallpaper.v : 0);
   const background = wallpaperBackground(wallpaper);
   const picture = imageUrl ?? posterUrl;

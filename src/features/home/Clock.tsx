@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AnalogClock } from '@/features/home/AnalogClock';
 import { ClockFrame } from '@/features/home/ClockFrame';
+import { useClockLook } from '@/features/home/clockLook';
 import { DotWallClock } from '@/features/home/DotWallClock';
 import { clockRoom } from '@/features/home/dotClock';
 import { GrindDigits } from '@/features/home/GrindDigits';
 import { useHomeLayoutStore } from '@/features/home/layout';
 import { TimeGlyph } from '@/features/home/TimeGlyph';
+import { cn } from '@/lib/cn';
 import { useAppearanceStore } from '@/store/useAppearanceStore';
 import { useSettingsStore } from '@/store/useSettingsStore';
 import { useUserStore } from '@/store/useUserStore';
@@ -55,8 +57,7 @@ function greetingFor(hour: number): string {
 
 /** “Good evening, Sam · Monday, 16 November” — either half can be switched off. */
 function DateLine({ now, className }: { now: Date; className: string }) {
-  const showGreeting = useSettingsStore((s) => s.showGreeting);
-  const showDate = useHomeLayoutStore((s) => s.layout.showDate);
+  const { showGreeting, showDate } = useClockLook();
   const name = useUserStore((s) => s.currentUser.displayName);
   // Dusk puts a small sun or moon before the greeting; no other style draws it.
   const dusk = useAppearanceStore((s) => s.style === 'dusk');
@@ -81,10 +82,13 @@ function DateLine({ now, className }: { now: Date; className: string }) {
   );
 }
 
+const TEXT = { start: 'text-left', center: 'text-center', end: 'text-right' } as const;
+const ITEMS = { start: 'items-start', center: 'items-center', end: 'items-end' } as const;
+const JUSTIFY = { start: 'justify-start', center: 'justify-center', end: 'justify-end' } as const;
+
 export function Clock() {
   const clock = useSettingsStore((s) => s.clock);
-  const style = useHomeLayoutStore((s) => s.layout.clockStyle);
-  const wantSeconds = useHomeLayoutStore((s) => s.layout.showSeconds);
+  const { clockStyle: style, showSeconds: wantSeconds, align } = useClockLook();
   const showSeconds = wantSeconds && (style === 'digital' || style === 'analog');
   const now = useNow(showSeconds);
   // Dot Matrix draws its own clock: a wall clock of dots (see DotWallClock). It stands in for both the digital and the analog Home clock.
@@ -102,7 +106,7 @@ export function Clock() {
   if (style === 'none') {
     return (
       <ClockFrame>
-        <DateLine now={now} className="text-center text-xl font-light tracking-tight text-muted-foreground sm:text-2xl" />
+        <DateLine now={now} className={cn('text-xl font-light tracking-tight text-muted-foreground sm:text-2xl', TEXT[align])} />
       </ClockFrame>
     );
   }
@@ -111,7 +115,7 @@ export function Clock() {
     const digital = style === 'digital';
     return (
       <ClockFrame>
-        <div className="flex flex-col items-center gap-4 text-center">
+        <div className={cn('flex flex-col gap-4', ITEMS[align], TEXT[align])}>
           {/* the digital clock is the page's heading; its dial and digits are pictures of it */}
           {digital && <h1 className="sr-only">{spoken}</h1>}
           <DotWallClock now={now} showSeconds={showSeconds} hour12={period !== undefined} readout={digital} label={spoken} room={room} />
@@ -124,7 +128,7 @@ export function Clock() {
   if (style === 'analog') {
     return (
       <ClockFrame>
-        <div className="flex flex-col items-center gap-4 text-center">
+        <div className={cn('flex flex-col gap-4', ITEMS[align], TEXT[align])}>
           <AnalogClock now={now} showSeconds={showSeconds} label={spoken} />
           <DateLine now={now} className="text-[15px] text-muted-foreground" />
         </div>
@@ -135,8 +139,8 @@ export function Clock() {
   const compact = style === 'compact';
   return (
     <ClockFrame>
-      <div className="text-center">
-        <h1 data-display className="tabular flex items-baseline justify-center gap-2 font-light leading-none tracking-tighter">
+      <div className={TEXT[align]}>
+        <h1 data-display className={cn('tabular flex items-baseline', JUSTIFY[align], 'gap-2 font-light leading-none tracking-tighter')}>
           <span className={compact ? 'text-[clamp(44px,7vw,64px)]' : 'text-[clamp(64px,11vw,112px)]'}>
             <span className="sr-only">{spoken}</span>
             <span aria-hidden="true">

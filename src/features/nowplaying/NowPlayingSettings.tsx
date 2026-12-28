@@ -1,5 +1,5 @@
 import { Segmented, Switch } from '@/components/ui';
-import { SettingsRow } from '@/features/settings/ui';
+import { ScrollX, SettingsRow } from '@/features/settings/ui';
 import { FeatureOffNote, useFlag } from '@/lib/flags';
 import { selectSignedIn, useAuthStore } from '@/store/useAuthStore';
 import { canDetect } from './extension';
@@ -72,14 +72,16 @@ function NowPlayingSettingsRows() {
         label="Share with"
         description={signedIn ? SHARE_NOTE[share] : 'Sign in to share what you’re listening to. Without an account it stays on this device.'}
       >
-        <Segmented
-          size="sm"
-          aria-label="Share what I’m listening to with"
-          value={share}
-          disabled={!signedIn}
-          onValueChange={(v) => void setShare(v)}
-          options={OPTIONS}
-        />
+        <ScrollX>
+          <Segmented
+            size="sm"
+            aria-label="Share what I’m listening to with"
+            value={share}
+            disabled={!signedIn}
+            onValueChange={(v) => void setShare(v)}
+            options={OPTIONS}
+          />
+        </ScrollX>
       </SettingsRow>
       <SettingsRow
         label="Pause sharing"

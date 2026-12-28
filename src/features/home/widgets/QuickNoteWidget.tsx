@@ -1,36 +1,25 @@
 import { NotebookPen } from 'lucide-react';
 import { Button, Kbd, Textarea } from '@/components/ui';
+import { useWidgetPlace } from '@/features/home/canvas/frame';
 import { useHomeLayoutStore } from '@/features/home/layout';
-import { splitNote } from '@/features/home/widgets/noteText';
+import { QuickNoteCanvas } from '@/features/home/widgets/QuickNoteCanvas';
+import { useSaveDraft } from '@/features/home/widgets/useSaveDraft';
 import { WidgetCard } from '@/features/home/widgets/WidgetCard';
-import { useNotesStore } from '@/features/notes/store';
 import { isImeEvent } from '@/lib/hotkeys';
-import { notify } from '@/lib/toast';
-import { useAuthStore } from '@/store/useAuthStore';
-import { useNavStore } from '@/store/useNavStore';
 
 /**
  * A scratch pad on Home. The text is kept until you save it as a real note (or clear it). Notes need an account, so a guest
  * just keeps the text here — saving it would file it somewhere they can't open (the Notes page asks them to sign in).
  */
 export function QuickNoteWidget() {
+  return useWidgetPlace().canvas ? <QuickNoteCanvas /> : <QuickNoteSimple />;
+}
+
+function QuickNoteSimple() {
   const draft = useHomeLayoutStore((s) => s.draft);
   const setDraft = useHomeLayoutStore((s) => s.setDraft);
-  const go = useNavStore((s) => s.go);
-  // `loading` is a stored session still being checked — treat it as an account so a returning user's button doesn't flicker away.
-  const account = useAuthStore((s) => s.status !== 'guest');
+  const { save, account } = useSaveDraft();
   const empty = draft.trim().length === 0;
-
-  const save = () => {
-    if (empty || !account) return;
-    const notes = useNotesStore.getState();
-    const id = notes.addNote(splitNote(draft));
-    setDraft('');
-    notify.action('Saved to Notes', 'Open', () => {
-      useNotesStore.getState().select(id);
-      go('notes');
-    });
-  };
 
   return (
     <WidgetCard icon={NotebookPen} title="Quick note">

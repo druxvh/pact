@@ -65,7 +65,7 @@ export function ReactionRow({
         <button
           type="button"
           className={cn(
-            'inline-flex items-center gap-1 rounded-md px-1.5 font-medium text-muted-foreground transition-[background-color,color,transform] duration-150 hover:bg-accent hover:text-foreground active:scale-95',
+            'inline-flex items-center gap-1 rounded-md px-1.5 font-medium text-muted-foreground transition-[background-color,color,transform,translate,scale] duration-150 hover:bg-accent hover:text-foreground active:scale-95',
             quiet[density],
             panel === 'comments' && 'text-foreground',
           )}

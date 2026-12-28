@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { HOVER_TIMING } from './hoverIntent';
+import { motionReduced } from './useHoverIntent';
 
 const read = (rel: string) => readFileSync(resolve(__dirname, rel), 'utf8');
 const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -119,5 +120,49 @@ describe('the cards that show a note or a song have no outline of their own', ()
     const cards = feed.slice(feed.indexOf('function NoteCard'), feed.indexOf('function Skeletons'));
     expect(cards.length).toBeGreaterThan(200);
     expect(cards.match(outline)).toBeNull();
+  });
+});
+
+describe('rules that must reach the property Tailwind really sets', () => {
+  // Tailwind v4 moves, lifts and scales with the `translate` and `scale` properties: a `transition-[…,transform]` eases nothing, and
+  // `transform: none` in a style takes no lift away.
+  const files = import.meta.glob<string>(['../**/*.tsx', '../../features/{camera,discover,settings}/**/*.tsx', '!../omnibox/**'], {
+    query: '?raw',
+    import: 'default',
+    eager: true,
+  });
+  it('no component lists `transform` in a transition of its own', () => {
+    expect(Object.keys(files).length).toBeGreaterThan(40);
+    const bad = Object.entries(files).filter(([, src]) => /transition-\[[^\]]*\btransform\b/.test(src));
+    expect(bad.map(([f]) => f)).toEqual([]);
+  });
+  it('the switch thumb is moved with `translate` in every style (a `transform` adds to it, and the thumb left the track)', () => {
+    for (const style of ['dusk', 'petal', 'grind', 'stark', 'ultramarine']) {
+      const css = strip(read(`../../styles/${style}.css`));
+      for (const [, selector, body] of css.matchAll(/([^{}]*\[role='switch'\][^{}]*> span\s*)\{([^}]*)\}/g)) {
+        expect(body, `${style}: ${selector}`).not.toMatch(/translateX|transition-property:\s*transform/);
+      }
+    }
+  });
+  it('a card in Ultramarine does not lift', () => {
+    const css = strip(read('../../styles/ultramarine.css'));
+    expect(css).toMatch(/\[class\*='cursor-pointer'\]:hover\s*\{\s*translate: none;/);
+    expect(css).not.toMatch(/transform: none/);
+  });
+  it('the story J and K have reached is marked in Grind, whose hard shadow replaces the ring (a shadow too)', () => {
+    expect(strip(read('../../styles/grind.css'))).toMatch(/\[data-entry\]\[data-selected\]\s*\{\s*outline: 3px solid/);
+  });
+  it('Animations = Full wins over the OS for the hover motion too', () => {
+    const media = /@media \(prefers-reduced-motion: reduce\) \{([\s\S]*)\}\s*$/.exec(strip(read('./hover.css')))?.[1] ?? '';
+    const selectors = [...media.matchAll(/([^{}]+)\{/g)].map((m) => (m[1] ?? '').trim());
+    expect(selectors.length).toBe(2);
+    for (const s of selectors) expect(s).toMatch(/^html:not\(\[data-motion='full'\]\) /);
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
+    document.documentElement.dataset.motion = 'full';
+    expect(motionReduced()).toBe(false);
+    document.documentElement.dataset.motion = 'system';
+    expect(motionReduced()).toBe(true);
+    delete document.documentElement.dataset.motion;
+    vi.unstubAllGlobals();
   });
 });

@@ -199,7 +199,7 @@ export function StyleRow() {
               title={s.description}
               onClick={() => setStyle(s.id)}
               className={cn(
-                'flex min-w-0 flex-col gap-1.5 rounded-lg border p-1.5 text-left outline-offset-2 transition-[border-color,background-color,transform] duration-150 active:scale-[0.98]',
+                'flex min-w-0 flex-col gap-1.5 rounded-lg border p-1.5 text-left outline-offset-2 transition-[border-color,background-color,scale] duration-150 active:scale-[0.98]',
                 selected ? 'border-brand/60 bg-brand-soft' : 'hover:border-foreground/25 hover:bg-accent/50',
               )}
             >

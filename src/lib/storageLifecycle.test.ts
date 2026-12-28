@@ -25,6 +25,10 @@ const LIFECYCLE: Record<string, Fate> = {
   'pact-timer': { backup: 'area', switch: 'wiped', erase: 'wiped' },
   'pact-chat': { backup: 'area', switch: 'wiped', erase: 'wiped' },
   'pact-home-layout': { backup: 'area', switch: 'wiped', erase: 'wiped' },
+  'pact-home-canvas': { backup: 'area', switch: 'wiped', erase: 'wiped' },
+  'pact-widget-data': { backup: 'area', switch: 'wiped', erase: 'wiped' },
+  'pact-widget-keys': { backup: 'no', switch: 'wiped', erase: 'wiped', why: 'API keys: secrets' },
+  'pact-widget-cache': { backup: 'no', switch: 'wiped', erase: 'wiped' },
   'pact-main-focus': { backup: 'area', switch: 'wiped', erase: 'wiped' },
   'pact-capture': { backup: 'area', switch: 'wiped', erase: 'wiped' },
   'pact-commands': { backup: 'area', switch: 'wiped', erase: 'wiped' },
@@ -90,6 +94,7 @@ const NOT_A_STORAGE_KEY = new Set([
   'pact-backups',
   'pact-auto-snapshot',
   'pact-assets',
+  'pact-sounds', // a BroadcastChannel
   'pact-logo-gloss',
   'pact-logo-bg',
   'pact-account-deleted', // a one-shot note in sessionStorage (not localStorage): read and removed by the page that follows an account deletion

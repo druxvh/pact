@@ -113,13 +113,20 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
     if (disposed || (import.meta.env.DEV && frozen)) return;
     const minGap = 1000 / scene.fps - 1.5;
     if (last && now - last < minGap) return;
-    const dt = frameDt(now, last);
+    const dt = frameDt(now, last, scene.fps);
     last = now;
     options.dark = easeToward(options.dark, darkTarget, dt, DARK_EASE);
     options.px = easeToward(options.px, pxTarget, dt, POINTER_EASE);
     options.py = easeToward(options.py, pyTarget, dt, POINTER_EASE);
     time += dt;
     draw(dt);
+  };
+
+  /** A plate that was still decoding when the still frame was drawn (the first one, or another one picked since): draw it again with the real thing. */
+  const redrawWhenReady = () => {
+    void scene.ready?.then(() => {
+      if (!disposed && options.still) drawStill();
+    });
   };
 
   /** A still frame that shows the time of day (Day Grid) is drawn again every `stillRefresh` ms, and when the tab comes back; no other scene has a timer. */
@@ -164,10 +171,7 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
   layout(); // draws the first frame itself (a still frame when motion is reduced)
   if (!options.still) run();
   else startStillClock();
-  // a plate that was still decoding when the still frame was drawn: draw it again with the real thing
-  void scene.ready?.then(() => {
-    if (!disposed && options.still) drawStill();
-  });
+  redrawWhenReady();
 
   const ro = new ResizeObserver(() => {
     if (disposed) return;
@@ -224,7 +228,9 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
     },
     setPlate: (plate) => {
       options.plate = plate;
-      if (options.still) drawStill();
+      if (!options.still) return;
+      drawStill();
+      redrawWhenReady();
     },
     setTone: (tone) => {
       options.tone = tone;
@@ -237,6 +243,7 @@ export function mountStyleWallpaper(host: HTMLElement, canvas: HTMLCanvasElement
         halt();
         pxTarget = pyTarget = 0;
         drawStill();
+        redrawWhenReady();
         startStillClock();
       } else {
         stopStillClock();

@@ -28,7 +28,7 @@ export function DialogContent({
         <D.Popup
           className={cn(
             'relative w-full rounded-lg border bg-popover text-popover-foreground shadow-pop outline-none',
-            'transition-[opacity,transform] duration-200 ease-out-expo',
+            'transition-[opacity,translate,scale] duration-200 ease-out-expo',
             'data-[starting-style]:translate-y-2 data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0',
             'data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0',
             sizes[size],

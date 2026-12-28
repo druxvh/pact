@@ -40,6 +40,10 @@ export async function readPdfs(files: File[], alreadyOpen = 0): Promise<{ ok: Lo
       // Parsing a big PDF takes a while; the worker does it so the page stays responsive.
       const { info } = await pdfRunner.run({ op: 'inspect', bytes });
       const pages = (info as { pages: number }).pages;
+      if (pages < 1) {
+        problems.push(`${file.name}: has no pages.`);
+        continue;
+      }
       if (pages > MAX_PDF_PAGES) {
         problems.push(
           `${file.name}: ${pages.toLocaleString()} pages is more than the ${MAX_PDF_PAGES.toLocaleString()} this tool can handle at once. Split it first.`,

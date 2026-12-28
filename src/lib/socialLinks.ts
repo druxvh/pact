@@ -89,7 +89,7 @@ export const PLATFORMS: Record<SocialKind, Platform> = {
 };
 
 export const SOCIAL_KINDS = Object.keys(PLATFORMS) as SocialKind[];
-export const isSocialKind = (v: unknown): v is SocialKind => typeof v === 'string' && v in PLATFORMS;
+export const isSocialKind = (v: unknown): v is SocialKind => typeof v === 'string' && Object.hasOwn(PLATFORMS, v);
 
 const HANDLE = /^[A-Za-z0-9._-]{1,40}$/;
 
